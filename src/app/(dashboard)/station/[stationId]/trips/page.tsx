@@ -11,7 +11,6 @@ import {
   ArrowLeft,
   Loader2,
   Plus,
-  X,
   Clock,
   MapPin,
   Bus,

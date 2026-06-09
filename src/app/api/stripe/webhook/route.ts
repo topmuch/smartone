@@ -115,7 +115,6 @@ export async function POST(request: NextRequest) {
 
     // Idempotency check
     if (isEventProcessed(event.id)) {
-      console.log(`[Stripe Webhook] Event ${event.id} already processed, skipping.`);
       return NextResponse.json({ received: true, duplicate: true });
     }
 
@@ -139,7 +138,7 @@ export async function POST(request: NextRequest) {
         break;
       }
       default:
-        console.log(`[Stripe Webhook] Unhandled event type: ${eventType}`);
+        break;
     }
 
     markEventProcessed(event.id);
@@ -179,8 +178,6 @@ async function handleCheckoutComplete(event: Stripe.Event): Promise<void> {
   const existing = await db.billingSubscription.findFirst({ where: { tenantId } });
 
   if (existing && existing.status === "ACTIVE") {
-    // Already active — avoid unnecessary write
-    console.log(`[Webhook] Subscription already ACTIVE for tenant ${tenantId}`);
     return;
   }
 
@@ -216,7 +213,6 @@ async function handleCheckoutComplete(event: Stripe.Event): Promise<void> {
     data: { plan },
   });
 
-  console.log(`[Webhook] Subscription activated for tenant ${tenantId}, plan=${plan}`);
 }
 
 /**
@@ -239,9 +235,6 @@ async function handleSubscriptionUpdated(event: Stripe.Event): Promise<void> {
   });
 
   if (!existing) {
-    console.warn(
-      `[Webhook] customer.subscription.updated: no subscription found for stripeSubscriptionId=${stripeSubscriptionId}`
-    );
     return;
   }
 
@@ -268,7 +261,6 @@ async function handleSubscriptionUpdated(event: Stripe.Event): Promise<void> {
     data: { plan },
   });
 
-  console.log(`[Webhook] Subscription updated: ${stripeSubscriptionId}, status=${data.status}`);
 }
 
 /**
@@ -289,15 +281,11 @@ async function handleSubscriptionDeleted(event: Stripe.Event): Promise<void> {
   });
 
   if (!existing) {
-    console.warn(
-      `[Webhook] customer.subscription.deleted: no subscription found for stripeSubscriptionId=${stripeSubscriptionId}`
-    );
     return;
   }
 
   // Already cancelled — skip
   if (existing.status === "CANCELLED") {
-    console.log(`[Webhook] Subscription already CANCELLED: ${stripeSubscriptionId}`);
     return;
   }
 
@@ -315,7 +303,6 @@ async function handleSubscriptionDeleted(event: Stripe.Event): Promise<void> {
     data: { plan: "free" },
   });
 
-  console.log(`[Webhook] Subscription cancelled: ${stripeSubscriptionId}`);
 }
 
 /**
@@ -340,15 +327,11 @@ async function handlePaymentFailed(event: Stripe.Event): Promise<void> {
   });
 
   if (!existing) {
-    console.warn(
-      `[Webhook] invoice.payment_failed: no subscription found for stripeSubscriptionId=${stripeSubscriptionId}`
-    );
     return;
   }
 
   // Already PAST_DUE — skip
   if (existing.status === "PAST_DUE") {
-    console.log(`[Webhook] Subscription already PAST_DUE: ${stripeSubscriptionId}`);
     return;
   }
 
@@ -359,5 +342,4 @@ async function handlePaymentFailed(event: Stripe.Event): Promise<void> {
     },
   });
 
-  console.log(`[Webhook] Payment failed, set PAST_DUE: ${stripeSubscriptionId}`);
 }

@@ -43,8 +43,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
   const currentMinute = now.getMinutes();
   const timeNow = currentHour * 60 + currentMinute;
 
-  console.log(`[autoScheduler] 🔄 Checking station ${stationId} at ${now.toISOString()}`);
-
   let triggeredCount = 0;
 
   // ═══ 1. ACCUEIL GÉNÉRAL (Toutes les heures pile) ══════════════════════════════
@@ -58,7 +56,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
     );
     if (welcomeCreated) {
       triggeredCount++;
-      console.log("[autoScheduler] 🎙️ Welcome hourly announcement enqueued");
     }
   }
 
@@ -86,8 +83,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
     include: { line: true },
     orderBy: { departureTime: "asc" },
   });
-
-  console.log(`[autoScheduler] 📋 Found ${upcomingTrips.length} upcoming trip(s)`);
 
   for (const trip of upcomingTrips) {
     // Use departureTime for departures, estimatedArrival for arrivals
@@ -117,7 +112,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ BOARDING: ${dest} (diff=${diff})`);
         }
       }
 
@@ -130,7 +124,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ 15min reminder: ${dest} (diff=${diff})`);
         }
       }
 
@@ -144,7 +137,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created5) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ 5min reminder: ${dest} (diff=${diff})`);
         }
 
         // Dernier appel (seulement dans les 2 dernières minutes)
@@ -156,7 +148,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
           );
           if (created2) {
             triggeredCount++;
-            console.log(`[autoScheduler] ✅ Last call: ${dest} (diff=${diff})`);
           }
         }
 
@@ -169,7 +160,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
           );
           if (created1) {
             triggeredCount++;
-            console.log(`[autoScheduler] ✅ Imminent departure: ${dest} (diff=${diff})`);
           }
         }
       }
@@ -187,7 +177,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ DEPARTED: ${dest} (diff=${diff})`);
         }
       }
     }
@@ -209,7 +198,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ ARRIVAL_IMMINENT: ${dest} (diff=${diff})`);
         }
       }
 
@@ -228,7 +216,6 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
         );
         if (created) {
           triggeredCount++;
-          console.log(`[autoScheduler] ✅ ARRIVED: ${dest} (diff=${diff})`);
         }
       }
     }
@@ -265,12 +252,10 @@ export async function checkAndTriggerAutomatedAnnouncements(stationId: string) {
       );
       if (created) {
         triggeredCount++;
-        console.log(`[autoScheduler] ✅ DELAY repeat: ${trip.line.name} (${trip.delayMinutes}min)`);
       }
     }
   }
 
-  console.log(`[autoScheduler] 📢 ${triggeredCount} announcement(s) triggered`);
   return { triggeredCount };
 }
 

@@ -43,8 +43,7 @@ function getOrCreateSocket(): Promise<Socket> {
       resolve(socket);
     });
 
-    socket.on("connect_error", (err) => {
-      console.warn("[Audio WS] Connection error:", err.message);
+    socket.on("connect_error", () => {
       // Still resolve so callers can use the socket (it will reconnect)
       globalSocket = socket;
       if (!socket.connected) {
@@ -53,7 +52,7 @@ function getOrCreateSocket(): Promise<Socket> {
     });
 
     socket.on("disconnect", () => {
-      console.warn("[Audio WS] Disconnected");
+      // will reconnect automatically
     });
   });
 

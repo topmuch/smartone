@@ -91,8 +91,6 @@ export function usePushSubscription(): UsePushSubscriptionReturn {
           // Fallback: poll permission
         });
     }
-
-    return () => {};
   }, []);
 
   // Check existing subscription

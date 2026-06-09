@@ -50,8 +50,8 @@ export default function KioskDisplay({
           setDepartures(data.departures);
           setArrivals(data.arrivals);
         }
-      } catch (err) {
-        console.error("Erreur de mise à jour temps réel:", err);
+      } catch {
+        // ignore poll errors
       }
     };
 

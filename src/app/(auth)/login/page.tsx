@@ -172,16 +172,18 @@ function LoginForm() {
             </div>
 
             {/* Demo credentials hint */}
-            <div className="rounded-lg bg-muted/50 border border-border/50 px-4 py-3">
-              <p className="text-xs font-medium text-muted-foreground mb-1">
-                🔑 Compte de démonstration
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <span className="font-mono">admin@terangaflow.app</span>
-                <br />
-                <span className="font-mono">admin123</span>
-              </p>
-            </div>
+            {process.env.NODE_ENV === "development" && (
+              <div className="rounded-lg bg-muted/50 border border-border/50 px-4 py-3">
+                <p className="text-xs font-medium text-muted-foreground mb-1">
+                  🔑 Compte de démonstration
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  <span className="font-mono">admin@terangaflow.app</span>
+                  <br />
+                  <span className="font-mono">admin123</span>
+                </p>
+              </div>
+            )}
           </CardContent>
 
           <CardFooter className="flex-col gap-3 pt-2">

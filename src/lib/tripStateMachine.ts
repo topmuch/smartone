@@ -48,15 +48,6 @@ export const TRANSITION_GRAPH: readonly TransitionEdge[] = [
   { from: "DEPARTED",   to: "ARRIVED",             label: "Arrivée à destination", requiresReason: false },
 ];
 
-// ─── Build adjacency map for O(1) lookup ────────────────────────────────────────
-
-type TransitionKey = `${string}|${string}`;
-const _validTransitions = new Set<TransitionKey>();
-
-for (const edge of TRANSITION_GRAPH) {
-  _validTransitions.add(`${edge.from}|${edge.to}`);
-}
-
 // ─── State Machine API ──────────────────────────────────────────────────────────
 
 export interface TransitionResult {
@@ -94,7 +85,6 @@ export function validateTransition(
     };
   }
 
-  const key: TransitionKey = `${fromUpper}|${toUpper}`;
   const edge = TRANSITION_GRAPH.find(
     (e) => e.from === fromUpper && e.to === toUpper
   );

@@ -29,8 +29,6 @@ interface AdSlotProps {
   variant?: "banner" | "card" | "compact" | "footer";
   /** CSS class to apply to the outer wrapper */
   className?: string;
-  /** Respect prefers-reduced-motion */
-  reducedMotion?: boolean;
 }
 
 // ─── Session ID (persistent per browser tab) ──────────────────────────────────

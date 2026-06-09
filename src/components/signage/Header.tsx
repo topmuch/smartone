@@ -28,8 +28,6 @@ export function SignageHeader({
 }: SignageHeaderProps) {
   // Use CSS variable --brand-primary with amber-500 fallback
   const brandColor = "var(--brand-primary, #f59e0b)";
-  // Computed shadow using same color with transparency
-  const brandShadow = "var(--brand-primary, #f59e0b)";
 
   return (
     <header className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-gray-900 via-gray-800 to-gray-900 text-white">
@@ -42,7 +40,7 @@ export function SignageHeader({
               className="flex h-10 w-10 items-center justify-center rounded-lg shadow-lg overflow-hidden"
               style={{
                 backgroundColor: brandColor,
-                boxShadow: `0 4px 14px -3px color-mix(in srgb, ${brandShadow} 40%, transparent)`,
+                boxShadow: `0 4px 14px -3px color-mix(in srgb, ${brandColor} 40%, transparent)`,
               }}
             >
               <img
@@ -56,7 +54,7 @@ export function SignageHeader({
               className="flex h-10 w-10 items-center justify-center rounded-lg shadow-lg"
               style={{
                 backgroundColor: brandColor,
-                boxShadow: `0 4px 14px -3px color-mix(in srgb, ${brandShadow} 40%, transparent)`,
+                boxShadow: `0 4px 14px -3px color-mix(in srgb, ${brandColor} 40%, transparent)`,
               }}
             >
               <Bus className="h-6 w-6" />

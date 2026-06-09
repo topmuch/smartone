@@ -11,11 +11,8 @@ import {
   User,
   CheckCircle2,
   Volume2,
-  Play,
   AlertCircle,
   Loader2,
-  PlaneTakeoff,
-  PlaneLanding,
   XCircle,
   Timer,
 } from "lucide-react";

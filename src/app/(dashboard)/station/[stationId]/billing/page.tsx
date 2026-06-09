@@ -8,7 +8,6 @@ import {
   Check,
   X,
   CreditCard,
-  Download,
   ExternalLink,
   AlertTriangle,
   Info,
@@ -226,12 +225,6 @@ function formatDate(dateStr: string): string {
     month: "long",
     year: "numeric",
   });
-}
-
-function getUsageColor(percentage: number): string {
-  if (percentage >= 95) return "bg-red-500";
-  if (percentage >= 80) return "bg-amber-500";
-  return "bg-emerald-500";
 }
 
 function getUsageColorText(percentage: number): string {
@@ -1061,7 +1054,7 @@ export default function BillingPage() {
                           {invoice.status}
                         </Badge>
                         <Button variant="ghost" size="icon" className="size-8">
-                          <Download className="size-4" />
+                          <span className="size-4" />
                           <span className="sr-only">Télécharger</span>
                         </Button>
                       </div>

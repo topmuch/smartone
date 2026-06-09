@@ -54,7 +54,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ stationId: string; lineId: string }> }
 ): Promise<NextResponse> {
   const { stationId, lineId } = await params;

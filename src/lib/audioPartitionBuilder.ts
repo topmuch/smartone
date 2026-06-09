@@ -17,7 +17,11 @@ export interface Mp3Segment {
   src: string;
 }
 
-export type AudioSegment = TtsSegment | Mp3Segment;
+export interface DingDongSegment {
+  type: "ding-dong";
+}
+
+export type AudioSegment = TtsSegment | Mp3Segment | DingDongSegment;
 
 // ─── Partition Context ────────────────────────────────────────────────────────────
 
@@ -40,7 +44,7 @@ function buildBoardingSequence(ctx: PartitionContext): AudioSegment[] {
   const operatorText = ctx.operatorName ? `, ${ctx.operatorName}` : "";
 
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Le bus à destination de ${ctx.destination}` },
     { type: "tts", text: `est en cours d'embarquement${platformText}.${operatorText}` },
   ];
@@ -56,7 +60,7 @@ function buildDelayedSequence(ctx: PartitionContext): AudioSegment[] {
   const operatorText = ctx.operatorName ? `, ${ctx.operatorName}` : "";
 
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Le bus à destination de ${ctx.destination}` },
     { type: "tts", text: `est en retard de ${delay} minute${delay > 1 ? "s" : ""}.${operatorText}` },
     { type: "tts", text: "Nous vous prions de bien vouloir nous excuser pour ce désagrément." },
@@ -71,7 +75,7 @@ function buildDepartureImminentSequence(ctx: PartitionContext): AudioSegment[] {
   const platformText = ctx.platform ? ` au quai ${ctx.platform}` : "";
 
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Dernier appel. Le bus pour ${ctx.destination}` },
     { type: "tts", text: `va partir dans deux minutes${platformText}.` },
     { type: "tts", text: "Passagers, veuillez monter à bord." },
@@ -84,7 +88,7 @@ function buildDepartureImminentSequence(ctx: PartitionContext): AudioSegment[] {
  */
 function buildDepartedSequence(ctx: PartitionContext): AudioSegment[] {
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Le bus à destination de ${ctx.destination}` },
     { type: "tts", text: "vient de partir. Bon voyage !" },
   ];
@@ -96,7 +100,7 @@ function buildDepartedSequence(ctx: PartitionContext): AudioSegment[] {
  */
 function buildCancelledSequence(ctx: PartitionContext): AudioSegment[] {
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Attention. Le bus à destination de ${ctx.destination}` },
     { type: "tts", text: "est annulé. Veuillez vous rapprocher du guichet pour plus d'informations." },
   ];
@@ -108,7 +112,7 @@ function buildCancelledSequence(ctx: PartitionContext): AudioSegment[] {
  */
 function buildArrivedSequence(ctx: PartitionContext): AudioSegment[] {
   return [
-    { type: "mp3", src: "/audio/ding-dong.mp3" },
+    { type: "ding-dong" },
     { type: "tts", text: `Le bus en provenance de ${ctx.destination}` },
     { type: "tts", text: "est arrivé à destination." },
   ];

@@ -109,14 +109,8 @@ export function useHybridAudioPlayer() {
             if (!audioRef.current) return resolve();
             audioRef.current.src = segment.src;
             audioRef.current.onended = () => resolve();
-            audioRef.current.onerror = () => {
-              console.error(`Erreur chargement audio: ${segment.src}`);
-              resolve();
-            };
-            audioRef.current.play().catch((e) => {
-              console.error("Lecture audio bloquée par le navigateur", e);
-              resolve();
-            });
+            audioRef.current.onerror = () => resolve();
+            audioRef.current.play().catch(() => resolve());
           });
         }
       } else if (segment.type === "tts") {

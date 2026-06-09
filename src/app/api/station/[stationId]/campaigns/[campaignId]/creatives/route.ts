@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { createAdCreativeSchema, updateAdCreativeSchema } from "@/lib/validations/schemas";
+import { createAdCreativeSchema } from "@/lib/validations/schemas";
 import { requireAuth, verifyStationAccess } from "@/lib/api-auth";
 
 /**

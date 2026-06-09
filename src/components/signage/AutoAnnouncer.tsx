@@ -55,7 +55,6 @@ export function AutoAnnouncer({ stationId }: AutoAnnouncerProps) {
         setTimeout(() => {
           ctx.close();
           setIsReady(true);
-          console.log("[AutoAnnouncer] ✅ Audio unlocked");
         }, 100);
         window.speechSynthesis?.cancel();
       } catch {
@@ -80,8 +79,6 @@ export function AutoAnnouncer({ stationId }: AutoAnnouncerProps) {
   useEffect(() => {
     if (!isReady || !stationId) return;
 
-    console.log("[AutoAnnouncer] 🔄 Starting polling loop (every 3s)...");
-
     const checkQueue = async () => {
       if (playingRef.current) return;
 
@@ -105,10 +102,6 @@ export function AutoAnnouncer({ stationId }: AutoAnnouncerProps) {
             playingRef.current = true;
             setIsPlaying(true);
             setLastTitle(next.title);
-
-            console.log(
-              `[AutoAnnouncer] 📢 Processing: "${next.title}" (id: ${next.id.substring(0, 8)}...)`
-            );
 
             // Parse payload: JSON array — support two formats:
             //   NEW: ["text1", "text2"]  (plain text strings)
@@ -136,13 +129,9 @@ export function AutoAnnouncer({ stationId }: AutoAnnouncerProps) {
 
             // Joue chaque message séquentiellement (Ding-Dong + TTS)
             if (messages.length > 0) {
-              console.log(
-                `[AutoAnnouncer] 📋 ${messages.length} message(s) to play`
-              );
               for (const msg of messages) {
                 await playAnnouncement(msg);
               }
-              console.log("[AutoAnnouncer] ✅ Playback complete");
             }
 
             // Marque comme joué
@@ -151,11 +140,6 @@ export function AutoAnnouncer({ stationId }: AutoAnnouncerProps) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ id: next.id }),
             })
-              .then((markRes) => {
-                if (markRes.ok) {
-                  console.log("[AutoAnnouncer] ✅ Marked as played");
-                }
-              })
               .catch(() => {});
 
             setTotalPlayed((prev) => prev + 1);

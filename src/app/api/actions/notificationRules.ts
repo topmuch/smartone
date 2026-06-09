@@ -74,7 +74,6 @@ export async function seedDefaultNotificationRules() {
       ],
     });
 
-    console.log(`[seedDefaultNotificationRules] ✅ 3 rules created for station ${stationId}`);
     revalidatePath("/station/[stationId]/notifications");
 
     return { success: true, message: "✅ Règles de notification TerangaFlow créées avec succès !" };
@@ -107,8 +106,6 @@ export async function processAutomatedNotifications() {
   todayStart.setHours(0, 0, 0, 0);
   const twoHoursLater = new Date(now.getTime() + 2 * 60 * 60 * 1000);
 
-  console.log(`[processAutomatedNotifications] 🔄 Checking station ${stationId} at ${now.toISOString()}`);
-
   try {
     // 1. Fetch all upcoming trips for this station (via line.stationId)
     const upcomingTrips = await db.trip.findMany({
@@ -124,8 +121,6 @@ export async function processAutomatedNotifications() {
       orderBy: { departureTime: "asc" },
     });
 
-    console.log(`[processAutomatedNotifications] 📋 Found ${upcomingTrips.length} upcoming trip(s)`);
-
     let triggeredCount = 0;
 
     for (const trip of upcomingTrips) {
@@ -135,11 +130,6 @@ export async function processAutomatedNotifications() {
 
       const destination = trip.line.name;
       const platform = trip.platform || "à déterminer";
-
-      console.log(
-        `[processAutomatedNotifications] 🚌 Trip "${destination}" | ` +
-        `T-${timeDiffMinutes}min | Status: ${trip.status} | Platform: ${platform}`
-      );
 
       // ── LOGIC 1: BOARDING (T-15min window: 10 < T <= 15) ───────────
       if (
@@ -173,7 +163,6 @@ export async function processAutomatedNotifications() {
             },
           });
           triggeredCount++;
-          console.log(`[processAutomatedNotifications] ✅ Created boarding announcement for "${destination}"`);
         }
       }
 
@@ -210,7 +199,6 @@ export async function processAutomatedNotifications() {
             },
           });
           triggeredCount++;
-          console.log(`[processAutomatedNotifications] ✅ Created imminent departure for "${destination}"`);
 
           // Update trip status
           await db.trip.update({
@@ -226,7 +214,6 @@ export async function processAutomatedNotifications() {
         ? `Vérification terminée. ${triggeredCount} annonce(s) programmée(s).`
         : "Vérification terminée. Aucune nouvelle annonce à programmer.";
 
-    console.log(`[processAutomatedNotifications] 📢 ${message}`);
     return { success: true, message };
   } catch (err) {
     console.error("[processAutomatedNotifications] Error:", err);
@@ -280,7 +267,6 @@ export async function announceDelay(data: {
       },
     });
 
-    console.log(`[announceDelay] ✅ Delay announcement created: ${destination} +${delayMinutes}min`);
     return { success: true, message: `Annonce de retard créée: ${destination} +${delayMinutes}min` };
   } catch (err) {
     console.error("[announceDelay] Error:", err);

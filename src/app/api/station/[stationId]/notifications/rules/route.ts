@@ -159,7 +159,7 @@ export async function PATCH(
 // ─── DELETE /api/station/[stationId]/notifications/rules?ruleId=xxx ──────────────
 
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ stationId: string }> }
 ): Promise<NextResponse> {
   const { stationId } = await params;
@@ -171,7 +171,7 @@ export async function DELETE(
   if (accessError) return accessError;
 
   try {
-    const { searchParams } = new URL(request.url);
+    const { searchParams } = new URL(_request.url);
     const ruleId = searchParams.get("ruleId");
 
     if (!ruleId) {

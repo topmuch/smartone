@@ -6,6 +6,7 @@
 //
 
 import { NextRequest, NextResponse } from "next/server";
+import { getToken } from "next-auth/jwt";
 import { db } from "@/lib/db";
 
 // ─── PATCH: Mettre à jour une pub ──────────────────────────────────────────────
@@ -15,6 +16,11 @@ export async function PATCH(
   { params }: { params: Promise<{ adId: string }> }
 ) {
   try {
+    const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
+    if (!token) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+    }
+
     const { adId } = await params;
     const body = await request.json();
 
@@ -52,10 +58,15 @@ export async function PATCH(
 // ─── DELETE: Supprimer une pub ─────────────────────────────────────────────────
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ adId: string }> }
 ) {
   try {
+    const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
+    if (!token) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+    }
+
     const { adId } = await params;
 
     const existing = await db.kioskAd.findUnique({ where: { id: adId } });

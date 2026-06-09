@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Megaphone,
@@ -21,7 +21,6 @@ import {
   ChevronUp,
   AlertCircle,
   CheckCircle2,
-  X,
   LayoutGrid,
   LayoutList,
   Gauge,
@@ -127,8 +126,6 @@ const STATUS_LABELS: Record<string, { label: string; color: string; icon: React.
 export default function CampaignsPage() {
   const params = useParams<{ stationId: string }>();
   const stationId = params.stationId;
-  const router = useRouter();
-
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);

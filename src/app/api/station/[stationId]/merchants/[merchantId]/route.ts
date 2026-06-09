@@ -102,7 +102,7 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ stationId: string; merchantId: string }> }
 ): Promise<NextResponse> {
   const { stationId, merchantId } = await params;

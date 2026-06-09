@@ -42,8 +42,7 @@ export function QrCodeDisplay({
           errorCorrectionLevel: "M",
         });
         if (!cancelled) setError(false);
-      } catch (err) {
-        console.error("QR generation error:", err);
+      } catch {
         if (!cancelled) setError(true);
       }
     }

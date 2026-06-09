@@ -2,21 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { motion, useMotionValue, useTransform, animate } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   Bus,
   Monitor,
   Bell,
   Megaphone,
   Users,
-  CreditCard,
   Shield,
   Zap,
   Globe,
   Smartphone,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
   Menu,
   X,
 } from "lucide-react";
@@ -80,35 +78,6 @@ const TRUST_POINTS = [
   "Déploiement rapide en moins de 24h",
   "Support 24/7 en français",
 ];
-
-// ─── Hero Counter Animation ──────────────────────────────────────────────────
-
-function AnimatedCounter({ target, suffix = "" }: { target: number; suffix?: string }) {
-  const count = useMotionValue(0);
-  const rounded = useTransform(count, Math.round);
-  const [displayValue, setDisplayValue] = useState("0");
-
-  // Use useEffect for the subscribe pattern
-  rounded.on("change", (v) => {
-    setDisplayValue(`${v}${suffix}`);
-  });
-
-  return (
-    <span
-      ref={(node) => {
-        if (node) {
-          animate(count, target, {
-            duration: 2,
-            ease: "easeOut",
-          });
-        }
-      }}
-      className="text-3xl md:text-4xl font-bold"
-    >
-      {displayValue}
-    </span>
-  );
-}
 
 // ─── Landing Page ─────────────────────────────────────────────────────────────
 

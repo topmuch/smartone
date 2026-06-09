@@ -6,30 +6,44 @@
 //
 
 import { NextRequest, NextResponse } from "next/server";
+import { getToken } from "next-auth/jwt";
 import { db } from "@/lib/db";
 
 // ─── GET: Lister les pubs d'une station ────────────────────────────────────────
 
 export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const stationId = searchParams.get("stationId");
+  try {
+    const { searchParams } = new URL(request.url);
+    const stationId = searchParams.get("stationId");
 
-  if (!stationId) {
-    return NextResponse.json({ error: "stationId requis" }, { status: 400 });
+    if (!stationId) {
+      return NextResponse.json({ error: "stationId requis" }, { status: 400 });
+    }
+
+    const ads = await db.kioskAd.findMany({
+      where: { stationId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return NextResponse.json({ ads });
+  } catch (error) {
+    console.error("[GET /api/kiosk-ads] Error:", error);
+    return NextResponse.json(
+      { error: "Erreur interne du serveur." },
+      { status: 500 }
+    );
   }
-
-  const ads = await db.kioskAd.findMany({
-    where: { stationId },
-    orderBy: { createdAt: "desc" },
-  });
-
-  return NextResponse.json({ ads });
 }
 
 // ─── POST: Créer une pub ───────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
   try {
+    const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
+    if (!token) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+    }
+
     const body = await request.json();
     const { stationId, name, type, url, durationSeconds, intervalMinutes } = body;
 

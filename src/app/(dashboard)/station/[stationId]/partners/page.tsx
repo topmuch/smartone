@@ -473,11 +473,7 @@ export default function PartnersPage() {
                                   handleToggleActive(merchant)
                                 }
                               >
-                                {merchant.isActive ? (
-                                  <Eye className="size-4 mr-2" />
-                                ) : (
-                                  <Eye className="size-4 mr-2" />
-                                )}
+                                <Eye className="size-4 mr-2" />
                                 {merchant.isActive ? "Désactiver" : "Activer"}
                               </DropdownMenuItem>
                               <AlertDialog>
