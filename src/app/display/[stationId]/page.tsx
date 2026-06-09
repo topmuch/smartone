@@ -3,7 +3,7 @@ import KioskDisplay from "@/components/signage/KioskDisplay";
 import { AutoAnnouncer } from "@/components/signage/AutoAnnouncer";
 import AdFullscreenPlayer from "@/components/signage/AdFullscreenPlayer";
 
-export const revalidate = 30; // Revalide les données toutes les 30 secondes côté serveur
+export const revalidate = 30;
 
 export default async function DisplayPage({
   params,
@@ -12,7 +12,6 @@ export default async function DisplayPage({
 }) {
   const { stationId } = await params;
 
-  // ─── Fetch station ─────────────────────────────────────────────────────────
   const station = await db.station.findFirst({
     where: { id: stationId, isActive: true, deletedAt: null },
   });
@@ -36,7 +35,6 @@ export default async function DisplayPage({
   const formatTime = (date: Date) =>
     date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
-  // ─── Fetch departures & arrivals ──────────────────────────────────────────
   const [departures, arrivals] = await Promise.all([
     db.trip.findMany({
       where: {
@@ -90,9 +88,7 @@ export default async function DisplayPage({
         initialArrivals={mappedArrivals}
         stationId={stationId}
       />
-      {/* Auto Announcer — polls for pending announcements and plays them */}
       <AutoAnnouncer stationId={stationId} />
-      {/* Fullscreen Ad Player — overlays kiosk display when an ad is scheduled */}
       <AdFullscreenPlayer stationId={stationId} />
     </>
   );
