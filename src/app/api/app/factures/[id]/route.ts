@@ -12,7 +12,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const logementIds = memberships.map((m) => m.logementId);
   const facture = await db.facture.findUnique({
     where: { id },
-    include: { logement: { select: { name: true } }, payments: { orderBy: { date: "desc" } } },
+    include: { logement: { select: { name: true } }, payments: { orderBy: { createdAt: "desc" } } },
   });
   if (!facture || !logementIds.includes(facture.logementId)) return jsonError("Facture introuvable.", 404);
 
@@ -31,7 +31,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         moyen: p.moyen,
         reference: p.reference,
         montant: p.montant,
-        date: p.date.toISOString(),
+        status: p.status,
+        date: (p.paidAt ?? p.createdAt).toISOString(),
       })),
     },
   });

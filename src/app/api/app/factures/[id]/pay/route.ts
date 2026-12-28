@@ -1,11 +1,13 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../../access";
-import { generatePaymentRef } from "@/lib/payments";
-import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
-import { FACTURE_TYPE_LABELS } from "@/lib/constants";
+import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
 
-/** POST /api/app/factures/[id]/pay — paiement mobile (Wave / Orange Money, simulé en démo). */
+/**
+ * POST /api/app/factures/[id]/pay — initie un paiement mobile RÉEL (Wave Checkout API ou
+ * Orange Money Web Payment). Crée le paiement en PENDING et renvoie l'URL opérateur à ouvrir.
+ * La confirmation arrive via /api/payments/callback (vérification serveur → serveur).
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
@@ -20,32 +22,48 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const moyen = body.moyen?.trim();
   if (moyen !== "WAVE" && moyen !== "OM") return jsonError("Moyen de paiement invalide (WAVE ou OM).");
 
+  if (!isMobilePaymentConfigured(moyen)) {
+    return jsonError(
+      moyen === "WAVE"
+        ? "Wave n'est pas configuré sur le serveur : la clé marchande WAVE_API_KEY est requise pour encaisser réellement."
+        : "Orange Money n'est pas configuré sur le serveur : OM_CLIENT_ID, OM_CLIENT_SECRET et OM_MERCHANT_KEY sont requis.",
+      503
+    );
+  }
+
   const memberships = await resolveResidentMemberships(user.id);
   const logementIds = memberships.map((m) => m.logementId);
   const facture = await db.facture.findUnique({ where: { id }, include: { logement: true } });
   if (!facture || !logementIds.includes(facture.logementId)) return jsonError("Facture introuvable.", 404);
   if (facture.statut === "PAID") return jsonError("Facture déjà payée.");
 
+  const origin = new URL(request.url).origin;
   const reference = generatePaymentRef(moyen);
+
+  // Session opérateur réelle
+  const checkout = await createCheckout(moyen, {
+    montantXof: facture.montant,
+    clientReference: reference,
+    successUrl: `${origin}/api/payments/callback?ref=${reference}`,
+    errorUrl: `${origin}/app/invoices?payment=FAILED`,
+  });
+
+  // Le paiement n'est créé qu'après succès de la session opérateur — reference = clé de callback
   await db.payment.create({
-    data: { factureId: facture.id, moyen, reference, montant: facture.montant, payePar: user.name },
-  });
-  await db.facture.update({ where: { id: facture.id }, data: { statut: "PAID" } });
-
-  await notifyUsers({
-    userIds: await memberUserIdsOfLogement(facture.logementId),
-    title: "Paiement confirmé",
-    body: `Facture ${FACTURE_TYPE_LABELS[facture.type] ?? facture.type} (${facture.mois}) payée : ${facture.montant.toLocaleString("fr-FR")} FCFA via ${moyen === "WAVE" ? "Wave" : "Orange Money"}. Réf : ${reference}.`,
-    type: "FACTURE",
-  });
-  await notifyUsers({
-    userIds: (
-      await db.user.findMany({ where: { residenceId: facture.residenceId, role: "MANAGER" }, select: { id: true } })
-    ).map((u) => u.id),
-    title: "Encaissement reçu",
-    body: `${facture.logement.name} a payé ${facture.montant.toLocaleString("fr-FR")} FCFA (${FACTURE_TYPE_LABELS[facture.type] ?? facture.type}, ${facture.mois}) via ${moyen === "WAVE" ? "Wave" : "Orange Money"}.`,
-    type: "FACTURE",
+    data: {
+      factureId: facture.id,
+      moyen,
+      reference,
+      status: "PENDING",
+      provider: checkout.provider,
+      providerSessionId: checkout.providerSessionId,
+      payToken: checkout.payToken ?? null,
+      checkoutUrl: checkout.checkoutUrl,
+      montant: facture.montant,
+      payePar: user.name,
+      intent: "FACTURE",
+    },
   });
 
-  return jsonOk({ ok: true, reference, montant: facture.montant });
+  return jsonOk({ ok: true, paymentRef: reference, checkoutUrl: checkout.checkoutUrl, montant: facture.montant });
 }

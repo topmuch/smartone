@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Baby,
+  CalendarCog,
   Download,
   Leaf,
   Loader2,
@@ -85,6 +86,9 @@ export function StaffClient() {
   const [detail, setDetail] = useState<StaffDto | null>(null);
   const [qrStaff, setQrStaff] = useState<StaffDto | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editingPlanning, setEditingPlanning] = useState(false);
+  const [planningForm, setPlanningForm] = useState<AssignmentDto[]>([]);
+  const [savingPlanning, setSavingPlanning] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -180,9 +184,44 @@ export function StaffClient() {
     const data = await res.json();
     if (res.ok) {
       setDetail({ ...s, recentHoraires: data.staff.horaires, assignments: data.staff.assignments });
+      setEditingPlanning(false);
     } else {
       setDetail(s);
     }
+  }
+
+  function startPlanningEdit() {
+    if (!detail) return;
+    setPlanningForm(detail.assignments.map((a) => ({ ...a, days: [...a.days] })));
+    setEditingPlanning(true);
+  }
+
+  async function savePlanning() {
+    if (!detail) return;
+    setSavingPlanning(true);
+    const res = await fetch(`/api/app/staff/${detail.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        assignments: planningForm.map((a) => ({
+          logementId: a.logementId,
+          days: a.days,
+          startHour: a.startHour,
+          endHour: a.endHour,
+        })),
+      }),
+    });
+    const data = await res.json();
+    setSavingPlanning(false);
+    if (!res.ok) {
+      toast.error(data.error ?? "Enregistrement impossible");
+      return;
+    }
+    toast.success("Planning mis à jour — les alertes jour non prévu / hors horaire utilisent ce planning.");
+    setEditingPlanning(false);
+    const list = staffList.find((s) => s.id === detail.id);
+    if (list) await openDetail({ ...list, assignments: planningForm });
+    await load();
   }
 
   const filtered = useMemo(() => {
@@ -407,6 +446,98 @@ export function StaffClient() {
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold">Planning hebdomadaire</p>
+                  {!editingPlanning && (
+                    <Button size="sm" variant="outline" onClick={startPlanningEdit}>
+                      <CalendarCog className="mr-1 h-3.5 w-3.5" /> Modifier
+                    </Button>
+                  )}
+                  {editingPlanning && (
+                    <div className="flex gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => setEditingPlanning(false)}>Annuler</Button>
+                      <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={savingPlanning} onClick={savePlanning}>
+                        {savingPlanning ? "Enregistrement…" : "Enregistrer"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {!editingPlanning ? (
+                  <div className="rounded-xl border p-3">
+                    {detail.assignments.length === 0 && <p className="text-sm text-muted-foreground">Aucun logement rattaché.</p>}
+                    {detail.assignments.map((a) => (
+                      <p key={a.id} className="text-sm">
+                        <b>{a.logementName}</b> : {a.days.length ? a.days.map((d) => DAY_LABELS[d]).join(", ") : "aucun jour"} · {a.startHour}h-{a.endHour}h
+                      </p>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {planningForm.map((a, idx) => (
+                      <div key={a.id} className="rounded-xl border p-3">
+                        <p className="mb-2 text-sm font-semibold">{a.logementName}</p>
+                        <div className="mb-2 flex gap-1.5">
+                          {DAY_LABELS.slice(1).map((d, di) => {
+                            const day = di + 1;
+                            const active = a.days.includes(day);
+                            return (
+                              <button
+                                key={day}
+                                type="button"
+                                className={cn(
+                                  "flex-1 rounded-lg border py-1.5 text-xs font-semibold transition-colors",
+                                  active ? "border-emerald-600 bg-emerald-600 text-white" : "text-muted-foreground hover:bg-muted"
+                                )}
+                                onClick={() => {
+                                  const next = [...planningForm];
+                                  next[idx] = {
+                                    ...a,
+                                    days: active ? a.days.filter((x) => x !== day) : [...a.days, day].sort(),
+                                  };
+                                  setPlanningForm(next);
+                                }}
+                              >
+                                {d}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-xs">Arrivée autorisée</Label>
+                            <Input
+                              type="number"
+                              min="0"
+                              max="23"
+                              value={a.startHour}
+                              onChange={(e) => {
+                                const next = [...planningForm];
+                                next[idx] = { ...a, startHour: Math.max(0, Math.min(23, Number(e.target.value) || 0)) };
+                                setPlanningForm(next);
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Sortie autorisée</Label>
+                            <Input
+                              type="number"
+                              min="1"
+                              max="24"
+                              value={a.endHour}
+                              onChange={(e) => {
+                                const next = [...planningForm];
+                                next[idx] = { ...a, endHour: Math.max(1, Math.min(24, Number(e.target.value) || 1)) };
+                                setPlanningForm(next);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border p-3">
                 {detail.recentHoraires.length === 0 && <p className="text-sm text-muted-foreground">Aucun service enregistré pour le moment.</p>}

@@ -1,15 +1,30 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Globe, Loader2, Mail, SendHorizonal } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Globe, Loader2, Mail, SendHorizonal, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { EmailSettings, SeoSettings } from "@/lib/settings";
+
+type DoctorDto = {
+  id: string;
+  name: string;
+  specialty: string | null;
+  phone: string | null;
+  zone: string;
+  isOnDuty: boolean;
+  available: boolean;
+  houseCall: boolean;
+  userId: string | null;
+};
+
+type AccountDto = { id: string; name: string; phone: string | null; role: string };
 
 export function SettingsClient({
   seo,
@@ -28,6 +43,61 @@ export function SettingsClient({
   const [savingEmail, setSavingEmail] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
+  const [doctors, setDoctors] = useState<DoctorDto[]>([]);
+  const [accounts, setAccounts] = useState<AccountDto[]>([]);
+
+  const loadDoctors = useCallback(async () => {
+    const res = await fetch("/api/superadmin/services");
+    const data = await res.json();
+    if (res.ok) {
+      setDoctors(data.doctors);
+      setAccounts(data.accounts);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDoctors();
+  }, [loadDoctors]);
+
+  async function saveDoctor(d: DoctorDto) {
+    const res = await fetch("/api/superadmin/services", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: d.id,
+        name: d.name,
+        specialty: d.specialty,
+        phone: d.phone,
+        zone: d.zone,
+        isOnDuty: d.isOnDuty,
+        available: d.available,
+        houseCall: d.houseCall,
+        userId: d.userId,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error((json.error as string) ?? "Échec de l'enregistrement");
+      return;
+    }
+    toast.success(`Dr ${d.name} enregistré — alerté sur chaque SOS Santé.`);
+    await loadDoctors();
+  }
+
+  async function addDoctor() {
+    const res = await fetch("/api/superadmin/services", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Nouveau médecin", phone: "", zone: "Dakar" }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error((json.error as string) ?? "Ajout impossible");
+      return;
+    }
+    await loadDoctors();
+    toast.info("Médecin ajouté — complétez ses informations puis enregistrez.");
+  }
 
   async function saveSeo() {
     setSavingSeo(true);
@@ -255,6 +325,100 @@ export function SettingsClient({
                 {savingEmail ? "Enregistrement…" : "Enregistrer l'email"}
               </Button>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Médecins de garde — SOS Santé */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Stethoscope className="h-5 w-5 text-emerald-600" />
+            Médecins de garde (SOS Santé)
+          </CardTitle>
+          <CardDescription>
+            Médecin rattaché aux alertes SOS : notifié dans l&apos;app via son compte et par SMS vers son numéro.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {doctors.length === 0 && (
+            <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">Aucun médecin enregistré.</p>
+          )}
+          {doctors.map((d, idx) => {
+            const update = (patch: Partial<DoctorDto>) => {
+              const next = [...doctors];
+              next[idx] = { ...d, ...patch };
+              setDoctors(next);
+            };
+            return (
+              <div key={d.id} className="space-y-3 rounded-xl border p-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>Nom du médecin</Label>
+                    <Input value={d.name} onChange={(e) => update({ name: e.target.value })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Spécialité</Label>
+                    <Input
+                      placeholder="Pédiatre, généraliste…"
+                      value={d.specialty ?? ""}
+                      onChange={(e) => update({ specialty: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Téléphone (SMS SOS, format +221…)</Label>
+                    <Input
+                      placeholder="+221770000000"
+                      value={d.phone ?? ""}
+                      onChange={(e) => update({ phone: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Zone</Label>
+                    <Input value={d.zone} onChange={(e) => update({ zone: e.target.value })} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Compte SmartOne rattaché (notif in-app SOS)</Label>
+                    <Select
+                      value={d.userId ?? "none"}
+                      onValueChange={(v) => update({ userId: v === "none" ? null : v })}
+                    >
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Aucun compte (SMS uniquement)</SelectItem>
+                        {accounts
+                          .filter((a) => a.id === d.userId || !doctors.some((x) => x.userId === a.id))
+                          .map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name} · {a.role.toLowerCase()}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col justify-center gap-2">
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">De garde</span>
+                      <Switch checked={d.isOnDuty} onCheckedChange={(v) => update({ isOnDuty: v })} aria-label="De garde" />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <span className="text-xs font-medium">Disponible</span>
+                      <Switch checked={d.available} onCheckedChange={(v) => update({ available: v })} aria-label="Disponible" />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => saveDoctor(d)}>
+                    Enregistrer
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          <div className="flex justify-end">
+            <Button variant="outline" onClick={addDoctor}>
+              + Ajouter un médecin de garde
+            </Button>
           </div>
         </CardContent>
       </Card>

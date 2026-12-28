@@ -32,6 +32,8 @@ type LogementOption = { id: string; name: string };
 
 export function FacturesClient({ logements }: { logements: LogementOption[] }) {
   const [mois, setMois] = useState(monthStr());
+  const [logementFilter, setLogementFilter] = useState(""); // "" = tous les logements
+  const [allMonths, setAllMonths] = useState(false); // historique complet par logement
   const [stats, setStats] = useState({ totalDue: 0, totalPaid: 0, totalUnpaid: 0, lateCount: 0, paidCount: 0, totalCount: 0 });
   const [factures, setFactures] = useState<FactureRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +46,15 @@ export function FacturesClient({ logements }: { logements: LogementOption[] }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch(`/api/manager/factures?mois=${mois}`);
+    const params = new URLSearchParams();
+    if (allMonths && logementFilter) {
+      params.set("scope", "logement");
+      params.set("logementId", logementFilter);
+    } else {
+      params.set("mois", mois);
+      if (logementFilter) params.set("logementId", logementFilter);
+    }
+    const res = await fetch(`/api/manager/factures?${params.toString()}`);
     const data = await res.json();
     setLoading(false);
     if (!res.ok) {
@@ -53,7 +63,7 @@ export function FacturesClient({ logements }: { logements: LogementOption[] }) {
     }
     setStats(data.stats);
     setFactures(data.factures);
-  }, [mois]);
+  }, [mois, logementFilter, allMonths]);
 
   useEffect(() => {
     void load();
@@ -121,7 +131,30 @@ export function FacturesClient({ logements }: { logements: LogementOption[] }) {
           <p className="mt-1 text-sm text-muted-foreground">Facturez chaque logement — les résidents paient par Wave ou Orange Money.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Select value={mois} onValueChange={(v) => setMois(v)}>
+          <Select value={logementFilter || "all"} onValueChange={(v) => setLogementFilter(v === "all" ? "" : v)}>
+            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Tous les logements</SelectItem>
+              {logements.map((l) => (
+                <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {logementFilter && (
+            <div className="flex items-center gap-1.5 rounded-lg border px-3 py-2">
+              <input
+                id="all-months"
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-emerald-600"
+                checked={allMonths}
+                onChange={(e) => setAllMonths(e.target.checked)}
+              />
+              <label htmlFor="all-months" className="text-xs font-medium text-muted-foreground">
+                Historique complet
+              </label>
+            </div>
+          )}
+          <Select value={mois} onValueChange={(v) => setMois(v)} disabled={allMonths}>
             <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
               {Array.from({ length: 12 }, (_, i) => {

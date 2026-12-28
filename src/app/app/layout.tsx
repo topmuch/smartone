@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import PushRegistrar from "@/components/smartone/PushRegistrar";
 import NotificationsBell from "./notifications-bell";
 import BottomNav from "./bottom-nav";
 
@@ -42,6 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-4">{children}</main>
 
       <BottomNav />
+      <PushRegistrar />
     </div>
   );
 }

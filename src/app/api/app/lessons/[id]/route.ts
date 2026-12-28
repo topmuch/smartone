@@ -4,7 +4,8 @@ import { resolveResidentMemberships } from "../../access";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { generateCoursCode } from "@/lib/qr";
 import { COURS_CATEGORIES } from "@/lib/constants";
-import { minutesNow } from "@/lib/amenities";
+import { minutesNow, parseDisponibilites, dispoForDate, isoWeekday } from "@/lib/amenities";
+import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
 
 /** GET /api/app/lessons/[id] — fiche du prof (avis visibles par les voisins). */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -32,6 +33,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       bio: prestataire.bio,
       rating: prestataire.rating,
       ratingCount: prestataire.ratingCount,
+      disponibilites: parseDisponibilites(prestataire.disponibilites),
     },
     avis: prestataire.avis.map((a) => ({
       id: a.id,
@@ -45,8 +47,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 /**
- * POST /api/app/lessons/[id]/book — réserver un créneau.
- * Utilise une séance du pack 10 cours si disponible, sinon paiement direct (simulé).
+ * POST /api/app/lessons/[id] — réserver un créneau.
+ * Créneau validé contre les disponibilités du prof. Pack 10 cours utilisé si disponible,
+ * sinon paiement direct RÉEL Wave / OM (réservation PENDING jusqu'à confirmation opérateur).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
@@ -84,10 +87,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return jsonError("Prof introuvable.", 404);
   }
 
-  // Conflit de planning du prof ?
-  const conflict = await db.coursReservation.findFirst({
-    where: { prestataireId: id, date, statut: "CONFIRMED", startMin: { lt: endMin }, endMin: { gt: startMin } },
+  // Le créneau doit être dans les disponibilités du prof
+  const dispo = dispoForDate(parseDisponibilites(prestataire.disponibilites), date);
+  if (startHour < dispo.startHour || startHour + hours > dispo.endHour) {
+    return jsonError(
+      `${prestataire.name} n'est pas disponible le ${isoWeekday(date) === 7 ? "dimanche" : ""} à ${startHour}h — disponibilités ce jour : ${dispo.startHour}h-${dispo.endHour}h.`
+        .replace("le  à", "à")
+    );
+  }
+
+  // Conflit de planning du prof ? (confirmé, ou en attente de paiement depuis moins de 30 min)
+  const dayReservations = await db.coursReservation.findMany({
+    where: { prestataireId: id, date, statut: { in: ["CONFIRMED", "PENDING"] } },
+    select: { startMin: true, endMin: true, statut: true, createdAt: true },
   });
+  const pendingCutoff = now.getTime() - 30 * 60_000;
+  const conflict = dayReservations.find(
+    (r) =>
+      r.startMin < endMin &&
+      r.endMin > startMin &&
+      (r.statut === "CONFIRMED" || (r.statut === "PENDING" && r.createdAt.getTime() > pendingCutoff))
+  );
   if (conflict) return jsonError("Ce créneau est déjà réservé pour ce prof.");
 
   // Pack actif pour ce logement et ce prof ?
@@ -95,15 +115,73 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     where: { logementId: logement.id, prestataireId: id },
     orderBy: { createdAt: "desc" },
   });
-  const usePack = pack && pack.used < pack.sessions;
+  const usePack = Boolean(pack && pack.used < pack.sessions);
 
   let paymentRef: string | null = null;
-  if (!usePack) {
+  let checkoutUrl: string | null = null;
+  let statut = "PENDING";
+
+  if (usePack) {
+    statut = "CONFIRMED";
+  } else {
     const moyen = body.moyen === "OM" ? "OM" : "WAVE";
+    if (!isMobilePaymentConfigured(moyen)) {
+      return jsonError(
+        moyen === "WAVE"
+          ? "Wave n'est pas configuré sur le serveur : la clé marchande WAVE_API_KEY est requise pour encaisser réellement. Achetez un pack 10 cours ou configurez la clé."
+          : "Orange Money n'est pas configuré sur le serveur : OM_CLIENT_ID, OM_CLIENT_SECRET et OM_MERCHANT_KEY sont requis.",
+        503
+      );
+    }
     const amount = prestataire.pricePerHour * hours;
-    paymentRef = `${moyen}-CRS-${Date.now().toString(36).toUpperCase()}`;
-    void amount;
-    void moyen;
+    paymentRef = generatePaymentRef(moyen);
+    const origin = new URL(request.url).origin;
+    const checkout = await createCheckout(moyen, {
+      montantXof: amount,
+      clientReference: paymentRef,
+      successUrl: `${origin}/api/payments/callback?ref=${paymentRef}`,
+      errorUrl: `${origin}/app/lessons?payment=FAILED`,
+    });
+    checkoutUrl = checkout.checkoutUrl;
+
+    const reservation = await db.coursReservation.create({
+      data: {
+        prestataireId: id,
+        logementId: logement.id,
+        authorId: user.id,
+        date,
+        startMin,
+        endMin,
+        statut: "PENDING",
+        qrCode: generateCoursCode(),
+        packId: null,
+        paymentRef,
+      },
+    });
+    await db.payment.create({
+      data: {
+        moyen,
+        reference: paymentRef,
+        status: "PENDING",
+        provider: checkout.provider,
+        providerSessionId: checkout.providerSessionId,
+        payToken: checkout.payToken ?? null,
+        checkoutUrl,
+        montant: amount,
+        payePar: user.name,
+        intent: "COURS_RESERVATION",
+        coursPrestataireId: id,
+        coursLogementId: logement.id,
+        coursAuthorId: user.id,
+        coursDate: date,
+        coursStartHour: startHour,
+        coursHours: hours,
+      },
+    });
+    return jsonOk(
+      { ok: true, id: reservation.id, qrCode: reservation.qrCode, usedPack: false, paymentRef, checkoutUrl, pendingPayment: true },
+      201
+    );
   }
 
   const reservation = await db.coursReservation.create({
@@ -114,27 +192,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       date,
       startMin,
       endMin,
-      statut: "CONFIRMED",
+      statut,
       qrCode: generateCoursCode(),
-      packId: usePack ? pack.id : null,
+      packId: usePack ? pack!.id : null,
       paymentRef,
     },
   });
   if (usePack) {
-    await db.coursPack.update({ where: { id: pack.id }, data: { used: { increment: 1 } } });
+    await db.coursPack.update({ where: { id: pack!.id }, data: { used: { increment: 1 } } });
   }
 
   await notifyUsers({
     userIds: await memberUserIdsOfLogement(logement.id),
     title: `Cours confirmé : ${prestataire.name}`,
-    body: `${startHour}h${startHour ? "" : ""} le ${date} (${hours}h). ${usePack ? `Pack : ${pack.sessions - pack.used - 1} séance(s) restante(s).` : `Paiement ${paymentRef?.slice(0, 3) === "OM" ? "Orange Money" : "Wave"} confirmé.`} Le QR d'accès visiteur du prof est dans Mes réservations.`,
+    body: `${startHour}h00 le ${date} (${hours}h). Pack : ${pack!.sessions - pack!.used - 1} séance(s) restante(s). Le QR d'accès visiteur du prof est dans Mes cours.`,
     type: "LESSON",
   });
 
-  return jsonOk({ ok: true, id: reservation.id, qrCode: reservation.qrCode, usedPack: Boolean(usePack) }, 201);
+  return jsonOk({ ok: true, id: reservation.id, qrCode: reservation.qrCode, usedPack: true }, 201);
 }
 
-/** POST /api/app/lessons/[id]/pack — acheter un pack de 10 cours (paiement simulé). */
+/** PUT /api/app/lessons/[id]?moyen= — acheter un pack de 10 cours (paiement RÉEL, pack créé à la confirmation). */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
@@ -153,26 +231,41 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   }
 
   const moyen = new URL(request.url).searchParams.get("moyen") === "OM" ? "OM" : "WAVE";
-  const price = prestataire.pricePerHour * 10 * 0.9; // pack = 10 cours à -10%
-  const paymentRef = `${moyen}-PACK-${Date.now().toString(36).toUpperCase()}`;
+  if (!isMobilePaymentConfigured(moyen)) {
+    return jsonError(
+      moyen === "WAVE"
+        ? "Wave n'est pas configuré sur le serveur : la clé marchande WAVE_API_KEY est requise pour encaisser réellement."
+        : "Orange Money n'est pas configuré sur le serveur : OM_CLIENT_ID, OM_CLIENT_SECRET et OM_MERCHANT_KEY sont requis.",
+      503
+    );
+  }
+  const price = Math.round(prestataire.pricePerHour * 10 * 0.9); // pack = 10 cours à -10%
+  const paymentRef = generatePaymentRef(moyen);
+  const origin = new URL(request.url).origin;
+  const checkout = await createCheckout(moyen, {
+    montantXof: price,
+    clientReference: paymentRef,
+    successUrl: `${origin}/api/payments/callback?ref=${paymentRef}`,
+    errorUrl: `${origin}/app/lessons?payment=FAILED`,
+  });
 
-  const pack = await db.coursPack.create({
+  await db.payment.create({
     data: {
-      logementId: logement.id,
-      prestataireId: id,
-      sessions: 10,
-      used: 0,
-      price: Math.round(price),
-      paymentRef,
+      moyen,
+      reference: paymentRef,
+      status: "PENDING",
+      provider: checkout.provider,
+      providerSessionId: checkout.providerSessionId,
+      payToken: checkout.payToken ?? null,
+      checkoutUrl: checkout.checkoutUrl,
+      montant: price,
+      payePar: user.name,
+      intent: "COURS_PACK",
+      coursPrestataireId: id,
+      coursLogementId: logement.id,
+      coursAuthorId: user.id,
     },
   });
 
-  await notifyUsers({
-    userIds: await memberUserIdsOfLogement(logement.id),
-    title: "Pack 10 cours activé",
-    body: `Pack de 10 cours avec ${prestataire.name} acheté : ${Math.round(price).toLocaleString("fr-FR")} FCFA via ${moyen === "WAVE" ? "Wave" : "Orange Money"}. Réf : ${paymentRef}.`,
-    type: "LESSON",
-  });
-
-  return jsonOk({ ok: true, packId: pack.id, price: Math.round(price), paymentRef }, 201);
+  return jsonOk({ ok: true, price, paymentRef, checkoutUrl: checkout.checkoutUrl }, 201);
 }

@@ -1,25 +1,40 @@
 import { db } from "@/lib/db";
 import { NOTIFICATION_TYPES } from "@/lib/constants";
+import { sendPushToUsers } from "@/lib/push";
 
 type NotificationInput = {
   userIds: string[];
   title: string;
   body: string;
   type?: string;
+  /** Forcer l'envoi d'une notification push navigateur (sinon types critiques uniquement). */
+  push?: boolean;
 };
 
-/** Crée des notifications in-app réelles (centre de notifications + Notification API navigateur côté client). */
-export async function notifyUsers({ userIds, title, body, type }: NotificationInput) {
+/** Types qui déclenchent systématiquement une notification push navigateur réelle. */
+const PUSH_TYPES: Set<string> = new Set([
+  NOTIFICATION_TYPES.SOS,
+  NOTIFICATION_TYPES.SECURITY,
+  NOTIFICATION_TYPES.CHILD_HOME,
+  NOTIFICATION_TYPES.FACTURE,
+]);
+
+/** Crée des notifications in-app réelles + envoi Web Push (VAPID) pour les types critiques. */
+export async function notifyUsers({ userIds, title, body, type, push }: NotificationInput) {
   const unique = [...new Set(userIds.filter(Boolean))];
+  const notificationType = type ?? NOTIFICATION_TYPES.INFO;
   if (unique.length === 0) return;
   await db.notification.createMany({
     data: unique.map((userId) => ({
       userId,
       title,
       body,
-      type: type ?? NOTIFICATION_TYPES.INFO,
+      type: notificationType,
     })),
   });
+  if (push || PUSH_TYPES.has(notificationType)) {
+    await sendPushToUsers(unique, { title, body, tag: notificationType });
+  }
 }
 
 /** Tous les résidents (principaux + membres) d'un logement. */

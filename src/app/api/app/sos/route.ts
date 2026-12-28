@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
 import { presenceOfMembers } from "@/lib/scan";
+import { sendSms, isSmsConfigured } from "@/lib/whatsapp";
 
 /** GET /api/app/sos — alerte active éventuelle + historique de mes logements. */
 export async function GET() {
@@ -99,13 +100,31 @@ export async function POST(request: Request) {
     type: "SOS",
   });
 
-  // Médecin de garde rattaché : premier médecin de garde disponible dans l'app
-  const doctor = await db.service.findFirst({ where: { category: "DOCTOR", isOnDuty: true, available: true } });
+  // Médecin de garde rattaché : notification in-app via son compte SmartOne (Service.userId)
+  // et SMS réel vers son numéro via l'opérateur SMS configuré.
+  const doctor = await db.service.findFirst({
+    where: { category: "DOCTOR", isOnDuty: true, available: true },
+    include: { user: { select: { id: true, name: true } } },
+  });
   if (doctor) {
+    const doctorMessage = `SOS Santé — ${logement.name} (${logement.residence.name})\n${user.name} a déclenché une alerte.\n${location}\nPersonnes à la maison : ${homeMembers.length ? homeMembers.join(", ") : "aucune détectée"}.\nAppelez ou rejoignez la résidence sans délai.`;
+    const doctorUserIds = doctor.userId && doctor.userId !== user.id ? [doctor.userId] : [];
+    if (doctorUserIds.length > 0) {
+      await notifyUsers({
+        userIds: doctorUserIds,
+        title: `SOS — ${logement.name}`,
+        body: context,
+        type: "SOS",
+      });
+    }
+    if (isSmsConfigured() && doctor.phone) {
+      const sms = await sendSms(doctor.phone, doctorMessage);
+      if (!sms.ok) console.error("[sos] SMS médecin de garde non envoyé:", sms.error);
+    }
     await notifyUsers({
       userIds: recipients.filter((id) => id !== user.id),
-      title: "Médecin de garde disponible",
-      body: `Dr ${doctor.name} — ${doctor.specialty ?? "généraliste"} — ${doctor.phone} (${doctor.zone}).`,
+      title: "Médecin de garde alerté",
+      body: `Dr ${doctor.name} — ${doctor.specialty ?? "généraliste"} — ${doctor.phone} (${doctor.zone}).${doctorUserIds.length > 0 ? " Il a été notifié dans l'app et par SMS." : isSmsConfigured() ? " Il a été alerté par SMS." : ""}`,
       type: "SOS",
     });
   }

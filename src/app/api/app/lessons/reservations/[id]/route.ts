@@ -3,14 +3,15 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../../access";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { minutesNow } from "@/lib/amenities";
+import { createCheckout, isMobilePaymentConfigured } from "@/lib/payments";
 
-/** PATCH /api/app/lessons/reservations/[id] — annuler ou terminer une réservation de cours. */
+/** PATCH /api/app/lessons/reservations/[id] — annuler, terminer, ou (re)lancer le paiement d'une réservation en attente. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
   const { id } = await params;
 
-  let body: { action?: string };
+  let body: { action?: string; moyen?: string };
   try {
     body = await request.json();
   } catch {
@@ -23,13 +24,37 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!reservation || !logementIds.includes(reservation.logementId)) return jsonError("Réservation introuvable.", 404);
 
   if (body.action === "cancel") {
-    if (reservation.statut !== "CONFIRMED") return jsonError("Réservation déjà traitée.");
+    if (!["CONFIRMED", "PENDING"].includes(reservation.statut)) return jsonError("Réservation déjà traitée.");
     // Si elle consommait un pack → rembourser la séance
     if (reservation.packId) {
       await db.coursPack.update({ where: { id: reservation.packId }, data: { used: { decrement: 1 } } }).catch(() => undefined);
     }
     await db.coursReservation.update({ where: { id }, data: { statut: "CANCELLED" } });
     return jsonOk({ ok: true });
+  }
+
+  if (body.action === "pay") {
+    // (Re)lancer le paiement réel d'une réservation en attente (session opérateur expirée ou retry)
+    if (reservation.statut !== "PENDING") return jsonError("Cette réservation n'est plus en attente de paiement.");
+    const payment = reservation.paymentRef ? await db.payment.findUnique({ where: { reference: reservation.paymentRef } }) : null;
+    if (!payment) return jsonError("Paiement introuvable pour cette réservation.");
+    if (payment.status === "PAID") return jsonOk({ ok: true, alreadyPaid: true, checkoutUrl: payment.checkoutUrl });
+    const moyen = payment.moyen === "OM" ? "OM" : "WAVE";
+    if (!isMobilePaymentConfigured(moyen)) {
+      return jsonError("Moyen de paiement non configuré sur le serveur.", 503);
+    }
+    const origin = new URL(request.url).origin;
+    const checkout = await createCheckout(moyen, {
+      montantXof: payment.montant,
+      clientReference: payment.reference,
+      successUrl: `${origin}/api/payments/callback?ref=${payment.reference}`,
+      errorUrl: `${origin}/app/lessons?payment=FAILED`,
+    });
+    await db.payment.update({
+      where: { id: payment.id },
+      data: { provider: checkout.provider, providerSessionId: checkout.providerSessionId, payToken: checkout.payToken ?? null, checkoutUrl: checkout.checkoutUrl, status: "PENDING" },
+    });
+    return jsonOk({ ok: true, checkoutUrl: checkout.checkoutUrl });
   }
 
   if (body.action === "complete") {
@@ -47,7 +72,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return jsonOk({ ok: true });
   }
 
-  return jsonError("Action inconnue (cancel ou complete).");
+  return jsonError("Action inconnue (cancel, pay ou complete).");
 }
 
 /** POST /api/app/lessons/reservations/[id] — noter le cours (1 à 5) après la séance. */

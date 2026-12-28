@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     where: { id },
     include: {
       logement: { include: { residence: true } },
-      payments: { orderBy: { date: "asc" } },
+      payments: { orderBy: { createdAt: "asc" } },
     },
   });
   if (!facture) return jsonError("Facture introuvable.", 404);
@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     (user.role === "MANAGER" && user.residenceId === facture.residenceId);
   if (!allowed) return jsonError("Facture introuvable.", 404);
 
-  const payment = facture.payments[facture.payments.length - 1];
+  const payment = [...facture.payments].reverse().find((p) => p.status === "PAID");
   const paid = facture.statut === "PAID";
 
   const content: PdfLine[] = [
@@ -46,7 +46,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
           { type: "kv" as const, label: "Montant payé", value: formatFcfa(payment.montant) },
           { type: "kv" as const, label: "Moyen", value: payment.moyen === "WAVE" ? "Wave" : payment.moyen === "OM" ? "Orange Money" : "Espèces" },
           { type: "kv" as const, label: "Référence", value: payment.reference },
-          { type: "kv" as const, label: "Date du paiement", value: formatDateTime(payment.date) },
+          { type: "kv" as const, label: "Date du paiement", value: formatDateTime(payment.paidAt ?? payment.createdAt) },
           { type: "kv" as const, label: "Payé par", value: payment.payePar ?? facture.logement.name },
           { type: "space" as const, h: 6 },
           { type: "text" as const, text: "Merci pour votre paiement. Ce reçu tient lieu de justificatif." },

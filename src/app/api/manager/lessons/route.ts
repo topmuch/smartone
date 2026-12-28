@@ -1,6 +1,17 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { COURS_CATEGORIES } from "@/lib/constants";
+import { parseDisponibilites, type Disponibilites } from "@/lib/amenities";
+
+/** Valide les disponibilités envoyées par le syndic : { "1": {startHour,endHour}, … }. */
+function sanitizeDisponibilites(raw: unknown): string {
+  const dispo: Disponibilites = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const parsed = parseDisponibilites(JSON.stringify(raw));
+    Object.assign(dispo, parsed);
+  }
+  return JSON.stringify(dispo);
+}
 
 /** GET /api/manager/lessons — prestataires de la résidence (validés + en attente). */
 export async function GET() {
@@ -22,6 +33,7 @@ export async function GET() {
       categories: JSON.parse(p.categories) as string[],
       pricePerHour: p.pricePerHour,
       bio: p.bio,
+      disponibilites: parseDisponibilites(p.disponibilites),
       isValidated: p.isValidated,
       rating: p.rating,
       ratingCount: p.ratingCount,
@@ -37,7 +49,7 @@ export async function POST(request: Request) {
   if (error) return error;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
-  let body: { name?: string; categories?: string[]; pricePerHour?: number; bio?: string; photo?: string };
+  let body: { name?: string; categories?: string[]; pricePerHour?: number; bio?: string; photo?: string; disponibilites?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -58,6 +70,7 @@ export async function POST(request: Request) {
       categories: JSON.stringify(categories),
       pricePerHour: Math.max(500, Math.min(200_000, Math.round(Number(body.pricePerHour) || 5000))),
       bio: body.bio?.trim() || null,
+      disponibilites: sanitizeDisponibilites(body.disponibilites),
       isValidated: true, // ajouté directement par le syndic = validé
     },
   });
@@ -71,7 +84,7 @@ export async function PATCH(request: Request) {
   if (error) return error;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
-  let body: { id?: string; isValidated?: boolean; pricePerHour?: number; bio?: string };
+  let body: { id?: string; isValidated?: boolean; pricePerHour?: number; bio?: string; disponibilites?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -91,6 +104,7 @@ export async function PATCH(request: Request) {
           ? Math.max(500, Math.min(200_000, Math.round(Number(body.pricePerHour))))
           : prestataire.pricePerHour,
       bio: body.bio !== undefined ? body.bio.trim() || null : prestataire.bio,
+      ...(body.disponibilites !== undefined ? { disponibilites: sanitizeDisponibilites(body.disponibilites) } : {}),
     },
   });
   return jsonOk({ ok: true });

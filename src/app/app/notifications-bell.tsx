@@ -13,7 +13,7 @@ type NotificationRow = {
   createdAt: string;
 };
 
-const ALERT_TYPES = new Set(["CHILD_HOME", "SECURITY"]);
+const ALERT_TYPES = new Set(["CHILD_HOME", "SECURITY", "SOS", "FACTURE"]);
 
 /** Cloche d'entête : badge de non-lues rafraîchi toutes les 20 s + notifications navigateur réelles. */
 export default function NotificationsBell() {

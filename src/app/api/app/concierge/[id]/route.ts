@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { notifyUsers } from "@/lib/notify";
-import { generatePaymentRef } from "@/lib/payments";
+import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
 
 async function getAuthorizedDemande(id: string, userId: string) {
   const memberships = await resolveResidentMemberships(userId);
@@ -88,7 +88,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
 /**
  * PATCH /api/app/concierge/[id] — résident :
- *  action "payDevis" : valide le devis + paiement (Wave/OM simulé) → VALIDEE
+ *  action "payDevis" : valide le devis + initie le paiement RÉEL Wave/OM → callback → VALIDEE
  *  action "cancel"   : annule (si pas encore payée)
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -111,27 +111,38 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return jsonError("Aucun devis à valider pour le moment.");
     }
     const moyen = body.moyen === "OM" ? "OM" : "WAVE";
+    if (!isMobilePaymentConfigured(moyen)) {
+      return jsonError(
+        moyen === "WAVE"
+          ? "Wave n'est pas configuré sur le serveur : la clé marchande WAVE_API_KEY est requise pour encaisser réellement."
+          : "Orange Money n'est pas configuré sur le serveur : OM_CLIENT_ID, OM_CLIENT_SECRET et OM_MERCHANT_KEY sont requis.",
+        503
+      );
+    }
+    const origin = new URL(request.url).origin;
     const reference = generatePaymentRef(moyen);
-    const updated = await db.conciergerieDemande.update({
-      where: { id },
-      data: { statut: "VALIDEE", devisValide: true, paye: true, paymentRef: reference },
+    const checkout = await createCheckout(moyen, {
+      montantXof: demande.prixPropose,
+      clientReference: reference,
+      successUrl: `${origin}/api/payments/callback?ref=${reference}`,
+      errorUrl: `${origin}/app/concierge?payment=FAILED`,
     });
-    await db.conciergerieMessage.create({
+    await db.payment.create({
       data: {
-        demandeId: id,
-        senderRole: "RESIDENT",
-        senderName: user.name,
-        content: `Devis de ${demande.prixPropose.toLocaleString("fr-FR")} FCFA validé et payé via ${moyen === "WAVE" ? "Wave" : "Orange Money"} (réf : ${reference}).`,
+        demandeId: demande.id,
+        moyen,
+        reference,
+        status: "PENDING",
+        provider: checkout.provider,
+        providerSessionId: checkout.providerSessionId,
+        payToken: checkout.payToken ?? null,
+        checkoutUrl: checkout.checkoutUrl,
+        montant: demande.prixPropose,
+        payePar: user.name,
+        intent: "CONCIERGERIE",
       },
     });
-    const superadmins = await db.user.findMany({ where: { role: "SUPERADMIN" }, select: { id: true } });
-    await notifyUsers({
-      userIds: superadmins.map((s) => s.id),
-      title: "Devis validé et payé",
-      body: `${demande.logement.name} a payé ${demande.prixPropose.toLocaleString("fr-FR")} FCFA — exécutez la demande.`,
-      type: "CONCIERGERIE",
-    });
-    return jsonOk({ ok: true, statut: updated.statut, paymentRef: reference });
+    return jsonOk({ ok: true, paymentRef: reference, checkoutUrl: checkout.checkoutUrl });
   }
 
   if (body.action === "cancel") {

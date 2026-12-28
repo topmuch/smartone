@@ -20,7 +20,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!staff) return jsonError("Personnel introuvable.", 404);
   const residenceId = memberships[0]?.logement.residenceId;
   if (staff.residenceId !== residenceId) return jsonError("Personnel hors de votre résidence.", 403);
-  const isOwner = staff.ownerLogementId in {} || logementIds.includes(staff.ownerLogementId);
+  const isOwner = logementIds.includes(staff.ownerLogementId);
   if (!isOwner) return jsonError("Seul le logement qui a déclaré ce personnel peut le modifier.", 403);
 
   let body: { active?: boolean; assignments?: { logementId: string; days?: number[]; startHour?: number; endHour?: number }[] };

@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { FACTURE_TYPE_LABELS } from "@/lib/constants";
 import { dateStr, minutesNow } from "@/lib/amenities";
+import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
+import { isPushConfigured } from "@/lib/push";
 
 const SWEEP_KEY = "main";
 const SWEEP_INTERVAL_MS = 55_000;
@@ -53,7 +55,7 @@ async function reminderReservations(now: Date) {
   }
 }
 
-/** Relances automatiques des factures impayées : J-3, Jour J, J+5. */
+/** Relances automatiques des factures impayées : J-3, Jour J, J+5 — notification in-app + push + WhatsApp. */
 async function relancesFactures(now: Date) {
   const today = dateStr(now);
   const unpaid = await db.facture.findMany({
@@ -78,12 +80,27 @@ async function relancesFactures(now: Date) {
   }
 }
 
+/** Notification de relance facture : in-app + push navigateur + WhatsApp réel vers les résidents principaux. */
 async function notifyFacture(
-  f: { id: string; logementId: string },
+  f: { id: string; logementId: string; type: string; montant: number; mois: string; logement: { name: string } },
   title: string,
   body: string
 ) {
-  await notifyUsers({ userIds: await memberUserIdsOfLogement(f.logementId), title, body, type: "FACTURE" });
+  const userIds = await memberUserIdsOfLogement(f.logementId);
+  await notifyUsers({ userIds, title, body, type: "FACTURE", push: isPushConfigured() });
+
+  if (isWhatsAppConfigured()) {
+    const waBody = `SmartOne — ${title}\n${body}\n\nPayez maintenant depuis l'app SmartOne (Wave / Orange Money).`;
+    const members = await db.logementMember.findMany({
+      where: { logementId: f.logementId, isPrimary: true },
+      include: { user: { select: { phone: true } } },
+    });
+    for (const m of members) {
+      if (!m.user.phone) continue;
+      const res = await sendWhatsApp(m.user.phone, waBody);
+      if (!res.ok) console.error("[sweep] WhatsApp relance facture non envoyé:", res.error);
+    }
+  }
 }
 
 /** Expiration des petites annonces (14 jours, renouvelable 1 fois). */

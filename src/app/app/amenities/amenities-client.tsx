@@ -10,6 +10,7 @@ import {
   Hourglass,
   PartyPopper,
   QrCode,
+  Volleyball,
   Waves,
   XCircle,
 } from "lucide-react";
@@ -61,6 +62,7 @@ type ReservationDto = {
 const ESPACE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Waves: Waves,
   Dumbbell: Dumbbell,
+  Volleyball: Volleyball,
   PartyPopper: PartyPopper,
 };
 
@@ -118,6 +120,26 @@ export function AmenitiesClient() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Temps réel : rafraîchissement du calendrier (créneaux des voisins) toutes les 45 s
+  // + rafraîchissement immédiat au retour sur l'onglet.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const target = days[dayIndex] ?? date;
+      if (target) void loadCalendar(target);
+    }, 45_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        const target = days[dayIndex] ?? date;
+        if (target) void loadCalendar(target);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [days, dayIndex, date, loadCalendar]);
 
   async function goToDay(delta: number) {
     if (days.length === 0) return;

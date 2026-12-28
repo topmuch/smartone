@@ -78,3 +78,5 @@ prisma/dist
 
 # Exemple d'env sans secret
 !.env.example
+data/
+/*.db

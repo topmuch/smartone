@@ -13,19 +13,32 @@ function defaultEcheance(mois: string): Date {
   return new Date(Date.UTC(y, m, 5)); // 5 du mois suivant
 }
 
-/** GET /api/manager/factures?mois=YYYY-MM — tableau de bord + liste du mois. */
+/** GET /api/manager/factures?mois=YYYY-MM[&logementId=][&scope=month|logement|all] — tableau de bord + liste filtrée. */
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
-  const moisParam = new URL(request.url).searchParams.get("mois");
+  const params = new URL(request.url).searchParams;
+  const moisParam = params.get("mois");
+  const scope = params.get("scope") === "logement" ? "logement" : params.get("scope") === "all" ? "all" : "month";
+  const logementIdParam = params.get("logementId");
   const mois = /^\d{4}-\d{2}$/.test(moisParam ?? "") ? (moisParam as string) : monthStr();
 
+  const housingExists = logementIdParam
+    ? (await db.logement.findFirst({ where: { id: logementIdParam, residenceId: user.residenceId }, select: { id: true } })) !== null
+    : false;
+  if (logementIdParam && !housingExists) return jsonError("Logement introuvable dans votre résidence.", 404);
+
   const factures = await db.facture.findMany({
-    where: { residenceId: user.residenceId, mois },
+    where: {
+      residenceId: user.residenceId,
+      ...(scope === "month" ? { mois } : {}),
+      ...(logementIdParam ? { logementId: logementIdParam } : {}),
+    },
     include: { logement: { select: { name: true } }, payments: true },
-    orderBy: [{ type: "asc" }, { logement: { name: "asc" } }],
+    orderBy: [{ mois: "desc" }, { type: "asc" }, { logement: { name: "asc" } }],
+    take: 400,
   });
 
   const totalDue = factures.reduce((a, f) => a + f.montant, 0);
@@ -61,7 +74,7 @@ export async function GET(request: Request) {
       montant: f.montant,
       statut: f.statut,
       dateEcheance: f.dateEcheance.toISOString().slice(0, 10),
-      payments: f.payments.map((p) => ({ id: p.id, moyen: p.moyen, reference: p.reference, montant: p.montant, date: p.date.toISOString() })),
+      payments: f.payments.map((p) => ({ id: p.id, moyen: p.moyen, reference: p.reference, montant: p.montant, status: p.status, date: (p.paidAt ?? p.createdAt).toISOString() })),
     })),
   });
 }
@@ -180,8 +193,11 @@ export async function PATCH(request: Request) {
         factureId: facture.id,
         moyen: "CASH",
         reference: generatePaymentRef("CASH"),
+        status: "PAID",
         montant: facture.montant,
         payePar: `Encaissé par ${user.name}`,
+        paidAt: new Date(),
+        intent: "FACTURE",
       },
     });
     await db.facture.update({ where: { id: facture.id }, data: { statut: "PAID" } });

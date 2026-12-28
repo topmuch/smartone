@@ -12,25 +12,28 @@ export async function GET() {
 
   const factures = await db.facture.findMany({
     where: { logementId: { in: logementIds } },
-    include: { logement: { select: { name: true } }, payments: { orderBy: { date: "desc" } } },
+    include: { logement: { select: { name: true } }, payments: { orderBy: { createdAt: "desc" } } },
     orderBy: [{ mois: "desc" }, { type: "asc" }],
     take: 60,
   });
 
   return jsonOk({
-    factures: factures.map((f) => ({
-      id: f.id,
-      logementName: f.logement.name,
-      type: f.type,
-      mois: f.mois,
-      label: f.label,
-      detail: f.detail,
-      montant: f.montant,
-      statut: f.statut,
-      dateEcheance: f.dateEcheance.toISOString().slice(0, 10),
-      payment: f.payments[0]
-        ? { moyen: f.payments[0]!.moyen, reference: f.payments[0]!.reference, date: f.payments[0]!.date.toISOString() }
-        : null,
-    })),
+    factures: factures.map((f) => {
+      const paidPayment = [...f.payments].reverse().find((p) => p.status === "PAID");
+      return {
+        id: f.id,
+        logementName: f.logement.name,
+        type: f.type,
+        mois: f.mois,
+        label: f.label,
+        detail: f.detail,
+        montant: f.montant,
+        statut: f.statut,
+        dateEcheance: f.dateEcheance.toISOString().slice(0, 10),
+        payment: paidPayment
+          ? { moyen: paidPayment.moyen, reference: paidPayment.reference, date: (paidPayment.paidAt ?? paidPayment.createdAt).toISOString() }
+          : null,
+      };
+    }),
   });
 }

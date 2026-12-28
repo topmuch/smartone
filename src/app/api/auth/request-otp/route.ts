@@ -2,23 +2,26 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { normalizePhone } from "@/lib/utils";
 import { sendOtpEmailIfEnabled } from "@/lib/mailer";
+import { sendSms, isSmsConfigured } from "@/lib/whatsapp";
 import { randomInt } from "crypto";
 
 /**
- * Étape 1 de la connexion : envoi d'un code OTP à 6 chiffres par SMS.
- * Transport SMS pluggable : en environnement sandbox sans passerelle SMS,
- * le code est renvoyé dans la réponse (mode démo affiché à l'écran).
- * Brancher un fournisseur réel (Twilio, Orange SMS API…) dans sendSmsOtp.
+ * Étape 1 de la connexion : envoi d'un code OTP à 6 chiffres.
+ * Transports réels, par ordre de priorité :
+ *   1. SMS Twilio (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_SMS_FROM)
+ *   2. Email SMTP activé dans les paramètres superadmin (sendOtpEmailIfEnabled)
+ * En développement uniquement (NODE_ENV !== "production"), si aucun transport
+ * n'est configuré, le code est renvoyé dans la réponse pour pouvoir tester l'app
+ * sans passerelle SMS — jamais en production.
  */
-async function sendSmsOtp(phone: string, code: string): Promise<{ delivered: boolean }> {
-  const hasSmsProvider = Boolean(process.env.SMS_PROVIDER_API_KEY);
-  if (hasSmsProvider) {
-    // Intégration fournisseur SMS réel à brancher ici (HTTP POST vers la passerelle).
-    console.info(`[SMS] OTP pour ${phone} délégué au fournisseur configuré.`);
-    return { delivered: true };
+async function sendSmsOtp(phone: string, code: string): Promise<{ delivered: boolean; error?: string }> {
+  if (!isSmsConfigured()) return { delivered: false, error: "SMS non configuré." };
+  const res = await sendSms(phone, `SmartOne : votre code de connexion est ${code}. Valable 10 minutes.`);
+  if (!res.ok) {
+    console.error("[sms] envoi OTP impossible:", res.error);
+    return { delivered: false, error: res.error };
   }
-  console.info(`[SMS démo] Code OTP ${code} pour ${phone} (aucun fournisseur SMS configuré).`);
-  return { delivered: false };
+  return { delivered: true };
 }
 
 export async function POST(request: Request) {
@@ -50,16 +53,25 @@ export async function POST(request: Request) {
     },
   });
 
-  const { delivered } = await sendSmsOtp(phone, code);
+  const sms = await sendSmsOtp(phone, code);
 
   // Notification email de secours si configurée (paramètres superadmin).
   const emailSent = await sendOtpEmailIfEnabled(phone, code).catch(() => false);
 
+  const isDevelopment = process.env.NODE_ENV !== "production";
+  const noTransport = !sms.delivered && !emailSent;
+  if (noTransport && !isDevelopment) {
+    return jsonError(
+      "Transport de code non configuré sur le serveur : définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_SMS_FROM (SMS), ou activez les notifications email SMTP dans les paramètres.",
+      503
+    );
+  }
+
   return jsonOk({
     phone,
-    smsDelivered: delivered,
+    smsDelivered: sms.delivered,
     emailDelivered: emailSent,
-    // Mode démo : le code est affiché à l'écran faute de passerelle SMS.
-    devCode: delivered ? undefined : code,
+    // Développement uniquement : le code est renvoyé pour tester sans passerelle SMS. Jamais en production.
+    devCode: !sms.delivered && !emailSent && isDevelopment ? code : undefined,
   });
 }

@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
-import { CLASSIFIED_CATEGORIES } from "@/lib/constants";
+import { CLASSIFIED_CATEGORY_LABELS, CLASSIFIED_CATEGORIES } from "@/lib/constants";
+import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_CHARS = 700_000;
@@ -97,6 +98,17 @@ export async function POST(request: Request) {
       expiresAt,
     },
   });
+
+  // Notification temps réel aux autres résidents de la même résidence
+  const neighbors = (await allUserIdsOfResidence(logement.residenceId)).filter((uid) => uid !== user.id);
+  if (neighbors.length > 0) {
+    await notifyUsers({
+      userIds: neighbors,
+      title: `Nouvelle annonce (${CLASSIFIED_CATEGORY_LABELS[categorie] ?? categorie})`,
+      body: `${logement.name} : « ${titre} »${body.prix != null ? ` — ${Number(body.prix).toLocaleString("fr-FR")} FCFA` : ""}. Consultez le fil des annonces.`,
+      type: "CLASSIFIED",
+    });
+  }
 
   return jsonOk({ ok: true, id: classified.id, expiresAt: expiresAt.toISOString() }, 201);
 }

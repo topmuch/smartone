@@ -80,6 +80,8 @@ model User {
   classifieds   Classified[]
   conciergeDemandes ConciergerieDemande[]
   sosAlertes    SosAlerte[]
+  doctorServices  Service[]       @relation("doctorUser")
+  pushSubscriptions PushSubscription[]
 
   @@index([role])
 }
@@ -203,9 +205,12 @@ model Service {
   priceRange  String?
   available   Boolean  @default(true)
   verified    Boolean  @default(false)
+  userId      String? // compte SmartOne du médecin (notification SOS in-app)
+  user        User?    @relation("doctorUser", fields: [userId], references: [id])
   createdAt   DateTime @default(now())
 
   @@index([category])
+  @@index([userId])
 }
 
 model Announcement {
@@ -422,16 +427,37 @@ model Facture {
   @@index([residenceId, statut])
 }
 
-// Moyens : WAVE | OM | CASH (paiement mobile simulé en mode démo)
+// Paiement mobile réel (Wave Checkout API / Orange Money Web Payment) ou CASH.
+// Statuts : PENDING | PAID | FAILED
+// Intent  : FACTURE | CONCIERGERIE | COURS_PACK | COURS_RESERVATION
 model Payment {
-  id        String   @id @default(cuid())
-  factureId String
-  facture   Facture  @relation(fields: [factureId], references: [id])
-  moyen     String
-  reference String   @unique
-  montant   Int
-  payePar   String?
-  date      DateTime @default(now())
+  id                String   @id @default(cuid())
+  moyen             String
+  reference         String   @unique
+  status            String   @default("PENDING")
+  provider          String? // WAVE_CHECKOUT | OM_WEBPAY (null pour CASH)
+  providerSessionId String? // cos-… (Wave) ou order_id (OM)
+  payToken          String? // OM pay_token pour la vérification transactionstatus
+  checkoutUrl       String? // URL de paiement opérateur à ouvrir par le résident
+  montant           Int
+  payePar           String?
+  payerPhone        String?
+  intent            String   @default("FACTURE")
+  factureId         String?
+  facture           Facture? @relation(fields: [factureId], references: [id])
+  demandeId         String?
+  demande           ConciergerieDemande? @relation(fields: [demandeId], references: [id])
+  coursPrestataireId String?
+  coursLogementId   String?
+  coursAuthorId     String?
+  coursDate         String?
+  coursStartHour    Int?
+  coursHours        Int?
+  createdAt         DateTime @default(now())
+  paidAt            DateTime?
+
+  @@index([status])
+  @@index([factureId])
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -456,6 +482,7 @@ model ConciergerieDemande {
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
   messages    ConciergerieMessage[]
+  payments    Payment[]
 
   @@index([residenceId, statut])
 }
@@ -485,6 +512,7 @@ model CoursPrestataire {
   categories   String // JSON array de catégories
   pricePerHour Int               @default(5000) // FCFA / heure
   bio          String?
+  disponibilites String          @default("{}") // JSON { "1": {startHour,endHour}, … } (1 = lundi) — vide = 8h-22h tous les jours
   isValidated  Boolean           @default(false) // validé par le syndic
   rating       Float             @default(0)
   ratingCount  Int               @default(0)
@@ -573,4 +601,17 @@ model SosAlerte {
 model SweepState {
   key     String   @id
   lastRun DateTime @default(now())
+}
+
+// Abonnement Web Push (VAPID) d'un navigateur/app, pour les notifications système réelles.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

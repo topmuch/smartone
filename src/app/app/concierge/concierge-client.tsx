@@ -211,9 +211,9 @@ export function ConciergeClient() {
       toast.error(data.error ?? "Paiement impossible");
       return;
     }
-    toast.success(`Devis validé et payé (réf ${data.paymentRef}). Le concierge exécute votre demande.`);
-    await openChat(active);
-    await load();
+    // Redirection vers la page de paiement sécurisée de l'opérateur (Wave / Orange Money).
+    // La confirmation arrive via le callback SmartOne qui bascule la demande en VALIDEE.
+    window.location.href = data.checkoutUrl;
   }
 
   async function cancelDemande() {

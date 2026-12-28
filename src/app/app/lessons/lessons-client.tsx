@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BookOpenCheck, CalendarPlus, GraduationCap, Star, Wallet, XCircle } from "lucide-react";
+import { BookOpenCheck, CalendarPlus, Clock, GraduationCap, MessageSquareQuote, Star, Wallet, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { QrImage } from "@/components/smartone/QrImage";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { COURS_CATEGORY_LABELS, COURS_CATEGORIES } from "@/lib/constants";
 import { coursQrPayload } from "@/lib/qr";
 import { cn, formatDate } from "@/lib/utils";
-import { minutesToLabel, dateStr, addDaysStr } from "@/lib/amenities";
+import { minutesToLabel, dateStr, addDaysStr, dispoForDate, isoWeekday, type Disponibilites } from "@/lib/amenities";
 
 type AvisDto = { id: string; rating: number; comment: string | null; authorName: string; logementName: string; createdAt: string };
 
@@ -27,6 +27,7 @@ type PrestataireDto = {
   bio: string | null;
   rating: number;
   ratingCount: number;
+  disponibilites: Disponibilites;
   avis: AvisDto[];
 };
 
@@ -43,7 +44,10 @@ type ReservationDto = {
   qrCode: string;
   reviewed: boolean;
   isFuture: boolean;
+  checkoutUrl: string | null;
 };
+
+const DAY_LABELS = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 
 function Stars({ rating, count }: { rating: number; count: number }) {
   return (
@@ -53,6 +57,15 @@ function Stars({ rating, count }: { rating: number; count: number }) {
       <span className="text-xs text-muted-foreground">({count} avis)</span>
     </span>
   );
+}
+
+function dispoSummary(dispo: Disponibilites): string {
+  const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => dispo[String(d)]);
+  if (days.length === 0) return "Tous les jours · 8h-22h";
+  return days.map((d) => {
+    const range = dispo[String(d)]!;
+    return `${DAY_LABELS[d]} ${range.startHour}h-${range.endHour}h`;
+  }).join(" · ");
 }
 
 export function LessonsClient() {
@@ -90,8 +103,17 @@ export function LessonsClient() {
   async function openDetail(p: PrestataireDto) {
     const res = await fetch(`/api/app/lessons/${p.id}`);
     const data = await res.json();
-    if (res.ok) setDetail({ ...p, avis: data.avis });
+    if (res.ok) setDetail({ ...data.prestataire, avis: data.avis });
     else setDetail(p);
+  }
+
+  function openBooking(p: PrestataireDto) {
+    setDetail(p);
+    // Heure de départ alignée sur la disponibilité du prof aujourd'hui
+    const todayDispo = dispoForDate(p.disponibilites, bookForm.date);
+    const start = Math.max(todayDispo.startHour, 8);
+    setBookForm((f) => ({ ...f, startHour: String(Math.min(start, todayDispo.endHour - 1)) }));
+    setBookOpen(true);
   }
 
   async function book() {
@@ -113,10 +135,16 @@ export function LessonsClient() {
       toast.error(data.error ?? "Réservation impossible");
       return;
     }
+    if (data.pendingPayment && data.checkoutUrl) {
+      toast.info("Créneau réservé — finalisez le paiement chez l'opérateur pour confirmer le cours.");
+      setBookOpen(false);
+      await load();
+      window.location.href = data.checkoutUrl;
+      return;
+    }
     toast.success(data.usedPack ? "Cours réservé — 1 séance déduite de votre pack." : "Cours réservé et payé. Le QR d'accès du prof est généré.");
     setBookOpen(false);
     await load();
-    const fresh = reservations.find((r) => r.id === data.id);
     if (data.qrCode && !data.usedPack) {
       setQrReservation({
         id: data.id,
@@ -129,9 +157,9 @@ export function LessonsClient() {
         qrCode: data.qrCode,
         reviewed: false,
         isFuture: true,
+        checkoutUrl: null,
       });
     }
-    void fresh;
   }
 
   async function buyPack() {
@@ -144,11 +172,12 @@ export function LessonsClient() {
       toast.error(data.error ?? "Achat impossible");
       return;
     }
-    toast.success(`Pack 10 cours acheté : ${data.price.toLocaleString("fr-FR")} FCFA (réf ${data.paymentRef}).`);
+    toast.info("Redirection vers le paiement sécurisé — le pack est activé après confirmation.");
     await load();
+    window.location.href = data.checkoutUrl;
   }
 
-  async function reservationAction(r: ReservationDto, action: "cancel" | "complete") {
+  async function reservationAction(r: ReservationDto, action: "cancel" | "complete" | "pay") {
     const res = await fetch(`/api/app/lessons/reservations/${r.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -159,7 +188,11 @@ export function LessonsClient() {
       toast.error(data.error ?? "Action impossible");
       return;
     }
-    toast.success(action === "cancel" ? "Réservation annulée." : "Cours marqué terminé — pensez à noter le prof !");
+    if (action === "pay" && data.checkoutUrl) {
+      window.location.href = data.checkoutUrl;
+      return;
+    }
+    toast.success(action === "cancel" ? "Réservation annulée." : action === "complete" ? "Cours marqué terminé — pensez à noter le prof !" : "Session de paiement ouverte.");
     await load();
   }
 
@@ -182,8 +215,17 @@ export function LessonsClient() {
     await load();
   }
 
+  // Heures de début proposées : uniquement dans les disponibilités du prof pour la date choisie
+  const bookableHours = (() => {
+    if (!detail) return Array.from({ length: 15 }, (_, i) => i + 8);
+    const dispo = dispoForDate(detail.disponibilites, bookForm.date);
+    const out: number[] = [];
+    for (let h = dispo.startHour; h + Number(bookForm.hours || 1) <= dispo.endHour; h++) out.push(h);
+    return out.length > 0 ? out : [dispo.startHour];
+  })();
+
   const myPacksFor = (prestataireId: string) => packs.filter((k) => k.prestataireId === prestataireId).reduce((a, k) => a + k.remaining, 0);
-  const upcoming = reservations.filter((r) => r.isFuture && r.statut === "CONFIRMED");
+  const upcoming = reservations.filter((r) => r.isFuture && ["CONFIRMED", "PENDING"].includes(r.statut));
   const past = reservations.filter((r) => !upcoming.includes(r));
 
   return (
@@ -209,7 +251,8 @@ export function LessonsClient() {
               <img
                 src={p.photo || "/icons/icon-192.svg"}
                 alt={p.name}
-                className="h-14 w-14 rounded-2xl border object-cover"
+                className="h-14 w-14 cursor-pointer rounded-2xl border object-cover"
+                onClick={() => openDetail(p)}
               />
               <div className="min-w-0 flex-1 cursor-pointer" onClick={() => openDetail(p)}>
                 <p className="font-semibold">{p.name}</p>
@@ -226,7 +269,7 @@ export function LessonsClient() {
                   )}
                 </div>
               </div>
-              <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => { setDetail(p); setBookOpen(true); }}>
+              <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => openBooking(p)}>
                 <CalendarPlus className="mr-1 h-3.5 w-3.5" /> Réserver
               </Button>
             </CardContent>
@@ -238,21 +281,35 @@ export function LessonsClient() {
         <>
           <h2 className="pt-2 text-base font-semibold">Mes cours</h2>
           {upcoming.map((r) => (
-            <Card key={r.id}>
+            <Card key={r.id} className={cn(r.statut === "PENDING" && "border-amber-300 bg-amber-50/40")}>
               <CardContent className="flex items-center gap-3 p-4">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                  <BookOpenCheck className="h-5 w-5" />
+                <span className={cn(
+                  "flex h-10 w-10 items-center justify-center rounded-xl",
+                  r.statut === "PENDING" ? "bg-amber-100 text-amber-700" : "bg-blue-50 text-blue-700"
+                )}>
+                  {r.statut === "PENDING" ? <Clock className="h-5 w-5" /> : <BookOpenCheck className="h-5 w-5" />}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{r.prestataireName}</p>
+                  <p className="font-semibold">
+                    {r.prestataireName}
+                    {r.statut === "PENDING" && (
+                      <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Paiement en attente</span>
+                    )}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {formatDate(r.date)} · {minutesToLabel(r.startMin)}-{minutesToLabel(r.endMin)}
                   </p>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => setQrReservation(r)}>
-                    QR prof
-                  </Button>
+                  {r.statut === "PENDING" ? (
+                    <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => reservationAction(r, "pay")}>
+                      <Wallet className="mr-1 h-3.5 w-3.5" /> Payer
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => setQrReservation(r)}>
+                      QR prof
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" className="text-red-600 hover:bg-red-50" onClick={() => reservationAction(r, "cancel")}>
                     <XCircle className="mr-1 h-3.5 w-3.5" /> Annuler
                   </Button>
@@ -276,6 +333,66 @@ export function LessonsClient() {
         </>
       )}
 
+      {/* Fiche prof */}
+      <Dialog open={detail !== null && !bookOpen} onOpenChange={(open) => !open && setDetail(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{detail?.name}</DialogTitle>
+            <DialogDescription>
+              {detail?.categories.map((c) => COURS_CATEGORY_LABELS[c] ?? c).join(", ")}
+            </DialogDescription>
+          </DialogHeader>
+          {detail && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={detail.photo || "/icons/icon-192.svg"} alt={detail.name} className="h-16 w-16 rounded-2xl border object-cover" />
+                <div className="flex-1">
+                  <Stars rating={detail.rating} count={detail.ratingCount} />
+                  <p className="mt-1 text-sm font-bold text-emerald-700">{detail.pricePerHour.toLocaleString("fr-FR")} FCFA / heure</p>
+                </div>
+              </div>
+              {detail.bio && <p className="text-sm text-muted-foreground">{detail.bio}</p>}
+              <div className="rounded-xl border p-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Clock className="h-3.5 w-3.5" /> Disponibilités
+                </p>
+                <p className="mt-1 text-xs">{dispoSummary(detail.disponibilites)}</p>
+              </div>
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <MessageSquareQuote className="h-3.5 w-3.5" /> Avis des voisins ({detail.avis.length})
+                </p>
+                {detail.avis.length === 0 && (
+                  <p className="mt-1.5 rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
+                    Aucun avis pour le moment — soyez le premier à noter ce prof après votre cours.
+                  </p>
+                )}
+                <div className="mt-1.5 max-h-56 space-y-1.5 overflow-y-auto">
+                  {detail.avis.map((a) => (
+                    <div key={a.id} className="rounded-xl border p-2.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <p className="font-semibold">{a.authorName} <span className="font-normal text-muted-foreground">· {a.logementName}</span></p>
+                        <span className="flex">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Star key={n} className={cn("h-3 w-3", n <= a.rating ? "fill-amber-400 text-amber-400" : "text-stone-300")} />
+                          ))}
+                        </span>
+                      </div>
+                      {a.comment && <p className="mt-1 text-muted-foreground">{a.comment}</p>}
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">{formatDate(a.createdAt.slice(0, 10))}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <Button className="w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => openBooking(detail)}>
+                <CalendarPlus className="mr-1.5 h-4 w-4" /> Réserver un créneau
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Réservation */}
       <Dialog open={bookOpen} onOpenChange={(open) => !open && setBookOpen(false)}>
         <DialogContent className="sm:max-w-md">
@@ -284,7 +401,7 @@ export function LessonsClient() {
             <DialogDescription>
               {myPacksFor(detail?.id ?? "") > 0
                 ? `Votre pack couvre ${myPacksFor(detail?.id ?? "")} séance(s) — réservation gratuite.`
-                : "Sans pack, la séance est payée à la réservation (Wave / Orange Money, simulé en démo)."}
+                : "Sans pack, la séance est payée à la réservation (Wave / Orange Money) et confirmée après paiement."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -297,7 +414,7 @@ export function LessonsClient() {
                   min={dateStr()}
                   max={addDaysStr(dateStr(), 30)}
                   value={bookForm.date}
-                  onChange={(e) => setBookForm({ ...bookForm, date: e.target.value })}
+                  onChange={(e) => setBookForm({ ...bookForm, date: e.target.value, startHour: "17" })}
                 />
               </div>
               <div className="space-y-2">
@@ -305,7 +422,7 @@ export function LessonsClient() {
                 <Select value={bookForm.startHour} onValueChange={(v) => setBookForm({ ...bookForm, startHour: v })}>
                   <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {Array.from({ length: 15 }, (_, i) => i + 8).map((h) => (
+                    {bookableHours.map((h) => (
                       <SelectItem key={h} value={String(h)}>{h}h00</SelectItem>
                     ))}
                   </SelectContent>
@@ -335,6 +452,15 @@ export function LessonsClient() {
                 </Select>
               </div>
             </div>
+            {detail && bookForm.date && (
+              <p className="rounded-xl bg-muted p-2.5 text-xs text-muted-foreground">
+                Disponibilités le {DAY_LABELS[isoWeekday(bookForm.date)]} :{" "}
+                {(() => {
+                  const dispo = dispoForDate(detail.disponibilites, bookForm.date);
+                  return `${dispo.startHour}h-${dispo.endHour}h`;
+                })()}
+              </p>
+            )}
             {myPacksFor(detail?.id ?? "") === 0 && detail && (
               <p className="text-sm text-muted-foreground">
                 Total : {(detail.pricePerHour * Number(bookForm.hours || 1)).toLocaleString("fr-FR")} FCFA · ou pack 10 cours à{" "}

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
-import { dateStr } from "@/lib/amenities";
+import { dateStr, parseDisponibilites } from "@/lib/amenities";
 
 /** GET /api/app/lessons — profs validés de la résidence + packs + mes réservations. */
 export async function GET() {
@@ -34,6 +34,13 @@ export async function GET() {
   ]);
 
   const today = dateStr();
+  const pendingRefs = reservations
+    .filter((r) => r.statut === "PENDING" && r.paymentRef)
+    .map((r) => r.paymentRef as string);
+  const pendingPayments = pendingRefs.length
+    ? await db.payment.findMany({ where: { reference: { in: pendingRefs }, status: "PENDING" }, select: { reference: true, checkoutUrl: true } })
+    : [];
+  const checkoutByRef = new Map(pendingPayments.map((p) => [p.reference, p.checkoutUrl]));
 
   return jsonOk({
     prestataires: prestataires.map((p) => ({
@@ -45,6 +52,7 @@ export async function GET() {
       bio: p.bio,
       rating: p.rating,
       ratingCount: p.ratingCount,
+      disponibilites: parseDisponibilites(p.disponibilites),
       avis: p.avis.map((a) => ({
         rating: a.rating,
         comment: a.comment,
@@ -74,6 +82,7 @@ export async function GET() {
       qrCode: r.qrCode,
       reviewed: Boolean(r.avis),
       isFuture: r.date > today || (r.date === today && r.endMin > new Date().getUTCHours() * 60 + new Date().getUTCMinutes()),
+      checkoutUrl: r.statut === "PENDING" && r.paymentRef ? checkoutByRef.get(r.paymentRef) ?? null : null,
     })),
   });
 }

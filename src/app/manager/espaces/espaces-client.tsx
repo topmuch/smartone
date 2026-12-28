@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Dumbbell, PartyPopper, Pencil, Plus, Trash2, Waves } from "lucide-react";
+import { Dumbbell, PartyPopper, Pencil, Plus, Trash2, Volleyball, Waves } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +27,7 @@ type EspaceDto = {
 const ICONS = [
   { value: "Waves", label: "Piscine", icon: Waves },
   { value: "Dumbbell", label: "Sport", icon: Dumbbell },
+  { value: "Volleyball", label: "Tennis", icon: Volleyball },
   { value: "PartyPopper", label: "Fête", icon: PartyPopper },
 ];
 
