@@ -9,10 +9,10 @@ if [ ! -f /app/data/smartone.db ]; then
   cp /app/app-defaults/seed.db /app/data/smartone.db
 fi
 
-# Sync Prisma schema with the existing database (additive changes only)
-echo "[entrypoint] Syncing Prisma schema..."
-node /app/node_modules/prisma/build/index.js db push --skip-generate --schema /app/prisma/schema.prisma \
-  || echo "[entrypoint] WARNING: schema sync skipped (needs --accept-data-loss or failed)"
+# Sync du schéma : SQL idempotent (crée les nouvelles tables sans toucher aux données)
+echo "[entrypoint] Application du schéma..."
+node --experimental-sqlite /app/apply-schema.mjs \
+  || echo "[entrypoint] WARNING: sync schéma échouée"
 
 echo "[entrypoint] Starting SmartOne on port ${PORT}..."
 exec node server.js

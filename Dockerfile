@@ -14,6 +14,9 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN bunx prisma generate
 RUN node node_modules/next/dist/bin/next build
+# Script SQL idempotent (CREATE ... IF NOT EXISTS) pour la sync au démarrage
+RUN bunx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script \
+  | sed -E 's/^CREATE TABLE "/CREATE TABLE IF NOT EXISTS "/; s/^CREATE UNIQUE INDEX "/CREATE UNIQUE INDEX IF NOT EXISTS "/; s/^CREATE INDEX "/CREATE INDEX IF NOT EXISTS "/' > prisma/schema.sql
 
 FROM base AS runner
 WORKDIR /app
@@ -25,9 +28,8 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
-COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/app-defaults ./app-defaults
+COPY scripts/apply-schema.mjs /app/apply-schema.mjs
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data
 EXPOSE 3000
