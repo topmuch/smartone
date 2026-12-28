@@ -144,7 +144,7 @@ function LoginForm() {
                     <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
                       <MessageSquareCode className="h-5 w-5 shrink-0" />
                       <span>
-                        Mode démo (aucune passerelle SMS) — votre code :{" "}
+                        Mode test (aucune passerelle SMS configurée) — votre code de connexion :{" "}
                         <strong className="tracking-widest">{devCode}</strong>
                       </span>
                     </div>

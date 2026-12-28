@@ -59,19 +59,26 @@ export async function POST(request: Request) {
   const emailSent = await sendOtpEmailIfEnabled(phone, code).catch(() => false);
 
   const isDevelopment = process.env.NODE_ENV !== "production";
+  // OTP_DEV_FALLBACK="true" : mode test explicite (build de production sans passerelle SMS/SMTP
+  // configurée). Le code est affiché à l'écran au lieu d'être envoyé. À utiliser UNIQUEMENT sur un
+  // environnement de test — jamais sur une instance de production réelle avec de vrais habitants.
+  const devFallback = process.env.OTP_DEV_FALLBACK === "true";
   const noTransport = !sms.delivered && !emailSent;
-  if (noTransport && !isDevelopment) {
+  if (noTransport && !isDevelopment && !devFallback) {
     return jsonError(
-      "Transport de code non configuré sur le serveur : définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_SMS_FROM (SMS), ou activez les notifications email SMTP dans les paramètres.",
+      "Transport de code non configuré sur le serveur : définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_SMS_FROM (SMS), ou activez les notifications email SMTP dans les paramètres. Pour un simple test sans passerelle, définissez OTP_DEV_FALLBACK=true dans l'environnement.",
       503
     );
+  }
+  if (noTransport && devFallback && !isDevelopment) {
+    console.warn("[otp] OTP_DEV_FALLBACK actif sur un build de production : le code de connexion est affiché à l'écran (mode test, pas d'envoi réel).");
   }
 
   return jsonOk({
     phone,
     smsDelivered: sms.delivered,
     emailDelivered: emailSent,
-    // Développement uniquement : le code est renvoyé pour tester sans passerelle SMS. Jamais en production.
-    devCode: !sms.delivered && !emailSent && isDevelopment ? code : undefined,
+    // Développement OU OTP_DEV_FALLBACK=true : le code est renvoyé pour tester sans passerelle SMS.
+    devCode: !sms.delivered && !emailSent && (isDevelopment || devFallback) ? code : undefined,
   });
 }
