@@ -1,90 +1,373 @@
-import { PrismaClient } from '@prisma/client';
-import { hash } from 'bcryptjs';
+/**
+ * Seed SmartOne — données réelles de démonstration (Dakar : Almadies, Ngor, Mermoz, Fann).
+ * Exécution : bunx tsx prisma/seed.ts
+ */
+import { PrismaClient } from "@prisma/client";
+import { randomBytes } from "crypto";
 
 const db = new PrismaClient();
 
-const LINES_DATA = [
-  { name: 'Dakar — Saint-Louis', code: 'DSL' },
-  { name: 'Dakar — Thiès', code: 'DTH' },
-  { name: 'Dakar — Kaolack', code: 'DKK' },
-  { name: 'Dakar — Ziguinchor', code: 'DZG' },
-  { name: 'Dakar — Tambacounda', code: 'DTA' },
-];
+function atTime(base: Date, hours: number, minutes = 0) {
+  const d = new Date(base);
+  d.setHours(hours, minutes, 0, 0);
+  return d;
+}
+function daysAgo(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d;
+}
+function daysAhead(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return d;
+}
+function invCode() {
+  return `INV-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+function houseCode() {
+  return `MAISON-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
 
-async function seed() {
-  console.log('🌱 Seeding database...');
+async function main() {
+  console.log("Nettoyage…");
+  await db.notification.deleteMany();
+  await db.scan.deleteMany();
+  await db.shoppingItem.deleteMany();
+  await db.invitation.deleteMany();
+  await db.logementMember.deleteMany();
+  await db.report.deleteMany();
+  await db.announcement.deleteMany();
+  await db.service.deleteMany();
+  await db.otpCode.deleteMany();
+  await db.session.deleteMany();
+  await db.logement.deleteMany();
+  await db.user.deleteMany();
+  await db.residence.deleteMany();
 
-  // Create tenant
-  const tenant = await db.tenant.upsert({
-    where: { slug: 'terangaflow' },
-    update: {},
-    create: {
-      name: 'TerangaFlow',
-      slug: 'terangaflow',
-      plan: 'pro',
+  console.log("Résidences…");
+  const almadies = await db.residence.create({
+    data: {
+      name: "Résidence Les Almadies",
+      neighborhood: "Almadies",
+      address: "Route des Almadies, face École Internationale, Dakar",
+      joinCode: "ALMADIES01",
     },
   });
-  console.log(`✅ Tenant: ${tenant.name}`);
-
-  // Create station
-  const station = await db.station.upsert({
-    where: { code: 'DKR' },
-    update: {},
-    create: {
-      name: 'Gare de Dakar — Centrale',
-      code: 'DKR',
-      city: 'Dakar',
-      country: 'SN',
-      address: 'Avenue Blaise Diagne, Dakar',
-      lat: 14.6937,
-      lng: -17.4441,
-      timezone: 'Africa/Dakar',
-      tenantId: tenant.id,
+  const ngor = await db.residence.create({
+    data: {
+      name: "Teranga Ngor Resort",
+      neighborhood: "Ngor",
+      address: "Route de Ngor Almadies, lot 45, Dakar",
+      joinCode: "NGOR02",
     },
   });
-  console.log(`✅ Station: ${station.name}`);
 
-  // Create admin user
-  const passwordHash = await hash('admin123', 12);
-  const admin = await db.user.upsert({
-    where: { email: 'admin@terangaflow.app' },
-    update: {},
-    create: {
-      email: 'admin@terangaflow.app',
-      passwordHash,
-      name: 'Admin TerangaFlow',
-      role: 'SUPERADMIN',
-      tenantId: tenant.id,
-      stationId: station.id,
-      isActive: true,
-    },
+  console.log("Logements…");
+  const villa12 = await db.logement.create({
+    data: { residenceId: almadies.id, name: "Villa 12", type: "VILLA", qrHouseCode: houseCode() },
   });
-  console.log(`✅ Admin: ${admin.email}`);
+  const villa7 = await db.logement.create({
+    data: { residenceId: almadies.id, name: "Villa 7", type: "VILLA", qrHouseCode: houseCode() },
+  });
+  const villa21 = await db.logement.create({
+    data: { residenceId: almadies.id, name: "Villa 21", type: "VILLA", qrHouseCode: houseCode() },
+  });
+  const aptA3 = await db.logement.create({
+    data: { residenceId: almadies.id, name: "Appartement A3", type: "APPARTEMENT", qrHouseCode: houseCode() },
+  });
+  const villaAlba = await db.logement.create({
+    data: { residenceId: ngor.id, name: "Villa Alba", type: "VILLA", qrHouseCode: houseCode() },
+  });
+  await db.logement.create({
+    data: { residenceId: ngor.id, name: "Appartement B2", type: "APPARTEMENT", qrHouseCode: houseCode() },
+  });
 
-  // Create demo lines
-  for (const line of LINES_DATA) {
-    const exists = await db.line.findFirst({ where: { code: line.code, stationId: station.id } });
-    if (!exists) {
-      await db.line.create({
-        data: {
-          name: line.name,
-          code: line.code,
-          stationId: station.id,
-          isActive: true,
-        },
+  console.log("Utilisateurs…");
+  const superadmin = await db.user.create({
+    data: { phone: "+221770000000", name: "Super Admin SmartOne", role: "SUPERADMIN", isVerified: true },
+  });
+  const manager1 = await db.user.create({
+    data: { phone: "+221771234567", name: "Moussa Diagne", role: "MANAGER", residenceId: almadies.id, isVerified: true },
+  });
+  const guard1 = await db.user.create({
+    data: { phone: "+221775550000", name: "Cheikh Ndiaye", role: "GUARD", residenceId: almadies.id, isVerified: true },
+  });
+  const guard2 = await db.user.create({
+    data: { phone: "+221775550001", name: "Ibrahima Camara", role: "GUARD", residenceId: almadies.id, isVerified: true },
+  });
+  await db.user.create({ data: { phone: "+221771234568", name: "Aminata Seck", role: "MANAGER", residenceId: ngor.id, isVerified: true } });
+  await db.user.create({ data: { phone: "+221775550002", name: "Lamine Faye", role: "GUARD", residenceId: ngor.id, isVerified: true } });
+
+  // Villa 12 — famille Ndiaye
+  const awa = await db.user.create({
+    data: { phone: "+221776000000", name: "Awa Ndiaye", role: "RESIDENT", isVerified: true },
+  });
+  const omar = await db.user.create({
+    data: { phone: "+221776000001", name: "Omar Ndiaye", role: "RESIDENT", isVerified: true },
+  });
+  const fatou = await db.user.create({
+    data: { phone: "+221776000002", name: "Fatou Ndiaye", role: "RESIDENT", isVerified: true },
+  });
+  const mareme = await db.user.create({
+    data: { phone: "+221776000003", name: "Marème Sow", role: "RESIDENT", isVerified: true },
+  });
+  await db.logementMember.createMany({
+    data: [
+      { userId: awa.id, logementId: villa12.id, type: "RESIDENT", isPrimary: true },
+      { userId: omar.id, logementId: villa12.id, type: "CONJOINT" },
+      { userId: fatou.id, logementId: villa12.id, type: "ENFANT" },
+      { userId: mareme.id, logementId: villa12.id, type: "PERSONNEL" },
+    ],
+  });
+
+  // Villa 7 — famille Diallo
+  const karim = await db.user.create({
+    data: { phone: "+221777000000", name: "Karim Diallo", role: "RESIDENT", isVerified: true },
+  });
+  const aida = await db.user.create({
+    data: { phone: "+221777000001", name: "Aïda Diallo", role: "RESIDENT", isVerified: true },
+  });
+  await db.logementMember.createMany({
+    data: [
+      { userId: karim.id, logementId: villa7.id, type: "RESIDENT", isPrimary: true },
+      { userId: aida.id, logementId: villa7.id, type: "CONJOINT" },
+    ],
+  });
+
+  // Villa 21 + Ngor
+  const sophie = await db.user.create({
+    data: { phone: "+221776500000", name: "Sophie Martin", role: "RESIDENT", isVerified: true },
+  });
+  await db.logementMember.create({ data: { userId: sophie.id, logementId: villa21.id, type: "RESIDENT", isPrimary: true } });
+  const alioune = await db.user.create({
+    data: { phone: "+221778000000", name: "Alioune Badara", role: "RESIDENT", isVerified: true },
+  });
+  await db.logementMember.create({ data: { userId: alioune.id, logementId: villaAlba.id, type: "RESIDENT", isPrimary: true } });
+
+  console.log("Historique de scans (7 jours)…");
+  const scans: {
+    logementId: string;
+    userId?: string;
+    invitationId?: string;
+    personName: string;
+    personType: string;
+    direction: string;
+    result: string;
+    scannedById: string | null;
+    scannedByName: string | null;
+    createdAt: Date;
+  }[] = [];
+  const routine: { user: { id: string; name: string }; logementId: string; entries: number[][]; exits: number[][] }[] = [
+    { user: awa, logementId: villa12.id, entries: [[7, 42]], exits: [[18, 55]] },
+    { user: omar, logementId: villa12.id, entries: [[8, 12], [16, 4]], exits: [[9, 30]] },
+    { user: fatou, logementId: villa12.id, entries: [[17, 32]], exits: [[8, 5]] },
+    { user: mareme, logementId: villa12.id, entries: [[7, 30]], exits: [[15, 10]] },
+    { user: karim, logementId: villa7.id, entries: [[6, 50]], exits: [[19, 20]] },
+    { user: aida, logementId: villa7.id, entries: [[9, 15]], exits: [[12, 45]] },
+  ];
+  for (let day = 6; day >= 0; day--) {
+    const base = daysAgo(day);
+    for (const r of routine) {
+      for (const [h, m] of r.entries) {
+        scans.push({
+          logementId: r.logementId,
+          userId: r.user.id,
+          personName: r.user.name,
+          personType: "MEMBER",
+          direction: "ENTRY",
+          result: "AUTHORIZED",
+          scannedById: guard1.id,
+          scannedByName: guard1.name,
+          createdAt: atTime(base, h, m),
+        });
+      }
+      for (const [h, m] of r.exits) {
+        scans.push({
+          logementId: r.logementId,
+          userId: r.user.id,
+          personName: r.user.name,
+          personType: "MEMBER",
+          direction: "EXIT",
+          result: "AUTHORIZED",
+          scannedById: day % 2 === 0 ? guard1.id : guard2.id,
+          scannedByName: day % 2 === 0 ? guard1.name : guard2.name,
+          createdAt: atTime(base, h, m),
+        });
+      }
+    }
+    // Visiteurs quotidiens
+    const guests = [
+      { name: "Ndèye Fall (ménage)", day: 6 },
+      { name: "Moussa (Livraison Eau)", day: 5 },
+      { name: "Dr Fall (visite domicile)", day: 4 },
+      { name: "Famille Sène (visite)", day: 3 },
+      { name: "Glovo Aliou", day: 2 },
+      { name: "Modou Fall (plombier)", day: 1 },
+    ];
+    for (const g of guests.filter((x) => x.day === day)) {
+      scans.push({
+        logementId: villa12.id,
+        personName: g.name,
+        personType: g.name.includes("Livraison") || g.name.includes("Glovo") ? "DELIVERY" : "GUEST",
+        direction: "ENTRY",
+        result: "AUTHORIZED",
+        scannedById: guard1.id,
+        scannedByName: guard1.name,
+        createdAt: atTime(base, 11, 20),
       });
     }
   }
-  console.log(`✅ Lines: ${LINES_DATA.length} created`);
+  // Aujourd'hui (présence courante)
+  const today = new Date();
+  scans.push(
+    {
+      logementId: villa12.id, userId: fatou.id, personName: fatou.name, personType: "MEMBER",
+      direction: "ENTRY", result: "AUTHORIZED", scannedById: guard1.id, scannedByName: guard1.name,
+      createdAt: atTime(today, 17, 32),
+    },
+    {
+      logementId: villa12.id, userId: omar.id, personName: omar.name, personType: "MEMBER",
+      direction: "ENTRY", result: "AUTHORIZED", scannedById: guard1.id, scannedByName: guard1.name,
+      createdAt: atTime(today, 16, 4),
+    },
+    {
+      logementId: villa12.id, userId: mareme.id, personName: mareme.name, personType: "MEMBER",
+      direction: "ENTRY", result: "AUTHORIZED", scannedById: guard1.id, scannedByName: guard1.name,
+      createdAt: atTime(today, 7, 30),
+    },
+    {
+      logementId: villa12.id, userId: awa.id, personName: awa.name, personType: "MEMBER",
+      direction: "EXIT", result: "AUTHORIZED", scannedById: guard1.id, scannedByName: guard1.name,
+      createdAt: atTime(today, 7, 45),
+    },
+    {
+      logementId: villa7.id, userId: karim.id, personName: karim.name, personType: "MEMBER",
+      direction: "ENTRY", result: "AUTHORIZED", scannedById: guard2.id, scannedByName: guard2.name,
+      createdAt: atTime(today, 6, 50),
+    },
+    {
+      logementId: villa7.id, userId: aida.id, personName: aida.name, personType: "MEMBER",
+      direction: "ENTRY", result: "AUTHORIZED", scannedById: guard2.id, scannedByName: guard2.name,
+      createdAt: atTime(today, 9, 15),
+    }
+  );
+  await db.scan.createMany({ data: scans });
+  console.log(`${scans.length} scans créés`);
 
-  console.log('🎉 Seed completed!');
+  console.log("Invitations…");
+  const inv1 = await db.invitation.create({
+    data: {
+      logementId: villa12.id, guestName: "Aïssatou Ba", qrCode: invCode(), type: "GUEST",
+      startAt: atTime(today, 18, 0), endAt: atTime(today, 22, 0), maxUses: 1,
+      note: "Cousine d'Omar — dîner",
+    },
+  });
+  const inv2 = await db.invitation.create({
+    data: {
+      logementId: villa12.id, guestName: "Yassine (Glovo)", qrCode: invCode(), type: "DELIVERY",
+      startAt: new Date(today.getTime() - 5 * 60 * 1000),
+      endAt: new Date(today.getTime() + 15 * 60 * 1000), maxUses: 1,
+      note: "Commande #4457",
+    },
+  });
+  const inv3 = await db.invitation.create({
+    data: {
+      logementId: villa7.id, guestName: "Modou Fall (plombier)", qrCode: invCode(), type: "ARTISAN",
+      startAt: atTime(daysAhead(1), 9, 0), endAt: atTime(daysAhead(1), 12, 0), maxUses: 1,
+      note: "Réparation fuite cuisine",
+    },
+  });
+  await db.invitation.create({
+    data: {
+      logementId: villa12.id, guestName: "Ndèye Fall (ménage)", qrCode: invCode(), type: "GUEST",
+      startAt: atTime(daysAgo(1), 8, 0), endAt: atTime(daysAgo(1), 18, 0), maxUses: 1, usedCount: 1, status: "USED",
+    },
+  });
+  // Génération en masse — anniversaire à la Villa 21
+  for (let i = 1; i <= 5; i++) {
+    await db.invitation.create({
+      data: {
+        logementId: villa21.id, guestName: `Invité anniversaire ${i}`, qrCode: invCode(), type: "GUEST",
+        startAt: atTime(daysAhead(1), 15, 0), endAt: atTime(daysAhead(1), 21, 0), maxUses: 1,
+        note: "Anniversaire Emma — lot de 30",
+      },
+    });
+  }
+
+  console.log("Services…");
+  await db.service.createMany({
+    data: [
+      // Pharmacies (garde jour / nuit)
+      { category: "PHARMACY", name: "Pharmacie Mermoz", phone: "+221338590000", zone: "Mermoz", distanceKm: 1.4, dutyPeriod: "DAY", isOnDuty: true, verified: true, address: "Route Cheikh Anta Diop, Mermoz" },
+      { category: "PHARMACY", name: "Pharmacie Ngor Almadies", phone: "+221338202001", zone: "Ngor", distanceKm: 2.3, dutyPeriod: "NIGHT", isOnDuty: false, verified: true, address: "Route de Ngor, Ngor Almadies" },
+      { category: "PHARMACY", name: "Pharmacie Fann", phone: "+221338250033", zone: "Fann", distanceKm: 3.1, dutyPeriod: "DAY", isOnDuty: false, verified: true, address: "Avenue Cheikh Anta Diop, Fann" },
+      { category: "PHARMACY", name: "Pharmacie Almadies Marine", phone: "+221338203322", zone: "Almadies", distanceKm: 0.9, dutyPeriod: "NIGHT", isOnDuty: false, verified: true, address: "Route de la Corniche, Almadies" },
+      // Médecins
+      { category: "DOCTOR", name: "Dr Adama Fall", phone: "+221771110022", zone: "Almadies", specialty: "Généraliste", houseCall: true, rating: 4.8, ratingCount: 34, distanceKm: 1.2, verified: true, available: true },
+      { category: "DOCTOR", name: "Dr Ndèye Coumba Sow", phone: "+221776550334", zone: "Mermoz", specialty: "Pédiatre", houseCall: true, rating: 4.9, ratingCount: 51, distanceKm: 2.0, verified: true, available: true },
+      { category: "DOCTOR", name: "Dr Cheikh Tidiane Ba", phone: "+221774421590", zone: "Fann", specialty: "Dentiste", houseCall: false, rating: 4.5, ratingCount: 27, distanceKm: 3.4, verified: true, available: true },
+      // Artisans vérifiés
+      { category: "ARTISAN", name: "Ibrahima Gueye", phone: "+221773201145", zone: "Almadies", specialty: "Électricien", rating: 4.7, ratingCount: 41, priceRange: "5 000 – 15 000 FCFA", distanceKm: 1.0, verified: true, available: true },
+      { category: "ARTISAN", name: "Modou Fall", phone: "+221776339900", zone: "Mermoz", specialty: "Plombier", rating: 4.6, ratingCount: 38, priceRange: "5 000 – 20 000 FCFA", distanceKm: 2.4, verified: true, available: true },
+      { category: "ARTISAN", name: "Clim Tech Dakar", phone: "+221775510708", zone: "Almadies", specialty: "Climatisation", rating: 4.4, ratingCount: 22, priceRange: "8 000 – 25 000 FCFA", distanceKm: 1.8, verified: true, available: false },
+      { category: "ARTISAN", name: "SeneX Serrurerie", phone: "+221770901455", zone: "Ngor", specialty: "Serrurier", rating: 4.8, ratingCount: 30, priceRange: "10 000 – 30 000 FCFA", distanceKm: 2.9, verified: true, available: true },
+      // Bonnes adresses
+      { category: "ADDRESS", name: "Le Ndouq", phone: "+221338209101", zone: "Almadies", specialty: "Restaurant", rating: 4.7, ratingCount: 120, distanceKm: 1.5, verified: true, address: "Route des Almadies" },
+      { category: "ADDRESS", name: "Almadies Market", phone: "+221338203455", zone: "Almadies", specialty: "Supérette", rating: 4.3, ratingCount: 89, distanceKm: 0.7, verified: true, address: "Route de Ngor" },
+      { category: "ADDRESS", name: "Pressing Express Dakar", phone: "+221774220118", zone: "Mermoz", specialty: "Pressing", rating: 4.2, ratingCount: 45, distanceKm: 2.2, verified: true, address: "Cité Keur Gorgui" },
+      { category: "ADDRESS", name: "Ngor Style Coiffure", phone: "+221771650337", zone: "Ngor", specialty: "Coiffeur", rating: 4.6, ratingCount: 67, distanceKm: 2.6, verified: true, address: "Village de Ngor" },
+    ],
+  });
+
+  console.log("Annonces & signalements…");
+  await db.announcement.createMany({
+    data: [
+      { residenceId: almadies.id, title: "Coupure d'eau programmée", content: "Chers résidents, une coupure d'eau est prévue jeudi de 9h à 15h pour travaux de la SONES sur la conduite principale. Merci de constituer des réserves. Le Syndic.", pinned: true },
+      { residenceId: almadies.id, title: "Fête des voisins samedi", content: "La fête des voisins se tiendra samedi à partir de 17h à l'espace vert central. Grillades et jus offerts par le syndic, apportez une spécialité à partager !", pinned: false },
+      { residenceId: almadies.id, title: "Travaux portail nord", content: "Le portail nord sera en maintenance lundi entre 8h et 12h. Utilisez le portail principal.", pinned: false },
+    ],
+  });
+  await db.report.createMany({
+    data: [
+      { residenceId: almadies.id, logementId: villa12.id, authorId: awa.id, description: "Fuite d'eau au niveau du compteur de la villa, l'eau s'écoule en continu depuis ce matin.", location: "Villa 12 — devant le garage", status: "RECEIVED" },
+      { residenceId: almadies.id, authorId: karim.id, description: "Lampadaire du pâté Villa 9 à 15 éteint depuis 3 jours, allée très sombre la nuit.", location: "Allée centrale, entre Villa 9 et 15", status: "IN_PROGRESS" },
+      { residenceId: almadies.id, authorId: sophie.id, description: "Poubelle débordante près de l'espace vert.", location: "Espace vert central", status: "RESOLVED" },
+    ],
+  });
+
+  console.log("Liste de courses Villa 12…");
+  await db.shoppingItem.createMany({
+    data: [
+      { logementId: villa12.id, name: "Riz brisé 25 kg", quantity: 1 },
+      { logementId: villa12.id, name: "Huile végétale 5 L", quantity: 2 },
+      { logementId: villa12.id, name: "Café Nescafé", quantity: 1, done: true },
+      { logementId: villa12.id, name: "Pain", quantity: 4 },
+      { logementId: villa12.id, name: "Lait frais", quantity: 3 },
+    ],
+  });
+
+  console.log("Notifications de démonstration…");
+  await db.notification.createMany({
+    data: [
+      { userId: awa.id, title: "Enfant rentré", body: "Fatou Ndiaye vient de rentrer à la maison (Villa 12). Scan à 17:32 par la guérite.", type: "CHILD_HOME" },
+      { userId: awa.id, title: "Coupure d'eau programmée", body: "Jeudi de 9h à 15h — pensez à constituer des réserves.", type: "ANNOUNCEMENT" },
+      { userId: karim.id, title: "Signalement mis à jour", body: "Votre signalement « Lampadaire éteint » est passé en cours de traitement.", type: "REPORT" },
+    ],
+  });
+
+  console.log("Comptes de démonstration :");
+  console.log(`  Superadmin : +221770000000 (${superadmin.name})`);
+  console.log(`  Syndic Almadies : +221771234567 (${manager1.name})`);
+  console.log(`  Gardien : +221775550000 (${guard1.name})`);
+  console.log(`  Résidente Villa 12 : +221776000000 (${awa.name})`);
+  console.log(`  Codes résidence : ALMADIES01 / NGOR02`);
+  console.log(`  QR invitations du jour : ${inv1.qrCode} (Aïssatou Ba), ${inv2.qrCode} (Glovo — 15 min)`);
 }
 
-seed()
+main()
   .catch((e) => {
-    console.error('❌ Seed failed:', e);
+    console.error(e);
     process.exit(1);
   })
-  .finally(async () => {
-    await db.$disconnect();
-  });
+  .finally(() => db.$disconnect());

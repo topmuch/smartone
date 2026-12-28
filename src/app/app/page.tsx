@@ -1,0 +1,318 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  ArrowRight,
+  BadgeCheck,
+  BellRing,
+  Camera,
+  Clock,
+  LogOut,
+  MapPin,
+  Megaphone,
+  MoonStar,
+  Phone,
+  ShoppingCart,
+  QrCode,
+  Wrench,
+} from "lucide-react";
+import { getAuthorizedUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { presenceOfMembers } from "@/lib/scan";
+import { pickDutyPharmacy } from "./duty-pharmacy";
+import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
+import { StatusBadge } from "@/components/smartone/StatusBadge";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { MEMBER_TYPE_LABELS, REPORT_STATUS_LABELS } from "@/lib/constants";
+import { formatDate, formatDateTime, googleMapsUrl, timeAgo } from "@/lib/utils";
+
+const QUICK_ACTIONS = [
+  { href: "/app/invite", label: "Inviter", icon: QrCode },
+  { href: "/app/reports", label: "Signaler", icon: Camera },
+  { href: "/app/shopping", label: "Courses", icon: ShoppingCart },
+  { href: "/app/services", label: "Services", icon: Wrench },
+] as const;
+
+export default async function AccueilPage() {
+  const user = await getAuthorizedUser(["RESIDENT"]);
+  if (!user) redirect("/login?next=/app");
+
+  const memberships = await db.logementMember.findMany({
+    where: { userId: user.id },
+    include: { logement: { include: { residence: true } } },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  });
+  const main = memberships.find((m) => m.isPrimary) ?? memberships[0];
+  if (!main) redirect("/onboarding");
+  const { logement } = main;
+  const residence = logement.residence;
+
+  const [presence, unreadCount, announcements, pharmacies, reports] = await Promise.all([
+    presenceOfMembers(logement.id),
+    db.notification.count({ where: { userId: user.id, read: false } }),
+    db.announcement.findMany({
+      where: { residenceId: residence.id },
+      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
+      take: 2,
+    }),
+    db.service.findMany({ where: { category: "PHARMACY", available: true }, orderBy: [{ distanceKm: "asc" }] }),
+    db.report.findMany({
+      where: { authorId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+    }),
+  ]);
+
+  const dutyPharmacy = pickDutyPharmacy(pharmacies);
+  const homeCount = presence.filter((p) => p.status === "HOME").length;
+  const awayCount = presence.filter((p) => p.status === "AWAY").length;
+  const firstName = user.name.split(" ")[0] ?? user.name;
+  const now = new Date();
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Salutation */}
+      <section className="rounded-2xl bg-[#052a1f] p-5 text-emerald-50 shadow-md" aria-labelledby="greeting-title">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium uppercase tracking-widest text-emerald-300/80">{formatDate(now)}</p>
+            <h1 id="greeting-title" className="mt-1 truncate text-2xl font-bold tracking-tight">
+              Bonjour {firstName}
+            </h1>
+            <p className="mt-1 text-sm text-emerald-100/85">
+              {logement.name} · {residence.name} ({residence.neighborhood})
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            {user.isVerified && (
+              <Badge className="gap-1 bg-emerald-400/15 text-emerald-100 border-emerald-300/30">
+                <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Résident vérifié
+              </Badge>
+            )}
+            {unreadCount > 0 && (
+              <Link
+                href="/app/notifications"
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-emerald-950"
+              >
+                <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                {unreadCount} non lue{unreadCount > 1 ? "s" : ""}
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Mode Absent actif */}
+      {logement.absenceActive && (
+        <section className="rounded-2xl border border-amber-300 bg-accent p-4 text-accent-foreground">
+          <div className="flex items-center gap-2">
+            <MoonStar className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <h2 className="text-sm font-bold">Mode Absent actif</h2>
+          </div>
+          <p className="mt-1.5 text-sm">
+            Votre logement est signalé en vacances à la guérite
+            {logement.absenceStart
+              ? ` du ${formatDateTime(logement.absenceStart)}`
+              : ""}
+            {logement.absenceEnd ? ` au ${formatDateTime(logement.absenceEnd)}` : ""}. Toute entrée déclenche une
+            alerte sécurité.
+          </p>
+          <Button asChild variant="outline" size="sm" className="mt-3 border-amber-400/60 hover:bg-amber-100">
+            <Link href="/app/house">Gérer le Mode Absent</Link>
+          </Button>
+        </section>
+      )}
+
+      {/* Présence */}
+      <section className="grid grid-cols-2 gap-3" aria-label="Présence à la maison">
+        <Link
+          href="/app/house"
+          className="flex min-h-[76px] items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 p-4 transition-colors hover:bg-emerald-100"
+        >
+          <div>
+            <p className="text-2xl font-bold text-emerald-800">{homeCount}</p>
+            <p className="text-xs font-medium text-emerald-700">à la maison</p>
+          </div>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-emerald-50">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M5 9.5V21h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </Link>
+        <Link
+          href="/app/house"
+          className="flex min-h-[76px] items-center justify-between rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted"
+        >
+          <div>
+            <p className="text-2xl font-bold text-stone-700">{awayCount}</p>
+            <p className="text-xs font-medium text-muted-foreground">absent{awayCount > 1 ? "s" : ""}</p>
+          </div>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-300 text-stone-700">
+            <LogOut className="h-5 w-5" aria-hidden="true" />
+          </span>
+        </Link>
+      </section>
+
+      {/* Actions rapides */}
+      <section aria-label="Actions rapides" className="grid grid-cols-4 gap-3">
+        {QUICK_ACTIONS.map((action) => {
+          const Icon = action.icon;
+          return (
+            <Link
+              key={action.href}
+              href={action.href}
+              className="flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card p-3 text-center transition-colors hover:bg-muted"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <span className="text-xs font-semibold text-foreground">{action.label}</span>
+            </Link>
+          );
+        })}
+      </section>
+
+      {/* Ma maison en direct */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <div>
+            <CardTitle className="text-base">Ma maison en direct</CardTitle>
+            <CardDescription>Qui est à la maison en ce moment</CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
+            <Link href="/app/house">
+              Tout voir <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y divide-border">
+          {presence.length === 0 && (
+            <p className="py-3 text-sm text-muted-foreground">
+              Aucun membre rattaché à ce logement pour le moment.
+            </p>
+          )}
+          {presence.map((member) => (
+            <div key={member.memberId} className="flex items-center gap-3 py-2.5">
+              <UserAvatar name={member.name} photo={member.photo} color={colorForId(member.userId)} className="h-10 w-10" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{member.name}</p>
+                <p className="text-xs text-muted-foreground">{MEMBER_TYPE_LABELS[member.type] ?? "Membre"}</p>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <StatusBadge status={member.status} />
+                {member.lastScanAt && (
+                  <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {timeAgo(member.lastScanAt)}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* Pharmacie de garde */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Pharmacie de garde</CardTitle>
+          <CardDescription>La plus proche ouverte maintenant</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {dutyPharmacy ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold">{dutyPharmacy.name}</p>
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    {dutyPharmacy.zone} · {dutyPharmacy.distanceKm.toFixed(1)} km
+                  </p>
+                </div>
+                <Badge className="shrink-0 bg-emerald-100 text-emerald-800 border-emerald-200">De garde</Badge>
+              </div>
+              <div className="flex gap-2">
+                <Button asChild size="sm" className="flex-1 gap-1.5">
+                  <a href={`tel:${dutyPharmacy.phone}`}>
+                    <Phone className="h-4 w-4" aria-hidden="true" /> Appeler
+                  </a>
+                </Button>
+                <Button asChild size="sm" variant="outline" className="flex-1 gap-1.5">
+                  <a href={googleMapsUrl(`${dutyPharmacy.name} ${dutyPharmacy.zone}`)} target="_blank" rel="noopener noreferrer">
+                    <MapPin className="h-4 w-4" aria-hidden="true" /> Itinéraire
+                  </a>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Aucune pharmacie de garde dans votre zone pour le moment.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Annonces */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <div>
+            <CardTitle className="text-base">Annonces du syndic</CardTitle>
+            <CardDescription>{residence.name}</CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
+            <Link href="/app/announcements">
+              Tout voir <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {announcements.length === 0 && (
+            <p className="text-sm text-muted-foreground">Aucune annonce pour le moment.</p>
+          )}
+          {announcements.map((a) => (
+            <Link key={a.id} href="/app/announcements" className="block rounded-xl border border-border p-3 transition-colors hover:bg-muted">
+              <p className="text-sm font-semibold">{a.title}</p>
+              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{a.content}</p>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">{formatDateTime(a.createdAt)}</p>
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* Mes signalements */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <div>
+            <CardTitle className="text-base">Mes signalements</CardTitle>
+            <CardDescription>Suivi de vos demandes</CardDescription>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
+            <Link href="/app/reports">
+              Tout voir <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2.5">
+          {reports.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Aucun signalement. Utilisez « Signaler » en cas de problème dans la résidence.
+            </p>
+          )}
+          {reports.map((r) => (
+            <div key={r.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.location}</p>
+                <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{r.description}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">{timeAgo(r.createdAt)}</p>
+              </div>
+              <StatusBadge status={r.status} label={REPORT_STATUS_LABELS[r.status]} className="shrink-0" />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

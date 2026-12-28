@@ -1,68 +1,41 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { Toaster } from "@/components/ui/toaster";
-import { Providers } from "@/components/providers";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
+import { Toaster } from "@/components/ui/sonner";
+import ServiceWorkerRegistrar from "@/components/smartone/ServiceWorkerRegistrar";
 
 export const metadata: Metadata = {
-  title: "TerangaFlow — Intelligence des Gares, Hospitalité en Plus",
-  description:
-    "Plateforme SaaS d'affichage dynamique temps réel pour gares routières et ferroviaires. Ciblant l'Afrique francophone et les marchés émergents.",
-  keywords: [
-    "TerangaFlow",
-    "gare",
-    "transport",
-    "Afrique",
-    "affichage dynamique",
-    "SaaS",
-    "bus station",
-    "train station",
-  ],
-  authors: [{ name: "TerangaFlow Team" }],
-  icons: {
-    icon: "/logo.svg",
-    apple: "/icons/icon-192.png",
+  title: {
+    default: "SmartOne — Résidences connectées de luxe à Dakar",
+    template: "%s · SmartOne",
   },
+  description:
+    "Savoir qui entre, qui est à la maison, et gérer toute la vie de la résidence depuis le téléphone. QR temps réel pour résidences sécurisées à Dakar : Almadies, Ngor, Mermoz, Fann.",
   manifest: "/manifest.json",
-  openGraph: {
-    title: "TerangaFlow",
-    description: "L'intelligence des gares, l'hospitalité en plus.",
-    type: "website",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "SmartOne",
+  },
+  icons: {
+    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/icon-192.png" }],
   },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  themeColor: "#065f46",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="fr" suppressHydrationWarning>
-      <head>
-        <meta name="theme-color" content="#f59e0b" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="TerangaFlow" />
-      </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
-      >
-        <Providers>
-          {children}
-          <Toaster />
-        </Providers>
+      <body className="min-h-screen antialiased">
+        {children}
+        <Toaster position="top-center" richColors />
+        <ServiceWorkerRegistrar />
       </body>
     </html>
   );

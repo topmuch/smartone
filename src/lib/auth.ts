@@ -1,129 +1,93 @@
-import type { NextAuthOptions } from "next-auth";
-import CredentialsProvider from "next-auth/providers/credentials";
-import { compare } from "bcryptjs";
+import { cookies } from "next/headers";
+import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
+import { ROLES } from "@/lib/constants";
 
-export type Role = "SUPERADMIN" | "STATION_MANAGER" | "TRANSPORTER" | "MERCHANT";
+export const SESSION_COOKIE = "smartone_session";
+const SESSION_DAYS = 30;
 
-declare module "next-auth" {
-  interface Session {
-    user: {
-      id: string;
-      email: string;
-      name: string;
-      role: Role;
-      tenantId: string;
-      stationId: string | null;
-    };
-  }
-
-  interface User {
-    role: Role;
-    tenantId: string;
-    stationId: string | null;
-  }
-}
-
-declare module "next-auth/jwt" {
-  interface JWT {
-    id: string;
-    role: Role;
-    tenantId: string;
-    stationId: string | null;
-  }
-}
-
-export const authOptions: NextAuthOptions = {
-  providers: [
-    CredentialsProvider({
-      name: "credentials",
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Mot de passe", type: "password" },
-      },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          return null;
-        }
-
-        const email = String(credentials.email).trim().toLowerCase();
-        const password = String(credentials.password);
-
-        // Basic email format validation
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return null;
-        }
-
-        const user = await db.user.findUnique({
-          where: { email },
-          select: {
-            id: true,
-            email: true,
-            name: true,
-            passwordHash: true,
-            role: true,
-            tenantId: true,
-            stationId: true,
-            isActive: true,
-          },
-        });
-
-        if (!user || !user.isActive) {
-          return null;
-        }
-
-        const isValidPassword = await compare(
-          password,
-          user.passwordHash
-        );
-
-        if (!isValidPassword) {
-          return null;
-        }
-
-        // Update last login
-        await db.user.update({
-          where: { id: user.id },
-          data: { lastLoginAt: new Date() },
-        });
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role as Role,
-          tenantId: user.tenantId,
-          stationId: user.stationId,
-        };
-      },
-    }),
-  ],
-  callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.role = user.role;
-        token.tenantId = user.tenantId;
-        token.stationId = user.stationId;
-      }
-      return token;
-    },
-    async session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.id;
-        session.user.role = token.role;
-        session.user.tenantId = token.tenantId;
-        session.user.stationId = token.stationId;
-      }
-      return session;
-    },
-  },
-  pages: {
-    signIn: "/login",
-  },
-  session: {
-    strategy: "jwt",
-    maxAge: 24 * 60 * 60, // 24 hours
-  },
-  secret: process.env.NEXTAUTH_SECRET,
+export type SessionUser = {
+  id: string;
+  phone: string;
+  name: string;
+  photo: string | null;
+  role: string;
+  residenceId: string | null;
+  isVerified: boolean;
 };
+
+/** Crée une session et pose le cookie httpOnly. */
+export async function createSession(userId: string) {
+  const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  await db.session.create({ data: { token, userId, expiresAt } });
+  const store = await cookies();
+  store.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    expires: expiresAt,
+  });
+  return token;
+}
+
+/** Récupère l'utilisateur connecté (server components + route handlers). */
+export async function getSessionUser(): Promise<SessionUser | null> {
+  try {
+    const store = await cookies();
+    const token = store.get(SESSION_COOKIE)?.value;
+    if (!token) return null;
+    const session = await db.session.findUnique({
+      where: { token },
+      include: { user: true },
+    });
+    if (!session) return null;
+    if (session.expiresAt < new Date()) {
+      await db.session.delete({ where: { id: session.id } }).catch(() => undefined);
+      return null;
+    }
+    return {
+      id: session.user.id,
+      phone: session.user.phone,
+      name: session.user.name,
+      photo: session.user.photo,
+      role: session.user.role,
+      residenceId: session.user.residenceId,
+      isVerified: session.user.isVerified,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Session + rôles autorisés. Retourne null si non autorisé. */
+export async function getAuthorizedUser(roles: string[]): Promise<SessionUser | null> {
+  const user = await getSessionUser();
+  if (!user) return null;
+  if (roles.length > 0 && !roles.includes(user.role)) return null;
+  return user;
+}
+
+export async function destroySession() {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await db.session.deleteMany({ where: { token } });
+  }
+  store.delete(SESSION_COOKIE);
+}
+
+/** Page d'accueil selon le rôle. */
+export function homeForRole(role: string) {
+  switch (role) {
+    case ROLES.GUARD:
+      return "/guard";
+    case ROLES.MANAGER:
+      return "/manager";
+    case ROLES.SUPERADMIN:
+      return "/superadmin";
+    default:
+      return "/app";
+  }
+}

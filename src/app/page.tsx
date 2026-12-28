@@ -1,444 +1,364 @@
-"use client";
-
-import { useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { SmartOneLogo } from "@/components/smartone/Logo";
 import {
-  Bus,
-  Monitor,
-  Bell,
-  Megaphone,
+  QrCode,
+  Home,
+  UserCheck,
   Users,
-  Shield,
-  Zap,
-  Globe,
+  Building2,
+  ShieldCheck,
+  BellRing,
+  MapPin,
+  Phone,
   Smartphone,
+  ScanLine,
+  BadgeCheck,
+  Wrench,
+  Pill,
+  Megaphone,
+  Camera,
   ArrowRight,
-  CheckCircle2,
-  Menu,
-  X,
+  ChevronRight,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 
-// ─── Feature icons ────────────────────────────────────────────────────────────
-
-const FEATURES = [
+const features = [
   {
-    icon: Monitor,
-    title: "Kiosque Temps Réel",
-    description:
-      "Affichage dynamique des départs avec polling 30s, wake-lock et mode plein écran.",
+    icon: ScanLine,
+    title: "QR personnel à l'entrée",
+    desc: "Chaque membre du logement a son propre QR. Le gardien scanne : autorisé ou refusé, entrées et sorties horodatées.",
   },
   {
-    icon: Bell,
-    title: "Notifications Intelligentes",
-    description:
-      "Annonces vocales Ding-Dong+TTS, push notifications, WhatsApp/SMS.",
+    icon: Home,
+    title: "QR Maison sur la porte",
+    desc: "Un QR unique par logement. En le scannant, votre famille voit en temps réel qui est à la maison, qui est sorti.",
   },
   {
-    icon: Megaphone,
-    title: "Publicité Localisée",
-    description:
-      "AdEngine avec rotation automatique, tracking CPM/CPC et facturation automatisée.",
+    icon: BellRing,
+    title: "Alerte enfant rentré",
+    desc: "Quand votre enfant scanne à la guérite, vous recevez une notification instantanée : il est rentré.",
+  },
+  {
+    icon: QrCode,
+    title: "Invités & livreurs",
+    desc: "QR invité temporaire envoyé par WhatsApp, QR livreur 15 minutes à usage unique, QR en masse pour vos événements.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Mode Absent / Vacances",
+    desc: "Vous partez ? Activez le mode : toute entrée sur votre logement déclenche une alerte sécurité + résident.",
+  },
+  {
+    icon: MapPin,
+    title: "Vie de la résidence",
+    desc: "Bonnes adresses, artisans vérifiés, pharmacie de garde du jour et de la nuit, annonces syndic, signalement en 1 photo.",
+  },
+];
+
+const roles = [
+  {
+    icon: Building2,
+    name: "Résident",
+    desc: "Propriétaire ou locataire principal d'une villa ou d'un appartement.",
   },
   {
     icon: Users,
-    title: "Marketplace Partenaires",
-    description:
-      "Profils marchands, QR interactifs, landing mobile et statistiques détaillées.",
+    name: "Membre Maison",
+    desc: "Conjoint, enfants, personnel de maison rattachés à votre logement.",
   },
   {
-    icon: Smartphone,
-    title: "PWA Voyageurs",
-    description:
-      "Opt-in push, cache offline, pull-to-refresh pour les zones à connexion intermittente.",
+    icon: ScanLine,
+    name: "Gardien / Sécurité",
+    desc: "Scanne à l'entrée, voit les autorisations du jour, historique complet.",
   },
   {
-    icon: Shield,
-    title: "Multi-Tenant Sécurisé",
-    description:
-      "Isolation complète par tenant, RBAC fin, et conformité enterprise.",
+    icon: BadgeCheck,
+    name: "Syndic / Gestionnaire",
+    desc: "Gère la résidence, les annonces, les charges, les signalements, les validations.",
+  },
+  {
+    icon: Phone,
+    name: "Prestataire",
+    desc: "Artisan, livreur, invité, médecin : accès temporaire par QR.",
   },
 ];
 
-const STATS = [
-  { value: "500+", label: "Gares connectées" },
-  { value: "2M+", label: "Voyageurs informés/mois" },
-  { value: "99.9%", label: "Disponibilité" },
-  { value: "15+", label: "Pays couverts" },
+const steps = [
+  {
+    title: "Inscription par téléphone",
+    desc: "Numéro + code OTP. Rattachement à votre résidence et votre logement validé par le syndic.",
+  },
+  {
+    title: "Invitez et laissez entrer",
+    desc: "QR personnel pour votre famille, QR temporaires pour vos invités et livreurs.",
+  },
+  {
+    title: "Suivez votre maison en direct",
+    desc: "Qui est à la maison, alertes enfants, mode absent, vie de la résidence : tout dans le téléphone.",
+  },
 ];
-
-const TRUST_POINTS = [
-  "Mobile-first, adapté aux réalités locales",
-  "Connexion intermittente supportée",
-  "Paiements mobiles intégrés",
-  "Interface simple et accessible",
-  "Déploiement rapide en moins de 24h",
-  "Support 24/7 en français",
-];
-
-// ─── Landing Page ─────────────────────────────────────────────────────────────
 
 export default function LandingPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   return (
-    <div className="min-h-screen flex flex-col bg-background">
-      {/* ── Navigation ──────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-50 w-full border-b bg-background/80 backdrop-blur-lg supports-[backdrop-filter]:bg-background/60">
-        <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500 text-white">
-              <Bus className="h-5 w-5" />
-            </div>
-            <span className="text-lg font-bold tracking-tight">TerangaFlow</span>
+    <div className="flex min-h-screen flex-col bg-background">
+      {/* ── Header ── */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#052a1f]/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <SmartOneLogo dark />
+          <nav className="hidden items-center gap-6 text-sm font-medium text-emerald-100/80 md:flex">
+            <a href="#fonctionnalites" className="transition-colors hover:text-amber-300">Fonctionnalités</a>
+            <a href="#roles" className="transition-colors hover:text-amber-300">Rôles</a>
+            <a href="#comment" className="transition-colors hover:text-amber-300">Comment ça marche</a>
+            <a href="#quartiers" className="transition-colors hover:text-amber-300">Dakar</a>
+          </nav>
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-[#3a2c0a] shadow-lg shadow-amber-500/20 transition-all hover:bg-amber-400"
+          >
+            Se connecter
+            <ArrowRight className="h-4 w-4" />
           </Link>
-
-          {/* Desktop nav */}
-          <div className="hidden md:flex items-center gap-6">
-            <a href="#features" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Fonctionnalités
-            </a>
-            <a href="#stats" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Chiffres
-            </a>
-            <a href="#trust" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-              Avantages
-            </a>
-          </div>
-
-          <div className="hidden md:flex items-center gap-3">
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/login">Connexion</Link>
-            </Button>
-            <Button size="sm" className="gap-2" asChild>
-              <Link href="/login">
-                Essai gratuit
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
-
-          {/* Mobile menu toggle */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Menu de navigation"
-          >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </Button>
-        </nav>
-
-        {/* Mobile nav dropdown */}
-        {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="md:hidden border-t bg-background px-4 py-4 space-y-3"
-          >
-            <a href="#features" className="block text-sm text-muted-foreground hover:text-foreground" onClick={() => setMobileMenuOpen(false)}>
-              Fonctionnalités
-            </a>
-            <a href="#stats" className="block text-sm text-muted-foreground hover:text-foreground" onClick={() => setMobileMenuOpen(false)}>
-              Chiffres
-            </a>
-            <a href="#trust" className="block text-sm text-muted-foreground hover:text-foreground" onClick={() => setMobileMenuOpen(false)}>
-              Avantages
-            </a>
-            <div className="flex gap-2 pt-2">
-              <Button variant="outline" size="sm" className="flex-1" asChild>
-                <Link href="/login">Connexion</Link>
-              </Button>
-              <Button size="sm" className="flex-1" asChild>
-                <Link href="/login">Essai gratuit</Link>
-              </Button>
-            </div>
-          </motion.div>
-        )}
+        </div>
       </header>
 
-      {/* ── Hero Section ──────────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden">
-        {/* Gradient background */}
-        <div className="absolute inset-0 bg-gradient-to-br from-amber-50 via-orange-50/50 to-rose-50/30 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950" aria-hidden="true" />
-        <div className="absolute top-20 left-1/4 h-72 w-72 rounded-full bg-amber-500/10 blur-3xl" aria-hidden="true" />
-        <div className="absolute bottom-10 right-1/4 h-96 w-96 rounded-full bg-orange-500/10 blur-3xl" aria-hidden="true" />
-
-        <div className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:px-8 lg:py-36">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="text-center max-w-3xl mx-auto"
-          >
-            <Badge variant="secondary" className="mb-6 px-3 py-1">
-              <Zap className="h-3 w-3 mr-1" />
-              Nouveau : Annonces vocales TTS en Wolof & Français
-            </Badge>
-
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-tight">
-              L&apos;intelligence des gares,
-              <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-500 to-orange-600">
-                l&apos;hospitalité en plus.
+      <main className="flex-1">
+        {/* ── Hero ── */}
+        <section className="relative overflow-hidden bg-[#052a1f] text-white">
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 20% 30%, #fbbf24 0, transparent 30%), radial-gradient(circle at 80% 70%, #10b981 0, transparent 40%)",
+            }}
+          />
+          <div className="relative mx-auto grid max-w-6xl gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:py-24">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-200">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                Pour les résidences sécurisées de luxe à Dakar
               </span>
-            </h1>
-
-            <p className="mt-6 text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              TerangaFlow transforme les écrans de gare statiques en centres de communication
-              temps réel, de monétisation locale et de data intelligente — adapté aux
-              réalités de l&apos;Afrique francophone.
-            </p>
-
-            <div className="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" className="h-12 px-8 text-base gap-2" asChild>
-                <Link href="/login">
-                  Commencer gratuitement
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-              <Button variant="outline" size="lg" className="h-12 px-8 text-base" asChild>
-                <a href="#features">Découvrir</a>
-              </Button>
-            </div>
-
-            <p className="mt-4 text-xs text-muted-foreground">
-              Essai gratuit 14 jours • Sans carte bancaire • Déploiement en 24h
-            </p>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* ── Features Grid ───────────────────────────────────────────────── */}
-      <section id="features" className="py-20 sm:py-28">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="text-center mb-14"
-          >
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Tout ce dont votre gare a besoin
-            </h2>
-            <p className="mt-4 text-muted-foreground max-w-2xl mx-auto">
-              Une suite complète de modules conçus pour les gares routières et ferroviaires d&apos;Afrique francophone.
-            </p>
-          </motion.div>
-
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((feature, index) => (
-              <motion.div
-                key={feature.title}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1 }}
-              >
-                <Card className="h-full transition-shadow hover:shadow-lg hover:shadow-amber-500/5 border-border/50">
-                  <CardContent className="pt-6">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 mb-4">
-                      <feature.icon className="h-5 w-5" />
-                    </div>
-                    <h3 className="text-base font-semibold mb-2">{feature.title}</h3>
-                    <p className="text-sm text-muted-foreground leading-relaxed">
-                      {feature.description}
-                    </p>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Stats Section ────────────────────────────────────────────────── */}
-      <section id="stats" className="py-16 sm:py-20 border-y bg-muted/30">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 gap-8 lg:grid-cols-4">
-            {STATS.map((stat) => (
-              <motion.div
-                key={stat.label}
-                initial={{ opacity: 0, scale: 0.95 }}
-                whileInView={{ opacity: 1, scale: 1 }}
-                viewport={{ once: true }}
-                className="text-center"
-              >
-                <div className="text-amber-600 dark:text-amber-400">
-                  {stat.value}
-                </div>
-                <div className="text-sm text-muted-foreground mt-1">
-                  {stat.label}
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Trust / Advantages ────────────────────────────────────────────── */}
-      <section id="trust" className="py-20 sm:py-28">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid gap-12 lg:grid-cols-2 items-center">
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-            >
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Conçu pour l&apos;Afrique,
+              <h1 className="mt-5 text-4xl font-extrabold leading-[1.1] sm:text-5xl lg:text-6xl">
+                Savoir qui entre.
                 <br />
-                pensé pour chaque gare
-              </h2>
-              <p className="mt-4 text-muted-foreground leading-relaxed">
-                TerangaFlow comprend les défis uniques des transports en Afrique :
-                connexions intermittentes, paiements mobiles, et besoins d&apos;accessibilité.
+                Qui est à la maison.
+                <br />
+                <span className="text-amber-400">Tout depuis le téléphone.</span>
+              </h1>
+              <p className="mt-6 max-w-xl text-lg leading-relaxed text-emerald-100/80">
+                SmartOne remplace le cahier du gardien et les appels à la guérite par un système
+                QR en temps réel. Almadies, Ngor, Mermoz, Fann : vivez votre résidence autrement.
               </p>
-
-              <div className="mt-8 space-y-4">
-                {TRUST_POINTS.map((point) => (
-                  <div key={point} className="flex items-start gap-3">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
-                    <span className="text-sm">{point}</span>
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 font-bold text-[#3a2c0a] shadow-xl shadow-amber-500/25 transition-all hover:scale-[1.02] hover:bg-amber-400"
+                >
+                  <Smartphone className="h-5 w-5" />
+                  Rejoindre la beta
+                </Link>
+                <a
+                  href="#fonctionnalites"
+                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/30 px-6 py-3.5 font-semibold text-emerald-100 transition-colors hover:bg-emerald-400/10"
+                >
+                  Découvrir les fonctionnalités
+                  <ChevronRight className="h-4 w-4" />
+                </a>
+              </div>
+              <div className="mt-10 grid max-w-md grid-cols-3 gap-4 text-center">
+                {[
+                  { value: "< 2 s", label: "pour un scan validé" },
+                  { value: "15 min", label: "QR livreur auto-expiré" },
+                  { value: "0", label: "cahier papier à la guérite" },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-xl border border-white/10 bg-white/5 p-3">
+                    <div className="text-xl font-extrabold text-amber-400">{stat.value}</div>
+                    <div className="mt-1 text-[11px] leading-tight text-emerald-100/70">{stat.label}</div>
                   </div>
                 ))}
               </div>
+            </div>
 
-              <Button className="mt-8 gap-2" asChild>
-                <Link href="/login">
-                  Démarrer l&apos;essai gratuit
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              className="relative"
-            >
-              <div className="relative rounded-2xl border bg-gradient-to-br from-amber-50 to-orange-50 dark:from-gray-800 dark:to-gray-900 p-6 lg:p-8 shadow-xl">
-                {/* Kiosk mockup */}
-                <div className="rounded-xl bg-background border shadow-lg overflow-hidden">
-                  <div className="flex items-center gap-2 bg-muted/50 px-4 py-2 border-b">
-                    <div className="flex gap-1.5">
-                      <div className="h-2.5 w-2.5 rounded-full bg-red-400" />
-                      <div className="h-2.5 w-2.5 rounded-full bg-yellow-400" />
-                      <div className="h-2.5 w-2.5 rounded-full bg-green-400" />
-                    </div>
-                    <span className="text-xs text-muted-foreground font-mono ml-2">
-                      kiosk.terangaflow.app
-                    </span>
+            {/* Mockup téléphone : QR maison temps réel */}
+            <div className="relative mx-auto w-full max-w-[340px]">
+              <div className="rounded-[2.5rem] border-[6px] border-emerald-950 bg-emerald-950 p-2 shadow-2xl shadow-emerald-950/60 ring-1 ring-emerald-400/20">
+                <div className="overflow-hidden rounded-[2rem] bg-[#faf9f6] text-[#1c2420]">
+                  <div className="bg-[#065f46] px-4 pb-6 pt-5 text-white">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-200/80">Ma maison</p>
+                    <p className="mt-0.5 text-xl font-bold">Villa 12 · Les Almadies</p>
                   </div>
-                  <div className="p-4 space-y-3">
+                  <div className="-mt-4 mx-4 rounded-2xl border border-[#e5e2d9] bg-white p-4 shadow-lg">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Bus className="h-4 w-4 text-amber-500" />
-                        <span className="text-sm font-bold">DÉPARTS EN DIRECT</span>
-                      </div>
-                      <span className="text-xs font-mono text-muted-foreground">14:32:05</span>
+                      <span className="text-xs font-bold uppercase tracking-wide text-[#78716c]">Présents</span>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">2 sur 4</span>
                     </div>
-                    {[
-                      { dest: "Saint-Louis", time: "08:30", status: "À l'heure" },
-                      { dest: "Thiès", time: "09:00", status: "Retard" },
-                      { dest: "Kaolack", time: "09:15", status: "À l'heure" },
-                    ].map((dep) => (
-                      <div
-                        key={dep.dest}
-                        className="flex items-center justify-between rounded-lg bg-muted/30 px-3 py-2"
-                      >
-                        <span className="text-xs font-medium">Dakar → {dep.dest}</span>
-                        <span className="text-xs font-mono">{dep.time}</span>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded ${
-                            dep.status === "À l'heure"
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
-                              : "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400"
-                          }`}
-                        >
-                          {dep.status}
-                        </span>
-                      </div>
-                    ))}
+                    <div className="mt-3 space-y-2.5">
+                      {[
+                        { n: "Omar Ndiaye", s: "Conjoint", h: "16:04", home: true },
+                        { n: "Fatou Ndiaye", s: "Enfant", h: "17:32", home: true },
+                        { n: "Awa Ndiaye", s: "Résidente", h: "07:45", home: false },
+                      ].map((p) => (
+                        <div key={p.n} className="flex items-center gap-2.5">
+                          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.home ? "bg-emerald-500" : "bg-stone-300"}`} />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold">{p.n}</p>
+                            <p className="text-[11px] text-[#78716c]">{p.s}</p>
+                          </div>
+                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${p.home ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-500"}`}>
+                            {p.home ? `rentré ${p.h}` : `sorti ${p.h}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 p-2.5 text-[11px] font-medium text-amber-900">
+                      <BellRing className="h-4 w-4 shrink-0" />
+                      Fatou est rentrée — parents notifiés
+                    </div>
+                  </div>
+                  <div className="px-4 pb-5 pt-3">
+                    <div className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/60 p-3 text-center">
+                      <QrCode className="mx-auto h-10 w-10 text-emerald-700" />
+                      <p className="mt-1.5 text-xs font-bold text-emerald-900">QR Maison · MAISON-4X9K</p>
+                      <p className="text-[10px] text-emerald-700/80">Collé à la porte du logement</p>
+                    </div>
                   </div>
                 </div>
+              </div>
+              <div className="absolute -left-6 top-24 hidden rotate-[-6deg] rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-semibold text-emerald-100 backdrop-blur sm:block">
+                Scan gardien : Autorisé
+              </div>
+              <div className="absolute -right-4 bottom-32 hidden rotate-[5deg] rounded-xl border border-amber-400/20 bg-amber-400/15 px-3 py-2 text-xs font-semibold text-amber-200 backdrop-blur sm:block">
+                QR livreur · 15 min
+              </div>
+            </div>
+          </div>
 
-                {/* Floating badge */}
-                <div className="absolute -top-3 -right-3 rounded-lg bg-amber-500 text-white px-3 py-1.5 shadow-lg shadow-amber-500/25 text-xs font-bold">
-                  LIVE
+          {/* Bandeau quartiers */}
+          <div id="quartiers" className="relative border-t border-white/10 bg-[#031a13]">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-2 px-4 py-4 text-sm font-semibold text-emerald-100/60">
+              <span className="text-amber-400/80">Déployé à Dakar :</span>
+              {["Almadies", "Ngor", "Mermoz", "Fann", "Yoff", "Ouakam", "Virage"].map((q) => (
+                <span key={q}>{q}</span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Fonctionnalités ── */}
+        <section id="fonctionnalites" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+          <div className="mx-auto max-w-2xl text-center">
+            <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">Fonctionnalités MVP</span>
+            <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">
+              La guérite devient intelligente
+            </h2>
+            <p className="mt-4 text-lg text-muted-foreground">
+              Fini le cahier du gardien et les appels interminables : chaque entrée est un scan,
+              chaque scan est une information en temps réel.
+            </p>
+          </div>
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {features.map((f) => (
+              <div
+                key={f.title}
+                className="group rounded-2xl border border-border bg-card p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg"
+              >
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-amber-300">
+                  <f.icon className="h-6 w-6" />
+                </span>
+                <h3 className="mt-4 text-lg font-bold">{f.title}</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">{f.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Rôles ── */}
+        <section id="roles" className="bg-[#f4f1e8] py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center">
+              <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">5 rôles</span>
+              <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">
+                Une application, toute la résidence
+              </h2>
+            </div>
+            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {roles.map((r) => (
+                <div key={r.name} className="rounded-2xl border border-border bg-card p-5 text-center shadow-sm">
+                  <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                    <r.icon className="h-6 w-6" />
+                  </span>
+                  <h3 className="mt-3 font-bold">{r.name}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{r.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Comment ça marche ── */}
+        <section id="comment" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+          <div className="mx-auto max-w-2xl text-center">
+            <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">Comment ça marche</span>
+            <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">Trois minutes pour tout comprendre</h2>
+          </div>
+          <div className="mt-12 grid gap-6 md:grid-cols-3">
+            {steps.map((s, i) => (
+              <div key={s.title} className="relative rounded-2xl border border-border bg-card p-6 pt-8 shadow-sm">
+                <span className="absolute -top-5 left-6 flex h-10 w-10 items-center justify-center rounded-full bg-emerald-800 text-lg font-extrabold text-amber-300 ring-4 ring-background">
+                  {i + 1}
+                </span>
+                <h3 className="font-bold">{s.title}</h3>
+                <p className="mt-2 leading-relaxed text-muted-foreground">{s.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Vignettes services */}
+          <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { icon: Wrench, t: "Artisans vérifiés", d: "Électricien, plombier, clim, serrurier — notés par les résidents, réservation = QR d'accès auto." },
+              { icon: Pill, t: "Pharmacie de garde", d: "Pharmacie de garde du jour et de la nuit selon votre zone, avec appel et itinéraire." },
+              { icon: Megaphone, t: "Annonces syndic", d: "Coupure d'eau, travaux, fête des voisins : notification push à tous les résidents." },
+              { icon: Camera, t: "Signalement 1 photo", d: "Une photo, un lieu : le syndic reçoit le ticket. Statut : Reçu / En cours / Résolu." },
+            ].map((c) => (
+              <div key={c.t} className="flex gap-3 rounded-xl border border-border bg-card p-4">
+                <c.icon className="h-6 w-6 shrink-0 text-emerald-700" />
+                <div>
+                  <p className="font-bold">{c.t}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{c.d}</p>
                 </div>
               </div>
-            </motion.div>
+            ))}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── CTA Section ──────────────────────────────────────────────────── */}
-      <section className="py-20 sm:py-28 bg-gradient-to-br from-amber-500 to-orange-600">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-          >
-            <h2 className="text-3xl font-bold text-white tracking-tight sm:text-4xl">
-              Prêt à transformer votre gare ?
+        {/* ── CTA final ── */}
+        <section className="bg-[#052a1f] py-16 text-center text-white">
+          <div className="mx-auto max-w-2xl px-4">
+            <UserCheck className="mx-auto h-10 w-10 text-amber-400" />
+            <h2 className="mt-4 text-3xl font-extrabold sm:text-4xl">
+              Votre résidence mérite mieux qu&apos;un cahier
             </h2>
-            <p className="mt-4 text-amber-100 max-w-xl mx-auto">
-              Rejoignez des centaines de gares qui font déjà confiance à TerangaFlow
-              pour gérer leurs opérations en temps réel.
+            <p className="mt-4 text-lg text-emerald-100/80">
+              Connectez-vous avec votre numéro de téléphone. Code de résidence fourni par votre syndic.
             </p>
-            <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-              <Button
-                size="lg"
-                className="h-12 px-8 text-base bg-white text-amber-600 hover:bg-white/90 shadow-lg"
-                asChild
-              >
-                <Link href="/login">
-                  Commencer gratuitement
-                  <ArrowRight className="h-4 w-4 ml-2" />
-                </Link>
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="h-12 px-8 text-base border-white/30 text-white hover:bg-white/10"
-              >
-                <Globe className="h-4 w-4 mr-2" />
-                Demander une démo
-              </Button>
-            </div>
-          </motion.div>
-        </div>
-      </section>
+            <Link
+              href="/login"
+              className="mt-8 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-8 py-4 text-lg font-bold text-[#3a2c0a] shadow-xl shadow-amber-500/25 transition-all hover:scale-[1.02] hover:bg-amber-400"
+            >
+              Ouvrir SmartOne
+              <ArrowRight className="h-5 w-5" />
+            </Link>
+          </div>
+        </section>
+      </main>
 
-      {/* ── Footer ────────────────────────────────────────────────────────── */}
-      <footer className="border-t bg-background">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500 text-white">
-                <Bus className="h-4 w-4" />
-              </div>
-              <span className="text-sm font-bold">TerangaFlow</span>
-            </div>
-            <p className="text-xs text-muted-foreground text-center">
-              © {new Date().getFullYear()} TerangaFlow — L&apos;hospitalité en plus.
-              Tous droits réservés.
-            </p>
-            <div className="flex items-center gap-4">
-              <a href="#" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-                Mentions légales
-              </a>
-              <a href="#" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-                Confidentialité
-              </a>
-            </div>
+      {/* ── Footer collé en bas ── */}
+      <footer className="mt-auto border-t border-white/10 bg-[#031a13] text-emerald-100/70">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-6 sm:flex-row sm:px-6">
+          <SmartOneLogo dark />
+          <p className="text-xs">SAS SmartOne · Dakar, Sénégal · Résidences connectées</p>
+          <div className="flex gap-4 text-sm">
+            <Link href="/login" className="transition-colors hover:text-amber-300">Connexion</Link>
+            <a href="#fonctionnalites" className="transition-colors hover:text-amber-300">Produit</a>
           </div>
         </div>
       </footer>

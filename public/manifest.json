@@ -1,43 +1,31 @@
 {
-  "name": "TerangaFlow — Voyageurs",
-  "short_name": "TerangaFlow",
-  "description": "Horaires en temps réel, alertes et services pour votre gare. Application progressive pour voyageurs.",
-  "start_url": "/pwa",
+  "name": "SmartOne — Résidences connectées",
+  "short_name": "SmartOne",
+  "description": "Savoir qui entre, qui est à la maison, et gérer toute la vie de la résidence depuis le téléphone.",
+  "start_url": "/app",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#f59e0b",
-  "orientation": "portrait-primary",
-  "scope": "/",
+  "orientation": "portrait",
+  "background_color": "#faf9f6",
+  "theme_color": "#065f46",
   "lang": "fr",
-  "dir": "ltr",
-  "categories": ["travel", "transport"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
-    }
-  ],
-  "screenshots": [],
-  "shortcuts": [
-    {
-      "name": "Départs",
-      "short_name": "Départs",
-      "url": "/pwa",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "purpose": "any"
     },
     {
-      "name": "Alertes",
-      "short_name": "Alertes",
-      "url": "/pwa/alerts",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

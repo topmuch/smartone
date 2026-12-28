@@ -1,0 +1,451 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  Building2,
+  Copy,
+  DoorOpen,
+  KeyRound,
+  MapPin,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ScanLine,
+  Trash2,
+  UserCog,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { formatDate } from "@/lib/utils";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+export type ResidenceRow = {
+  id: string;
+  name: string;
+  neighborhood: string;
+  address: string;
+  joinCode: string;
+  createdAt: string;
+  logementsCount: number;
+  residentsCount: number;
+  scans7d: number;
+  managers: string[];
+};
+
+type GlobalStats = { residences: number; logements: number; users: number; scansToday: number };
+
+async function callApi(
+  url: string,
+  method: "POST" | "PATCH" | "DELETE",
+  body?: unknown
+): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) return { ok: false, error: (json.error as string) ?? "Une erreur est survenue" };
+  return { ok: true, data: json };
+}
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  accent,
+}: {
+  label: string;
+  value: number;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+}) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+          <p className="mt-1.5 text-3xl font-bold tracking-tight">{value}</p>
+        </div>
+        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+          <Icon className="h-5 w-5" />
+        </span>
+      </div>
+    </Card>
+  );
+}
+
+export function ResidencesClient({
+  globalStats,
+  residences,
+}: {
+  globalStats: GlobalStats;
+  residences: ResidenceRow[];
+}) {
+  const router = useRouter();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({ name: "", neighborhood: "", address: "" });
+  const [creating, setCreating] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", neighborhood: "", address: "" });
+
+  function resetForm() {
+    setForm({ name: "", neighborhood: "", address: "" });
+  }
+
+  async function createResidence() {
+    const name = form.name.trim();
+    const neighborhood = form.neighborhood.trim();
+    const address = form.address.trim();
+    if (!name || !neighborhood || !address) {
+      toast.error("Veuillez remplir le nom, le quartier et l'adresse.");
+      return;
+    }
+    setCreating(true);
+    const res = await callApi("/api/superadmin/residences", "POST", {
+      name,
+      neighborhood,
+      address,
+    });
+    setCreating(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const joinCode = (res.data?.joinCode as string) ?? "";
+    toast.success(`Résidence créée. Communiquez ce code aux résidents : ${joinCode}`, {
+      duration: 10000,
+    });
+    resetForm();
+    setCreateOpen(false);
+    router.refresh();
+  }
+
+  async function copyJoinCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success(`Code de rattachement copié : ${code}`);
+    } catch {
+      toast.error("Impossible de copier automatiquement. Code : " + code);
+    }
+  }
+
+  async function regenerateJoinCode(id: string, name: string) {
+    setBusyId(id);
+    const res = await callApi("/api/superadmin/residences", "PATCH", { id, action: "regenerate" });
+    setBusyId(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const joinCode = (res.data?.joinCode as string) ?? "";
+    toast.success(`Nouveau code de rattachement pour ${name} : ${joinCode}`, { duration: 10000 });
+    router.refresh();
+  }
+
+  async function saveEdit() {
+    if (!editId) return;
+    const name = editForm.name.trim();
+    const neighborhood = editForm.neighborhood.trim();
+    const address = editForm.address.trim();
+    if (!name || !neighborhood || !address) {
+      toast.error("Veuillez remplir tous les champs.");
+      return;
+    }
+    const res = await callApi("/api/superadmin/residences", "PATCH", {
+      id: editId,
+      name,
+      neighborhood,
+      address,
+    });
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Résidence mise à jour.");
+    setEditId(null);
+    router.refresh();
+  }
+
+  async function deleteResidence(id: string) {
+    setBusyId(id);
+    const res = await callApi(`/api/superadmin/residences?id=${encodeURIComponent(id)}`, "DELETE");
+    setBusyId(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Résidence supprimée.");
+    router.refresh();
+  }
+
+  const cards = [
+    { label: "Résidences", value: globalStats.residences, icon: Building2, accent: "bg-emerald-100 text-emerald-700" },
+    { label: "Logements", value: globalStats.logements, icon: DoorOpen, accent: "bg-stone-100 text-stone-700" },
+    { label: "Utilisateurs", value: globalStats.users, icon: Users, accent: "bg-amber-100 text-amber-700" },
+    { label: "Scans aujourd'hui", value: globalStats.scansToday, icon: ScanLine, accent: "bg-emerald-100 text-emerald-700" },
+  ];
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Résidences</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Toutes les résidences SmartOne, leurs codes de rattachement et leurs équipes.
+          </p>
+        </div>
+        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogTrigger asChild>
+            <Button className="bg-emerald-600 text-white hover:bg-emerald-700">
+              <Plus className="mr-1.5 h-4 w-4" />
+              Créer une résidence
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Nouvelle résidence</DialogTitle>
+              <DialogDescription>
+                Un code de rattachement unique sera généré automatiquement.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="res-name">Nom</Label>
+                <Input
+                  id="res-name"
+                  placeholder="Ex : Résidence Les Palmiers"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="res-neighborhood">Quartier</Label>
+                <Input
+                  id="res-neighborhood"
+                  placeholder="Ex : Almadies"
+                  value={form.neighborhood}
+                  onChange={(e) => setForm({ ...form, neighborhood: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="res-address">Adresse</Label>
+                <Input
+                  id="res-address"
+                  placeholder="Ex : Route des Almadies, face pharmacie Ndam"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setCreateOpen(false)}>
+                Annuler
+              </Button>
+              <Button onClick={createResidence} disabled={creating} className="bg-emerald-600 text-white hover:bg-emerald-700">
+                {creating ? "Création…" : "Créer"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <section aria-label="Statistiques globales" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map((c) => (
+          <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} accent={c.accent} />
+        ))}
+      </section>
+
+      <section aria-label="Liste des résidences" className="space-y-4">
+        {residences.length === 0 ? (
+          <Card className="p-10 text-center">
+            <Building2 className="mx-auto h-10 w-10 text-muted-foreground/50" />
+            <h2 className="mt-3 font-semibold">Aucune résidence</h2>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
+              Créez la première résidence, puis nommez un syndic depuis l&apos;onglet
+              Gestionnaires.
+            </p>
+          </Card>
+        ) : (
+          residences.map((r) => (
+            <Card key={r.id}>
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-4">
+                <div className="min-w-0">
+                  <CardTitle className="text-lg">{r.name}</CardTitle>
+                  <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    {r.neighborhood} — {r.address}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => copyJoinCode(r.joinCode)}
+                    className="text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <Copy className="mr-1.5 h-3.5 w-3.5" />
+                    {r.joinCode}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busyId === r.id}
+                    onClick={() => regenerateJoinCode(r.id, r.name)}
+                    className="text-amber-700 hover:bg-amber-50"
+                  >
+                    <RefreshCw className={busyId === r.id ? "mr-1.5 h-3.5 w-3.5 animate-spin" : "mr-1.5 h-3.5 w-3.5"} />
+                    Nouveau code
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditId(r.id);
+                      setEditForm({ name: r.name, neighborhood: r.neighborhood, address: r.address });
+                    }}
+                  >
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                    Modifier
+                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busyId === r.id}
+                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                        Supprimer
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Supprimer la résidence {r.name} ?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          Cette action est définitive. Elle est bloquée si des logements ou des
+                          gardiens / syndics sont encore rattachés à la résidence.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Annuler</AlertDialogCancel>
+                        <AlertDialogAction
+                          className="bg-red-600 text-white hover:bg-red-700"
+                          onClick={() => deleteResidence(r.id)}
+                        >
+                          Supprimer
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+              </CardHeader>
+              <CardContent className="grid gap-4 pt-0 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-xs text-muted-foreground">Logements</p>
+                  <p className="text-lg font-bold">{r.logementsCount}</p>
+                </div>
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-xs text-muted-foreground">Résidents rattachés</p>
+                  <p className="text-lg font-bold">{r.residentsCount}</p>
+                </div>
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="text-xs text-muted-foreground">Scans (7 jours)</p>
+                  <p className="text-lg font-bold">{r.scans7d}</p>
+                </div>
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <UserCog className="h-3 w-3" />
+                    Syndic{r.managers.length > 1 ? "s" : ""}
+                  </p>
+                  {r.managers.length === 0 ? (
+                    <p className="text-sm font-medium text-amber-700">À nommer</p>
+                  ) : (
+                    <p className="truncate text-sm font-semibold">{r.managers.join(", ")}</p>
+                  )}
+                </div>
+                <p className="col-span-full text-xs text-muted-foreground">
+                  <KeyRound className="mr-1 inline h-3 w-3" />
+                  Créée le {formatDate(r.createdAt)} — code actuel :{" "}
+                  <code className="rounded bg-stone-100 px-1.5 py-0.5 font-mono font-semibold text-stone-700">
+                    {r.joinCode}
+                  </code>
+                </p>
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </section>
+
+      {/* Édition */}
+      <Dialog open={editId !== null} onOpenChange={(open) => !open && setEditId(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Modifier la résidence</DialogTitle>
+            <DialogDescription>Le code de rattachement reste inchangé.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-name">Nom</Label>
+              <Input
+                id="edit-name"
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-neighborhood">Quartier</Label>
+              <Input
+                id="edit-neighborhood"
+                value={editForm.neighborhood}
+                onChange={(e) => setEditForm({ ...editForm, neighborhood: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-address">Adresse</Label>
+              <Input
+                id="edit-address"
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditId(null)}>
+              Annuler
+            </Button>
+            <Button onClick={saveEdit} className="bg-emerald-600 text-white hover:bg-emerald-700">
+              Enregistrer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
