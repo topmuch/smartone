@@ -5,13 +5,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   BarChart3,
+  Building2,
   ClipboardList,
+  Crown,
   DoorOpen,
+  GraduationCap,
   Home,
   LayoutDashboard,
   LogOut,
   Megaphone,
+  ReceiptText,
   Shield,
+  ShieldAlert,
+  Store,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,6 +31,11 @@ const NAV_ITEMS = [
   { href: "/manager/guards", label: "Gardiens", icon: Shield, exact: false },
   { href: "/manager/announcements", label: "Annonces", icon: Megaphone, exact: false },
   { href: "/manager/reports", label: "Signalements", icon: ClipboardList, exact: false },
+  { href: "/manager/espaces", label: "Espaces communs", icon: Building2, exact: false },
+  { href: "/manager/factures", label: "Factures & paiements", icon: ReceiptText, exact: false },
+  { href: "/manager/classifieds", label: "Modération", icon: Store, exact: false },
+  { href: "/manager/lessons", label: "Cours à domicile", icon: GraduationCap, exact: false },
+  { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
 ] as const;
 

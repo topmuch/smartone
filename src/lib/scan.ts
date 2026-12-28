@@ -1,13 +1,13 @@
 import { db } from "@/lib/db";
 import { parseQrPayload } from "@/lib/qr";
-import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
-import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS } from "@/lib/constants";
+import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence, memberUserIdsOfLogement } from "@/lib/notify";
+import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, STAFF_TYPE_LABELS } from "@/lib/constants";
 
 export type ScanResult = {
   status: "AUTHORIZED" | "DENIED" | "EXPIRED";
-  kind: "member" | "invitation" | "unknown";
+  kind: "member" | "invitation" | "reservation" | "staff" | "cours" | "unknown";
   personName: string;
-  personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN
+  personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON
   memberTypeLabel?: string;
   logementName: string;
   residenceName: string;
@@ -256,6 +256,234 @@ export async function processScan(params: {
           : `${INVITATION_TYPE_LABELS[invitation.type] ?? "Invité"} autorisé jusqu'à ${invitation.endAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`,
       alerts,
       scanId: scan.id,
+    };
+  }
+
+  // ── QR réservation d'espace commun (piscine, tennis…) ──
+  if (parsed.kind === "reservation") {
+    const reservation = await db.reservation.findUnique({
+      where: { qrCode: parsed.code },
+      include: { espace: { include: { residence: true } }, logement: true },
+    });
+    if (!reservation || reservation.espace.residenceId !== residenceId) {
+      return { ...base, kind: "reservation", personType: "AMENITY", status: "DENIED", reason: "Réservation inconnue dans cette résidence." };
+    }
+    const today = now.toISOString().slice(0, 10);
+    if (reservation.date !== today) {
+      return {
+        ...base,
+        kind: "reservation",
+        personType: "AMENITY",
+        status: reservation.date > today ? "DENIED" : "EXPIRED",
+        personName: reservation.espace.name,
+        logementName: reservation.logement.name,
+        residenceName: reservation.espace.residence.name,
+        neighborhood: reservation.espace.residence.neighborhood,
+        reason: reservation.date > today
+          ? `Réservation pour le ${reservation.date} — pas encore valide.`
+          : `Réservation du ${reservation.date} — date dépassée.`,
+      };
+    }
+    if (reservation.statut === "CANCELLED" || reservation.statut === "MISSED") {
+      return { ...base, kind: "reservation", personType: "AMENITY", status: "DENIED", personName: reservation.espace.name, logementName: reservation.logement.name, residenceName: reservation.espace.residence.name, neighborhood: reservation.espace.residence.neighborhood, reason: "Réservation annulée." };
+    }
+    if (reservation.statut === "WAITLIST") {
+      return { ...base, kind: "reservation", personType: "AMENITY", status: "DENIED", personName: reservation.espace.name, logementName: reservation.logement.name, residenceName: reservation.espace.residence.name, neighborhood: reservation.espace.residence.neighborhood, reason: "Vous êtes en liste d'attente sur ce créneau." };
+    }
+    if (reservation.checkedIn) {
+      return { ...base, kind: "reservation", personType: "AMENITY", status: "DENIED", personName: reservation.espace.name, logementName: reservation.logement.name, residenceName: reservation.espace.residence.name, neighborhood: reservation.espace.residence.neighborhood, reason: "QR déjà scanné à l'entrée de l'espace." };
+    }
+    await db.reservation.update({ where: { id: reservation.id }, data: { checkedIn: true, statut: "USED" } });
+    await db.reservationScan.create({
+      data: { reservationId: reservation.id, scannedById: guardId, scannedByName: guardName },
+    });
+    return {
+      ...base,
+      kind: "reservation",
+      personType: "AMENITY",
+      status: "AUTHORIZED",
+      personName: reservation.espace.name,
+      logementName: reservation.logement.name,
+      residenceName: reservation.espace.residence.name,
+      neighborhood: reservation.espace.residence.neighborhood,
+      reason: `Créneau ${Math.floor(reservation.startMin / 60)}h${String(reservation.startMin % 60).padStart(2, "0")} — ${Math.floor(reservation.endMin / 60)}h${String(reservation.endMin % 60).padStart(2, "0")}`,
+      scanId: reservation.id,
+    };
+  }
+
+  // ── QR personnel de maison (entrée / sortie de service) ──
+  if (parsed.kind === "staff") {
+    const staff = await db.staffMember.findUnique({
+      where: { qrCode: parsed.code },
+      include: { assignments: { include: { logement: { include: { residence: true } } } } },
+    });
+    if (!staff || !staff.active || staff.residenceId !== residenceId) {
+      return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", reason: "Personnel inconnu ou désactivé dans cette résidence." };
+    }
+    const todayDow = now.getDay() === 0 ? 7 : now.getDay(); // 1 = lundi
+    const currentHour = now.getHours() + now.getMinutes() / 60;
+    // On choisit le logement rattaché prévu aujourd'hui (sinon le premier)
+    const assignment =
+      staff.assignments.find((a) => a.days.split(",").map(Number).includes(todayDow)) ?? staff.assignments[0] ?? null;
+    if (!assignment) {
+      return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", personName: staff.name, reason: "Ce membre du personnel n'est rattaché à aucun logement." };
+    }
+    const logement = assignment.logement;
+    const planned = assignment.days.split(",").map(Number).includes(todayDow);
+    const alerts: string[] = [];
+
+    if (direction === "ENTRY") {
+      // Clôt un éventuel service encore ouvert (oubli de sortie)
+      const open = await db.staffHoraire.findFirst({
+        where: { staffId: staff.id, sortie: null },
+        orderBy: { entree: "desc" },
+      });
+      if (open) {
+        await db.staffHoraire.update({ where: { id: open.id }, data: { sortie: now } });
+      }
+      const horaire = await db.staffHoraire.create({
+        data: {
+          staffId: staff.id,
+          logementId: logement.id,
+          entree: now,
+          alerte: JSON.stringify(planned ? [] : ["JOUR_NON_PREVU"]),
+        },
+      });
+      if (!planned) {
+        await notifyUsers({
+          userIds: await memberUserIdsOfLogement(logement.id),
+          title: "Personnel : jour non prévu",
+          body: `${staff.name} (${STAFF_TYPE_LABELS[staff.type] ?? staff.type}) est entré aujourd'hui alors qu'il n'est pas prévu au planning de ${logement.name}.`,
+          type: "STAFF",
+        });
+        alerts.push("Alerte : jour non prévu au planning");
+      }
+      if (currentHour < assignment.startHour - 0.5) {
+        await notifyUsers({
+          userIds: await memberUserIdsOfLogement(logement.id),
+          title: "Personnel : arrivée très en avance",
+          body: `${staff.name} est entré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} alors que le service commence à ${assignment.startHour}h.`,
+          type: "STAFF",
+        });
+        alerts.push("Arrivée très en avance");
+      }
+      return {
+        ...base,
+        kind: "staff",
+        personType: "STAFF",
+        status: "AUTHORIZED",
+        personName: staff.name,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        reason: `Début de service enregistré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`,
+        alerts,
+        scanId: horaire.id,
+      };
+    }
+
+    // Direction EXIT
+    const open = await db.staffHoraire.findFirst({
+      where: { staffId: staff.id, sortie: null },
+      orderBy: { entree: "desc" },
+    });
+    if (!open) {
+      return {
+        ...base,
+        kind: "staff",
+        personType: "STAFF",
+        status: "DENIED",
+        personName: staff.name,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        reason: "Aucun début de service enregistré — scannez l'entrée d'abord.",
+      };
+    }
+    const minutes = Math.max(1, Math.round((now.getTime() - open.entree.getTime()) / 60000));
+    const alertes2: string[] = [];
+    if (currentHour > assignment.endHour) {
+      await notifyUsers({
+        userIds: await memberUserIdsOfLogement(logement.id),
+        title: "Personnel : sortie après l'horaire",
+        body: `${staff.name} est sorti à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} après l'heure autorisée (${assignment.endHour}h) pour ${logement.name}.`,
+        type: "STAFF",
+      });
+      alertes2.push("Sortie après l'horaire autorisé");
+    }
+    await db.staffHoraire.update({
+      where: { id: open.id },
+      data: {
+        sortie: now,
+        alerte: JSON.stringify([
+          ...JSON.parse(open.alerte || "[]"),
+          ...(currentHour > assignment.endHour ? ["HORS_HORAIRE"] : []),
+        ]),
+      },
+    });
+    await notifyUsers({
+      userIds: await memberUserIdsOfLogement(logement.id),
+      title: "Service terminé",
+      body: `${staff.name} est parti à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} — temps passé : ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}.`,
+      type: "STAFF",
+    });
+    return {
+      ...base,
+      kind: "staff",
+      personType: "STAFF",
+      status: "AUTHORIZED",
+      personName: staff.name,
+      logementName: logement.name,
+      residenceName: logement.residence.name,
+      neighborhood: logement.residence.neighborhood,
+      reason: `Fin de service enregistrée — durée ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}.`,
+      alerts: alertes2,
+      scanId: open.id,
+    };
+  }
+
+  // ── QR accès visiteur prof / cours à domicile ──
+  if (parsed.kind === "cours") {
+    const coursRes = await db.coursReservation.findUnique({
+      where: { qrCode: parsed.code },
+      include: { prestataire: true, logement: { include: { residence: true } } },
+    });
+    if (!coursRes || coursRes.logement.residenceId !== residenceId) {
+      return { ...base, kind: "cours", personType: "LESSON", status: "DENIED", reason: "Réservation de cours inconnue dans cette résidence." };
+    }
+    const today = now.toISOString().slice(0, 10);
+    if (coursRes.date !== today || coursRes.statut !== "CONFIRMED") {
+      return {
+        ...base,
+        kind: "cours",
+        personType: "LESSON",
+        status: coursRes.date < today || coursRes.statut !== "CONFIRMED" ? "EXPIRED" : "DENIED",
+        personName: coursRes.prestataire.name,
+        logementName: coursRes.logement.name,
+        residenceName: coursRes.logement.residence.name,
+        neighborhood: coursRes.logement.residence.neighborhood,
+        reason: coursRes.date > today
+          ? `Cours prévu le ${coursRes.date} — QR pas encore valide.`
+          : "Réservation de cours déjà passée ou annulée.",
+      };
+    }
+    await notifyUsers({
+      userIds: await memberUserIdsOfLogement(coursRes.logement.id),
+      title: "Prof à la guérite",
+      body: `${coursRes.prestataire.name} est arrivé pour le cours de ${coursRes.logement.name} (${Math.floor(coursRes.startMin / 60)}h${String(coursRes.startMin % 60).padStart(2, "0")}).`,
+      type: "LESSON",
+    });
+    return {
+      ...base,
+      kind: "cours",
+      personType: "LESSON",
+      status: "AUTHORIZED",
+      personName: coursRes.prestataire.name,
+      logementName: coursRes.logement.name,
+      residenceName: coursRes.logement.residence.name,
+      neighborhood: coursRes.logement.residence.neighborhood,
+      reason: "Accès visiteur autorisé pour le cours.",
+      scanId: coursRes.id,
     };
   }
 

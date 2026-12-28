@@ -77,7 +77,114 @@ export const NOTIFICATION_TYPES = {
   ANNOUNCEMENT: "ANNOUNCEMENT",
   REPORT: "REPORT",
   INVITATION: "INVITATION",
+  RESERVATION: "RESERVATION",
+  FACTURE: "FACTURE",
+  CONCIERGERIE: "CONCIERGERIE",
+  LESSON: "LESSON",
+  SOS: "SOS",
+  CLASSIFIED: "CLASSIFIED",
+  STAFF: "STAFF",
 } as const;
+
+export const STAFF_TYPES = {
+  NOUNOU: "NOUNOU",
+  FEMME_DE_MENAGE: "FEMME_DE_MENAGE",
+  CHAUFFEUR: "CHAUFFEUR",
+  CUISINIER: "CUISINIER",
+  JARDINIER: "JARDINIER",
+} as const;
+
+export const STAFF_TYPE_LABELS: Record<string, string> = {
+  NOUNOU: "Nounou",
+  FEMME_DE_MENAGE: "Femme de ménage",
+  CHAUFFEUR: "Chauffeur",
+  CUISINIER: "Cuisinier",
+  JARDINIER: "Jardinier",
+};
+
+export const CLASSIFIED_CATEGORIES = {
+  VENTE: "VENTE",
+  DON: "DON",
+  RECHERCHE: "RECHERCHE",
+  SERVICE: "SERVICE",
+  NOUNOU: "NOUNOU",
+} as const;
+
+export const CLASSIFIED_CATEGORY_LABELS: Record<string, string> = {
+  VENTE: "Vente",
+  DON: "Don",
+  RECHERCHE: "Recherche",
+  SERVICE: "Service",
+  NOUNOU: "Nounou / Personnel recommandé",
+};
+
+export const FACTURE_TYPES = {
+  CHARGES: "CHARGES",
+  EAU: "EAU",
+  ELECTRICITE: "ELECTRICITE",
+} as const;
+
+export const FACTURE_TYPE_LABELS: Record<string, string> = {
+  CHARGES: "Charges résidence",
+  EAU: "Eau",
+  ELECTRICITE: "Électricité",
+};
+
+export const COURS_CATEGORIES = {
+  MATHS: "MATHS",
+  FRANCAIS: "FRANCAIS",
+  ANGLAIS: "ANGLAIS",
+  PIANO: "PIANO",
+  SPORT: "SPORT",
+  YOGA: "YOGA",
+  NATATION: "NATATION",
+} as const;
+
+export const COURS_CATEGORY_LABELS: Record<string, string> = {
+  MATHS: "Maths",
+  FRANCAIS: "Français",
+  ANGLAIS: "Anglais",
+  PIANO: "Piano",
+  SPORT: "Sport",
+  YOGA: "Yoga",
+  NATATION: "Natation enfants",
+};
+
+export const CONCIERGE_CATEGORIES = {
+  CHAUFFEUR: "CHAUFFEUR",
+  RESTAURANT: "RESTAURANT",
+  FLEURS: "FLEURS",
+  PRESSING: "PRESSING",
+  BILLETS: "BILLETS",
+  AUTRE: "AUTRE",
+} as const;
+
+export const CONCIERGE_CATEGORY_LABELS: Record<string, string> = {
+  CHAUFFEUR: "Chauffeur aéroport",
+  RESTAURANT: "Réserver un resto",
+  FLEURS: "Fleurs",
+  PRESSING: "Pressing urgent",
+  BILLETS: "Billets",
+  AUTRE: "Autre demande",
+};
+
+export const CONCIERGE_STATUS_LABELS: Record<string, string> = {
+  RECUE: "Reçue",
+  EN_COURS: "En cours",
+  DEVIS_PROPOSE: "Devis proposé",
+  VALIDEE: "Validée & payée",
+  TERMINEE: "Terminée",
+  ANNULEE: "Annulée",
+};
+
+/** Nombre max de réservations actives simultanées par logement (tous espaces confondus). */
+export const MAX_ACTIVE_RESERVATIONS = 2;
+
+/** Heures avant le début du créneau au-delà desquelles l'annulation est gratuite. */
+export const CANCEL_FREE_HOURS = 2;
+
+/** Durée de la pénalité de réservation après annulation tardive. */
+export const PENALTY_HOURS = 48;
 
 /** Préfixe de tous les QR codes SmartOne : SMART1|M:<id> / SMART1|H:<code> / SMART1|I:<code> */
 export const QR_PREFIX = "SMART1";

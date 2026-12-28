@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { runSweep } from "@/lib/sweep";
 import { formatPhone, timeAgo } from "@/lib/utils";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,9 @@ export default async function ManagerDashboardPage() {
   const user = await getAuthorizedUser(["MANAGER"]);
   if (!user?.residenceId) return null;
   const residenceId = user.residenceId;
+
+  // Planificateur : rappels réservations, relances factures, expiration annonces, alertes personnel
+  void runSweep().catch(() => undefined);
 
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());

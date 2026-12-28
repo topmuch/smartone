@@ -1,0 +1,114 @@
+import { db } from "@/lib/db";
+import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { resolveResidentMemberships } from "../access";
+import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
+import { presenceOfMembers } from "@/lib/scan";
+
+/** GET /api/app/sos — alerte active éventuelle + historique de mes logements. */
+export async function GET() {
+  const { user, error } = await requireApiUser(["RESIDENT"]);
+  if (error) return error;
+
+  const memberships = await resolveResidentMemberships(user.id);
+  const logementIds = memberships.map((m) => m.logementId);
+
+  const alerts = await db.sosAlerte.findMany({
+    where: { logementId: { in: logementIds } },
+    include: { logement: { select: { name: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+
+  return jsonOk({
+    alerts: alerts.map((a) => ({
+      id: a.id,
+      logementName: a.logement.name,
+      statut: a.statut,
+      message: a.message,
+      prisEnChargePar: a.prisEnChargePar,
+      createdAt: a.createdAt.toISOString(),
+      closedAt: a.closedAt?.toISOString() ?? null,
+    })),
+  });
+}
+
+/** POST /api/app/sos — déclencher une alerte SOS (appui long 3s côté UI). */
+export async function POST(request: Request) {
+  const { user, error } = await requireApiUser(["RESIDENT"]);
+  if (error) return error;
+
+  let body: { message?: string; logementId?: string } = {};
+  try {
+    body = await request.json();
+  } catch {
+    // corps optionnel
+  }
+
+  const memberships = await resolveResidentMemberships(user.id);
+  if (memberships.length === 0) return jsonError("Aucun logement rattaché.", 403);
+  const logement =
+    (body.logementId && memberships.find((m) => m.logementId === body.logementId)?.logement) ||
+    memberships.find((m) => m.isPrimary)?.logement ||
+    memberships[0]?.logement;
+  if (!logement) return jsonError("Aucun logement rattaché.", 403);
+
+  // Une seule alerte active à la fois par logement
+  const existing = await db.sosAlerte.findFirst({ where: { logementId: logement.id, statut: { in: ["ACTIVE", "TAKEN"] } } });
+  if (existing) return jsonOk({ ok: true, id: existing.id, alreadyActive: true });
+
+  const alerte = await db.sosAlerte.create({
+    data: {
+      residenceId: logement.residenceId,
+      logementId: logement.id,
+      authorId: user.id,
+      message: body.message?.trim() || null,
+    },
+  });
+
+  // Contexte : qui est à la maison maintenant (membres présents + personnel en service)
+  const presence = await presenceOfMembers(logement.id);
+  const homeMembers = presence.filter((p) => p.status === "HOME").map((p) => p.name);
+  const openStaff = await db.staffHoraire.findMany({
+    where: { logementId: logement.id, sortie: null },
+    include: { staff: { select: { name: true, type: true } } },
+  });
+  const staffNames = openStaff.map((h) => `${h.staff.name}`);
+
+  const gps = logement.latitude != null && logement.longitude != null
+    ? `https://maps.google.com/?q=${logement.latitude},${logement.longitude}`
+    : null;
+  const location = gps
+    ? `Position GPS : ${gps}`
+    : `Adresse : ${logement.residence.name}, ${logement.residence.neighborhood} — ${logement.residence.address}`;
+
+  const contextParts = [
+    `URGENCE SOS déclenchée par ${user.name} (${logement.name}).`,
+    homeMembers.length ? `Personnes à la maison : ${homeMembers.join(", ")}.` : "Aucun membre détecté à la maison.",
+    staffNames.length ? `Personnel présent : ${staffNames.join(", ")}.` : null,
+    body.message?.trim() ? `Contexte : ${body.message.trim()}` : null,
+    location,
+  ].filter(Boolean);
+  const context = contextParts.join("\n");
+
+  // Destinataires : sécurité (gardiens + syndic), membres principaux + tous membres du logement
+  const recipients = [...new Set([...(await staffUserIdsOfResidence(logement.residenceId)), ...(await memberUserIdsOfLogement(logement.id))])];
+  await notifyUsers({
+    userIds: recipients.filter((id) => id !== user.id),
+    title: `SOS — ${logement.name}`,
+    body: context,
+    type: "SOS",
+  });
+
+  // Médecin de garde rattaché : premier médecin de garde disponible dans l'app
+  const doctor = await db.service.findFirst({ where: { category: "DOCTOR", isOnDuty: true, available: true } });
+  if (doctor) {
+    await notifyUsers({
+      userIds: recipients.filter((id) => id !== user.id),
+      title: "Médecin de garde disponible",
+      body: `Dr ${doctor.name} — ${doctor.specialty ?? "généraliste"} — ${doctor.phone} (${doctor.zone}).`,
+      type: "SOS",
+    });
+  }
+
+  return jsonOk({ ok: true, id: alerte.id, notifiedCount: recipients.length }, 201);
+}

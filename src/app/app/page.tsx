@@ -4,21 +4,31 @@ import {
   ArrowRight,
   BadgeCheck,
   BellRing,
+  Building2,
   Camera,
   Clock,
+  Crown,
+  GraduationCap,
+  Home,
   LogOut,
   MapPin,
   Megaphone,
   MoonStar,
   Phone,
+  ReceiptText,
   ShoppingCart,
   QrCode,
+  Store,
+  Users,
+  UserRoundCheck,
   Wrench,
 } from "lucide-react";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { presenceOfMembers } from "@/lib/scan";
+import { runSweep } from "@/lib/sweep";
 import { pickDutyPharmacy } from "./duty-pharmacy";
+import { SosButton } from "./sos-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
 import { Badge } from "@/components/ui/badge";
@@ -34,9 +44,21 @@ const QUICK_ACTIONS = [
   { href: "/app/services", label: "Services", icon: Wrench },
 ] as const;
 
+const MODULES = [
+  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2 },
+  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Store },
+  { href: "/app/staff", label: "Mon personnel", desc: "Suivi QR entrée / sortie", icon: UserRoundCheck },
+  { href: "/app/invoices", label: "Mes factures", desc: "Charges, eau, électricité", icon: ReceiptText },
+  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown },
+  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap },
+] as const;
+
 export default async function AccueilPage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
   if (!user) redirect("/login?next=/app");
+
+  // Planificateur : rappels réservations, relances factures, expiration annonces, alertes personnel
+  void runSweep().catch(() => undefined);
 
   const memberships = await db.logementMember.findMany({
     where: { userId: user.id },
@@ -173,6 +195,37 @@ export default async function AccueilPage() {
             </Link>
           );
         })}
+      </section>
+
+      {/* Services & vie de résidence */}
+      <section aria-label="Services de la résidence">
+        <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Vie de résidence</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {MODULES.map((m) => {
+            const Icon = m.icon;
+            return (
+              <Link
+                key={m.href}
+                href={m.href}
+                className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-muted"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="text-sm font-semibold leading-tight">{m.label}</span>
+                <span className="text-[11px] leading-tight text-muted-foreground">{m.desc}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* SOS Santé */}
+      <section aria-label="Urgence santé">
+        <SosButton />
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+          Alerte immédiate : sécurité de la résidence, médecin de garde et membres principaux — avec position et présences.
+        </p>
       </section>
 
       {/* Ma maison en direct */}

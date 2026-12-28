@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Building2, CreditCard, LogOut, Settings, UserCog, Users } from "lucide-react";
+import { Building2, ConciergeBell, CreditCard, LogOut, Settings, UserCog, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { href: "/superadmin/managers", label: "Gestionnaires", icon: UserCog, exact: false },
   { href: "/superadmin/users", label: "Utilisateurs", icon: Users, exact: false },
   { href: "/superadmin/subscriptions", label: "Abonnements", icon: CreditCard, exact: false },
+  { href: "/superadmin/concierge", label: "Conciergerie", icon: ConciergeBell, exact: false },
   { href: "/superadmin/settings", label: "Paramètres", icon: Settings, exact: false },
 ] as const;
 
