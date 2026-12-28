@@ -11,7 +11,7 @@ fi
 
 # Sync du schéma : SQL idempotent (crée les nouvelles tables sans toucher aux données)
 echo "[entrypoint] Application du schéma..."
-node --experimental-sqlite /app/apply-schema.mjs \
+node --experimental-sqlite /app/prisma/apply-schema.mjs \
   || echo "[entrypoint] WARNING: sync schéma échouée"
 
 echo "[entrypoint] Starting SmartOne on port ${PORT}..."
