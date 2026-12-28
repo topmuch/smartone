@@ -1,0 +1,400 @@
+{
+  "version": 3,
+  "pages404": true,
+  "appType": "app",
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "priority": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ],
+      "regex": "^/sw\\.js(?:/)?$"
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ],
+      "regex": "^/manifest\\.json(?:/)?$"
+    }
+  ],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [],
+    "fallback": []
+  },
+  "dynamicRoutes": [
+    {
+      "page": "/api/app/invitations/[invitationId]",
+      "regex": "^/api/app/invitations/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPinvitationId": "nxtPinvitationId"
+      },
+      "namedRegex": "^/api/app/invitations/(?<nxtPinvitationId>[^/]+?)(?:/)?$"
+    },
+    {
+      "page": "/api/app/services/[serviceId]/book",
+      "regex": "^/api/app/services/([^/]+?)/book(?:/)?$",
+      "routeKeys": {
+        "nxtPserviceId": "nxtPserviceId"
+      },
+      "namedRegex": "^/api/app/services/(?<nxtPserviceId>[^/]+?)/book(?:/)?$"
+    },
+    {
+      "page": "/api/house/[code]",
+      "regex": "^/api/house/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPcode": "nxtPcode"
+      },
+      "namedRegex": "^/api/house/(?<nxtPcode>[^/]+?)(?:/)?$"
+    }
+  ],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_global-error",
+      "regex": "^/_global\\-error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_global\\-error(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/api/app/absence",
+      "regex": "^/api/app/absence(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/absence(?:/)?$"
+    },
+    {
+      "page": "/api/app/announcements",
+      "regex": "^/api/app/announcements(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/announcements(?:/)?$"
+    },
+    {
+      "page": "/api/app/invitations",
+      "regex": "^/api/app/invitations(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/invitations(?:/)?$"
+    },
+    {
+      "page": "/api/app/members",
+      "regex": "^/api/app/members(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/members(?:/)?$"
+    },
+    {
+      "page": "/api/app/reports",
+      "regex": "^/api/app/reports(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/reports(?:/)?$"
+    },
+    {
+      "page": "/api/app/services",
+      "regex": "^/api/app/services(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/services(?:/)?$"
+    },
+    {
+      "page": "/api/app/shopping",
+      "regex": "^/api/app/shopping(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/shopping(?:/)?$"
+    },
+    {
+      "page": "/api/app/summary",
+      "regex": "^/api/app/summary(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/app/summary(?:/)?$"
+    },
+    {
+      "page": "/api/auth/logout",
+      "regex": "^/api/auth/logout(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/auth/logout(?:/)?$"
+    },
+    {
+      "page": "/api/auth/request-otp",
+      "regex": "^/api/auth/request\\-otp(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/auth/request\\-otp(?:/)?$"
+    },
+    {
+      "page": "/api/auth/verify-otp",
+      "regex": "^/api/auth/verify\\-otp(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/auth/verify\\-otp(?:/)?$"
+    },
+    {
+      "page": "/api/guard/expected",
+      "regex": "^/api/guard/expected(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/guard/expected(?:/)?$"
+    },
+    {
+      "page": "/api/guard/history",
+      "regex": "^/api/guard/history(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/guard/history(?:/)?$"
+    },
+    {
+      "page": "/api/guard/scan",
+      "regex": "^/api/guard/scan(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/guard/scan(?:/)?$"
+    },
+    {
+      "page": "/api/manager/announcements",
+      "regex": "^/api/manager/announcements(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/announcements(?:/)?$"
+    },
+    {
+      "page": "/api/manager/guards",
+      "regex": "^/api/manager/guards(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/guards(?:/)?$"
+    },
+    {
+      "page": "/api/manager/housings",
+      "regex": "^/api/manager/housings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/housings(?:/)?$"
+    },
+    {
+      "page": "/api/manager/reports",
+      "regex": "^/api/manager/reports(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/reports(?:/)?$"
+    },
+    {
+      "page": "/api/manager/residents",
+      "regex": "^/api/manager/residents(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/residents(?:/)?$"
+    },
+    {
+      "page": "/api/manager/stats",
+      "regex": "^/api/manager/stats(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/manager/stats(?:/)?$"
+    },
+    {
+      "page": "/api/me",
+      "regex": "^/api/me(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/me(?:/)?$"
+    },
+    {
+      "page": "/api/notifications",
+      "regex": "^/api/notifications(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/notifications(?:/)?$"
+    },
+    {
+      "page": "/api/onboarding/join",
+      "regex": "^/api/onboarding/join(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/onboarding/join(?:/)?$"
+    },
+    {
+      "page": "/api/superadmin/managers",
+      "regex": "^/api/superadmin/managers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/superadmin/managers(?:/)?$"
+    },
+    {
+      "page": "/api/superadmin/residences",
+      "regex": "^/api/superadmin/residences(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/superadmin/residences(?:/)?$"
+    },
+    {
+      "page": "/app",
+      "regex": "^/app(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app(?:/)?$"
+    },
+    {
+      "page": "/app/announcements",
+      "regex": "^/app/announcements(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/announcements(?:/)?$"
+    },
+    {
+      "page": "/app/house",
+      "regex": "^/app/house(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/house(?:/)?$"
+    },
+    {
+      "page": "/app/invite",
+      "regex": "^/app/invite(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/invite(?:/)?$"
+    },
+    {
+      "page": "/app/notifications",
+      "regex": "^/app/notifications(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/notifications(?:/)?$"
+    },
+    {
+      "page": "/app/profile",
+      "regex": "^/app/profile(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/profile(?:/)?$"
+    },
+    {
+      "page": "/app/reports",
+      "regex": "^/app/reports(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/reports(?:/)?$"
+    },
+    {
+      "page": "/app/services",
+      "regex": "^/app/services(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/services(?:/)?$"
+    },
+    {
+      "page": "/app/shopping",
+      "regex": "^/app/shopping(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/app/shopping(?:/)?$"
+    },
+    {
+      "page": "/guard",
+      "regex": "^/guard(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/guard(?:/)?$"
+    },
+    {
+      "page": "/guard/expected",
+      "regex": "^/guard/expected(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/guard/expected(?:/)?$"
+    },
+    {
+      "page": "/guard/history",
+      "regex": "^/guard/history(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/guard/history(?:/)?$"
+    },
+    {
+      "page": "/login",
+      "regex": "^/login(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/login(?:/)?$"
+    },
+    {
+      "page": "/manager",
+      "regex": "^/manager(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager(?:/)?$"
+    },
+    {
+      "page": "/manager/announcements",
+      "regex": "^/manager/announcements(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/announcements(?:/)?$"
+    },
+    {
+      "page": "/manager/guards",
+      "regex": "^/manager/guards(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/guards(?:/)?$"
+    },
+    {
+      "page": "/manager/housings",
+      "regex": "^/manager/housings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/housings(?:/)?$"
+    },
+    {
+      "page": "/manager/reports",
+      "regex": "^/manager/reports(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/reports(?:/)?$"
+    },
+    {
+      "page": "/manager/residents",
+      "regex": "^/manager/residents(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/residents(?:/)?$"
+    },
+    {
+      "page": "/manager/stats",
+      "regex": "^/manager/stats(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/manager/stats(?:/)?$"
+    },
+    {
+      "page": "/onboarding",
+      "regex": "^/onboarding(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/onboarding(?:/)?$"
+    },
+    {
+      "page": "/superadmin",
+      "regex": "^/superadmin(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/superadmin(?:/)?$"
+    },
+    {
+      "page": "/superadmin/managers",
+      "regex": "^/superadmin/managers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/superadmin/managers(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments",
+    "clientParamParsing": false,
+    "dynamicRSCPrerender": false
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  }
+}
