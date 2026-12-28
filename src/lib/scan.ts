@@ -367,6 +367,19 @@ export async function processScan(params: {
         });
         alerts.push("Arrivée très en avance");
       }
+      if (currentHour > assignment.endHour) {
+        await db.staffHoraire.update({
+          where: { id: horaire.id },
+          data: { alerte: JSON.stringify(planned ? ["HORS_HORAIRE"] : ["JOUR_NON_PREVU", "HORS_HORAIRE"]) },
+        });
+        await notifyUsers({
+          userIds: await memberUserIdsOfLogement(logement.id),
+          title: "Personnel : entrée hors horaire",
+          body: `${staff.name} est entré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, après la fin du service prévu (${assignment.endHour}h) pour ${logement.name}.`,
+          type: "STAFF",
+        });
+        alerts.push("Entrée après l'horaire autorisé");
+      }
       return {
         ...base,
         kind: "staff",
