@@ -4,8 +4,30 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { randomBytes } from "crypto";
+import { hash } from "bcryptjs";
 
 const db = new PrismaClient();
+
+// Identifiants de démonstration affichés sur l'écran de connexion.
+// Hors démo, chaque habitant définit son email + mot de passe dans son profil.
+const DEMO_ROUNDS = 10;
+async function demoUser(data: {
+  phone: string;
+  name: string;
+  email?: string;
+  role: string;
+  residenceId?: string;
+  isVerified?: boolean;
+  password?: string;
+}) {
+  const { password, ...base } = data;
+  return db.user.create({
+    data: {
+      ...base,
+      ...(password ? { passwordHash: await hash(password, DEMO_ROUNDS) } : {}),
+    },
+  });
+}
 
 function atTime(base: Date, hours: number, minutes = 0) {
   const d = new Date(base);
@@ -86,33 +108,41 @@ async function main() {
   });
 
   console.log("Utilisateurs…");
-  const superadmin = await db.user.create({
-    data: { phone: "+221770000000", name: "Super Admin SmartOne", email: "admin@smartone.pro", role: "SUPERADMIN", isVerified: true },
+  const superadmin = await demoUser({
+    phone: "+221770000000", name: "Super Admin SmartOne", email: "admin@smartone.pro",
+    role: "SUPERADMIN", isVerified: true, password: "Admin2026!",
   });
-  const manager1 = await db.user.create({
-    data: { phone: "+221771234567", name: "Moussa Diagne", email: "syndic.almadies@smartone.pro", role: "MANAGER", residenceId: almadies.id, isVerified: true },
+  const manager1 = await demoUser({
+    phone: "+221771234567", name: "Moussa Diagne", email: "syndic.almadies@smartone.pro",
+    role: "MANAGER", residenceId: almadies.id, isVerified: true, password: "Syndic2026!",
   });
-  const guard1 = await db.user.create({
-    data: { phone: "+221775550000", name: "Cheikh Ndiaye", role: "GUARD", residenceId: almadies.id, isVerified: true },
+  const guard1 = await demoUser({
+    phone: "+221775550000", name: "Cheikh Ndiaye", email: "gardien.almadies@smartone.pro",
+    role: "GUARD", residenceId: almadies.id, isVerified: true, password: "Gardien2026!",
   });
-  const guard2 = await db.user.create({
-    data: { phone: "+221775550001", name: "Ibrahima Camara", role: "GUARD", residenceId: almadies.id, isVerified: true },
+  const guard2 = await demoUser({
+    phone: "+221775550001", name: "Ibrahima Camara", email: "gardien2.almadies@smartone.pro",
+    role: "GUARD", residenceId: almadies.id, isVerified: true, password: "Gardien2026!",
   });
-  await db.user.create({ data: { phone: "+221771234568", name: "Aminata Seck", role: "MANAGER", residenceId: ngor.id, isVerified: true } });
-  await db.user.create({ data: { phone: "+221775550002", name: "Lamine Faye", role: "GUARD", residenceId: ngor.id, isVerified: true } });
+  await demoUser({ phone: "+221771234568", name: "Aminata Seck", email: "syndic.ngor@smartone.pro", role: "MANAGER", residenceId: ngor.id, isVerified: true, password: "Syndic2026!" });
+  await demoUser({ phone: "+221775550002", name: "Lamine Faye", email: "gardien.ngor@smartone.pro", role: "GUARD", residenceId: ngor.id, isVerified: true, password: "Gardien2026!" });
 
   // Villa 12 — famille Ndiaye
-  const awa = await db.user.create({
-    data: { phone: "+221776000000", name: "Awa Ndiaye", role: "RESIDENT", isVerified: true },
+  const awa = await demoUser({
+    phone: "+221776000000", name: "Awa Ndiaye", email: "resident@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
-  const omar = await db.user.create({
-    data: { phone: "+221776000001", name: "Omar Ndiaye", role: "RESIDENT", isVerified: true },
+  const omar = await demoUser({
+    phone: "+221776000001", name: "Omar Ndiaye", email: "omar.ndiaye@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
-  const fatou = await db.user.create({
-    data: { phone: "+221776000002", name: "Fatou Ndiaye", role: "RESIDENT", isVerified: true },
+  const fatou = await demoUser({
+    phone: "+221776000002", name: "Fatou Ndiaye", email: "fatou.ndiaye@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
-  const mareme = await db.user.create({
-    data: { phone: "+221776000003", name: "Marème Sow", role: "RESIDENT", isVerified: true },
+  const mareme = await demoUser({
+    phone: "+221776000003", name: "Marème Sow", email: "mareme.sow@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
   await db.logementMember.createMany({
     data: [
@@ -124,11 +154,13 @@ async function main() {
   });
 
   // Villa 7 — famille Diallo
-  const karim = await db.user.create({
-    data: { phone: "+221777000000", name: "Karim Diallo", role: "RESIDENT", isVerified: true },
+  const karim = await demoUser({
+    phone: "+221777000000", name: "Karim Diallo", email: "karim.diallo@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
-  const aida = await db.user.create({
-    data: { phone: "+221777000001", name: "Aïda Diallo", role: "RESIDENT", isVerified: true },
+  const aida = await demoUser({
+    phone: "+221777000001", name: "Aïda Diallo", email: "aida.diallo@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
   await db.logementMember.createMany({
     data: [
@@ -138,12 +170,14 @@ async function main() {
   });
 
   // Villa 21 + Ngor
-  const sophie = await db.user.create({
-    data: { phone: "+221776500000", name: "Sophie Martin", role: "RESIDENT", isVerified: true },
+  const sophie = await demoUser({
+    phone: "+221776500000", name: "Sophie Martin", email: "sophie.martin@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
   await db.logementMember.create({ data: { userId: sophie.id, logementId: villa21.id, type: "RESIDENT", isPrimary: true } });
-  const alioune = await db.user.create({
-    data: { phone: "+221778000000", name: "Alioune Badara", role: "RESIDENT", isVerified: true },
+  const alioune = await demoUser({
+    phone: "+221778000000", name: "Alioune Badara", email: "alioune.badara@smartone.pro",
+    role: "RESIDENT", isVerified: true, password: "Resident2026!",
   });
   await db.logementMember.create({ data: { userId: alioune.id, logementId: villaAlba.id, type: "RESIDENT", isPrimary: true } });
 

@@ -65,7 +65,8 @@ model User {
   id            String         @id @default(cuid())
   phone         String         @unique
   name          String
-  email         String? // optionnel : OTP et notifications par email
+  email         String?  @unique // connexion email + mot de passe (optionnelle)
+  passwordHash  String? // bcrypt — null = connexion SMS uniquement
   photo         String?
   role          String         @default("RESIDENT")
   residenceId   String? // renseigné pour GUARD / MANAGER

@@ -9,13 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SmartOneLogo } from "@/components/smartone/Logo";
-import { ArrowLeft, Loader2, MessageSquareCode, Phone } from "lucide-react";
+import { ArrowLeft, KeyRound, Loader2, Mail, MessageSquareCode, Phone } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = searchParams.get("next");
 
+  const [mode, setMode] = useState<"phone" | "email">("email");
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
@@ -23,6 +24,29 @@ function LoginForm() {
   const [devCode, setDevCode] = useState<string | null>(null);
   const [needsName, setNeedsName] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  async function loginWithPassword() {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error ?? "Connexion impossible");
+        return;
+      }
+      toast.success("Connexion réussie");
+      router.replace(nextUrl && nextUrl.startsWith("/") ? nextUrl : data.next ?? "/app");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function requestOtp() {
     setLoading(true);
@@ -83,16 +107,91 @@ function LoginForm() {
           <Card className="border-none shadow-2xl">
             <CardHeader>
               <CardTitle className="text-xl font-extrabold">
-                {step === "phone" ? "Connexion par téléphone" : "Entrez votre code"}
+                {mode === "email" ? "Connexion par email" : step === "phone" ? "Connexion par téléphone" : "Entrez votre code"}
               </CardTitle>
               <CardDescription>
-                {step === "phone"
+                {mode === "email"
                   ? "Résidents, gardiens et syndic utilisent le même accès."
-                  : `Code envoyé au ${phone}. Valable 10 minutes.`}
+                  : step === "phone"
+                    ? "Résidents, gardiens et syndic utilisent le même accès."
+                    : `Code envoyé au ${phone}. Valable 10 minutes.`}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {step === "phone" ? (
+              {/* Choix du mode de connexion */}
+              <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Mode de connexion">
+                <Button
+                  type="button"
+                  variant={mode === "email" ? "default" : "outline"}
+                  className="h-11 gap-2"
+                  onClick={() => setMode("email")}
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" /> Email
+                </Button>
+                <Button
+                  type="button"
+                  variant={mode === "phone" ? "default" : "outline"}
+                  className="h-11 gap-2"
+                  onClick={() => setMode("phone")}
+                >
+                  <Phone className="h-4 w-4" aria-hidden="true" /> SMS
+                </Button>
+              </div>
+
+              {mode === "email" && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Adresse email</Label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="vous@exemple.com"
+                        className="h-12 pl-9 text-base"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && email && password && loginWithPassword()}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="password">Mot de passe</Label>
+                    <div className="relative">
+                      <KeyRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="password"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Votre mot de passe"
+                        className="h-12 pl-9 text-base"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && email && password && loginWithPassword()}
+                      />
+                    </div>
+                  </div>
+                  <Button
+                    className="h-12 w-full text-base font-bold"
+                    disabled={loading || !email || !password}
+                    onClick={loginWithPassword}
+                  >
+                    {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Se connecter"}
+                  </Button>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-bold">Comptes de démonstration :</p>
+                    <p>resident@smartone.pro / Resident2026!</p>
+                    <p>syndic.almadies@smartone.pro / Syndic2026!</p>
+                    <p>gardien.almadies@smartone.pro / Gardien2026! · admin@smartone.pro / Admin2026!</p>
+                  </div>
+                  <p className="text-center text-xs text-muted-foreground">
+                    Pas encore de mot de passe ? Connectez-vous par SMS puis définissez votre email et mot de passe dans votre profil.
+                  </p>
+                </>
+              )}
+
+              {mode === "phone" && step === "phone" && (
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="phone">Numéro de téléphone</Label>
@@ -126,7 +225,9 @@ function LoginForm() {
                     <p>Syndic : +221771234567 · Superadmin : +221770000000</p>
                   </div>
                 </>
-              ) : (
+              )}
+
+              {mode === "phone" && step === "code" && (
                 <>
                   {needsName && (
                     <div className="space-y-2">

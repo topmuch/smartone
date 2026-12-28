@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { BadgeCheck, Building2, Info, Smartphone } from "lucide-react";
+import { BadgeCheck, Building2, Info, KeyRound, Smartphone } from "lucide-react";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { memberQrPayload } from "@/lib/qr";
@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MEMBER_TYPE_LABELS } from "@/lib/constants";
 import { formatPhone } from "@/lib/utils";
-import { LogoutButton, NotificationPermissionButton } from "./profile-client";
+import { LogoutButton, NotificationPermissionButton, PasswordSetupForm } from "./profile-client";
 
 export default async function ProfilePage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
@@ -23,6 +23,11 @@ export default async function ProfilePage() {
 
   const qrValue = memberQrPayload(user.id);
   const qrFilename = `qr-personnel-${user.name.replace(/\s+/g, "-").toLowerCase()}.png`;
+
+  const account = await db.user.findUnique({
+    where: { id: user.id },
+    select: { email: true, passwordHash: true },
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -98,6 +103,24 @@ export default async function ProfilePage() {
               </Badge>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      {/* Connexion email + mot de passe */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+            Connexion par email
+          </CardTitle>
+          <CardDescription>
+            {account?.passwordHash
+              ? "Vos identifiants email + mot de passe sont actifs."
+              : "Activez un email et un mot de passe pour vous connecter sans SMS."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PasswordSetupForm initialEmail={account?.email ?? null} hasPassword={Boolean(account?.passwordHash)} />
         </CardContent>
       </Card>
 
