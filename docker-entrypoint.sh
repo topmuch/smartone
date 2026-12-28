@@ -14,5 +14,11 @@ echo "[entrypoint] Application du schéma..."
 node --experimental-sqlite /app/prisma/apply-schema.mjs \
   || echo "[entrypoint] WARNING: sync schéma échouée"
 
+# Identifiants email + mot de passe des comptes démo (bases créées avant cette
+# fonctionnalité). Idempotent : n'écrase jamais un mot de passe existant.
+echo "[entrypoint] Synchronisation des identifiants démo..."
+node /app/prisma/ensure-demo-auth.mjs \
+  || echo "[entrypoint] WARNING: sync identifiants démo échouée"
+
 echo "[entrypoint] Starting SmartOne on port ${PORT}..."
 exec node server.js

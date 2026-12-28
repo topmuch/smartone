@@ -26,11 +26,12 @@ export async function POST(request: Request) {
   if (!otp || otp.code !== code) {
     return jsonError("Code incorrect ou expiré.", 403);
   }
-  await db.otpCode.update({ where: { id: otp.id }, data: { consumed: true } });
 
   let user = await db.user.findUnique({ where: { phone } });
   if (!user) {
     if (!name || name.length < 2) {
+      // Nouveau numéro : on demande le nom SANS consommer le code —
+      // le second appel (avec le nom) doit encore trouver l'OTP valide.
       return jsonOk({ needsName: true });
     }
     user = await db.user.create({
@@ -55,6 +56,16 @@ export async function POST(request: Request) {
         403
       );
     }
+  }
+
+  // Consommation atomique du code (updateMany conditionnel) : si deux requêtes
+  // simultanées présentent le même code, une seule ouvre la session.
+  const consumed = await db.otpCode.updateMany({
+    where: { id: otp.id, consumed: false },
+    data: { consumed: true },
+  });
+  if (consumed.count === 0) {
+    return jsonError("Code incorrect ou expiré.", 403);
   }
 
   await createSession(user.id);

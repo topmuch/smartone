@@ -1,9 +1,14 @@
 // Applique le schéma SQL généré au build (prisma/schema.sql) sur la base existante.
-// Idempotent et additif uniquement :
-//   1. CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS (tables manquantes)
-//   2. ALTER TABLE ADD COLUMN pour les colonnes manquantes de tables existantes
-//      (colonnes NOT NULL sans défaut ignorées : SQLite ne permet pas de les ajouter
-//       sans réécrire la table — cas non concerné par l'évolution actuelle du schéma).
+// Idempotent, additif et résilient, en 3 phases :
+//   1. CREATE TABLE IF NOT EXISTS (tables manquantes) — statement par statement :
+//      une table à jour ne peut plus faire échouer la création des suivantes.
+//   2. ALTER TABLE ADD COLUMN pour les colonnes manquantes des tables existantes
+//      (ex. User.passwordHash sur une base créée avant la connexion email).
+//      Colonnes NOT NULL sans défaut ignorées : SQLite ne permet pas de les
+//      ajouter sans réécrire la table (cas non concerné par l'évolution actuelle).
+//   3. CREATE INDEX IF NOT EXISTS en dernier (best effort) — une index sur une
+//      table préexistante au vieux schéma ne doit JAMAIS interrompre la sync
+//      (c'était la cause de l'absence de passwordHash en production Docker).
 // Utilise node:sqlite — aucune dépendance externe.
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
@@ -18,6 +23,27 @@ if (!existsSync(dbPath)) {
 
 const sqlPath = process.env.SCHEMA_SQL_PATH || "/app/prisma/schema.sql";
 const sql = readFileSync(sqlPath, "utf8");
+
+// Découpe le script en statements individuels (les commentaires "--" de prisma
+// sont retirés ; aucun trigger dans le SQL généré, le split sur ";" est sûr).
+function splitStatements(sqlText) {
+  return sqlText
+    .split(";")
+    .map((block) =>
+      block
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim()
+    )
+    .filter((st) => st.length > 0);
+}
+
+function statementKind(st) {
+  if (/^CREATE TABLE/i.test(st)) return "table";
+  if (/^CREATE (UNIQUE )?INDEX/i.test(st)) return "index";
+  return "other";
+}
 
 // Parse les blocs CREATE TABLE du script : { table: [{ name, def }] }
 function parseColumns(sqlText) {
@@ -43,10 +69,28 @@ function parseColumns(sqlText) {
 try {
   const db = new DatabaseSync(dbPath);
 
-  // 1. Tables et index manquants
-  db.exec(sql);
+  const statements = splitStatements(sql);
+  const tables = statements.filter((st) => statementKind(st) === "table");
+  const indexes = statements.filter((st) => statementKind(st) === "index");
+  const others = statements.filter((st) => statementKind(st) === "other");
 
-  // 2. Colonnes manquantes sur les tables existantes
+  // Phase 1 : tables manquantes (chaque statement isolé — un échec n'empêche
+  // pas les suivants) + autres statements non-index.
+  let createdTables = 0;
+  let failedTables = 0;
+  for (const st of [...tables, ...others]) {
+    try {
+      db.exec(st + ";");
+      if (statementKind(st) === "table") createdTables++;
+    } catch (e) {
+      // La table existe déjà avec un schéma incompatible : les colonnes
+      // manquantes sont complétées en phase 2, on ne bloque rien.
+      failedTables++;
+      console.warn(`[schema] Table ignorée (${e.message.split("\n")[0]}): ${st.slice(0, 60)}…`);
+    }
+  }
+
+  // Phase 2 : colonnes manquantes sur les tables existantes.
   const spec = parseColumns(sql);
   const existing = new Set(
     db
@@ -59,7 +103,7 @@ try {
 
   let addedCols = 0;
   for (const [table, cols] of Object.entries(spec)) {
-    if (!existing.has(table)) continue; // table créée à l'étape 1, déjà complète
+    if (!existing.has(table)) continue; // table créée en phase 1, déjà complète
     const present = new Set(
       db.prepare(`PRAGMA table_info("${table}")`).all().map((c) => c.name)
     );
@@ -76,8 +120,27 @@ try {
     }
   }
 
+  // Phase 3 : index en dernier — après l'ajout des colonnes, les index sur les
+  // tables préexistantes deviennent créables. Best effort : un échec est
+  // journalisé mais n'interrompt jamais la synchronisation.
+  let createdIndexes = 0;
+  let failedIndexes = 0;
+  for (const st of indexes) {
+    try {
+      db.exec(st + ";");
+      createdIndexes++;
+    } catch (e) {
+      failedIndexes++;
+      console.warn(`[schema] Index ignoré (${e.message.split("\n")[0]}): ${st.slice(0, 70)}…`);
+    }
+  }
+
   db.close();
-  console.log(`[schema] Schéma appliqué sur ${dbPath} (${addedCols} colonne(s) ajoutée(s))`);
+  console.log(
+    `[schema] Schéma appliqué sur ${dbPath} — ${createdTables} table(s) créée(s), ` +
+      `${addedCols} colonne(s) ajoutée(s), ${createdIndexes} index (échecs non bloquants: ` +
+      `${failedTables} table(s), ${failedIndexes} index)`
+  );
 } catch (err) {
   console.error("[schema] Erreur:", err.message);
   process.exit(1);
