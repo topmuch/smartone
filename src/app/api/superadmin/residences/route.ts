@@ -28,7 +28,7 @@ async function generateJoinCode(name: string): Promise<string> {
 }
 
 async function getResidence(id: string) {
-  return db.residence.findUnique({ where: { id } });
+  return db.residence.findUnique({ where: { id }, include: { subscription: true } });
 }
 
 /** Liste des résidences avec compteurs et syndics. */
@@ -41,6 +41,7 @@ export async function GET() {
     include: {
       housings: { select: { id: true } },
       users: { where: { role: "MANAGER" }, select: { id: true, name: true } },
+      subscription: { select: { id: true, plan: true, status: true, endsAt: true } },
     },
   });
 
@@ -50,6 +51,14 @@ export async function GET() {
     neighborhood: r.neighborhood,
     address: r.address,
     joinCode: r.joinCode,
+    status: r.status,
+    subscription: r.subscription
+      ? {
+          plan: r.subscription.plan,
+          status: r.subscription.status,
+          endsAt: r.subscription.endsAt ? r.subscription.endsAt.toISOString() : null,
+        }
+      : null,
     logementsCount: r.housings.length,
     managers: r.users.map((u) => u.name),
   }));
@@ -120,6 +129,36 @@ export async function PATCH(request: Request) {
     return jsonOk({ ok: true, joinCode });
   }
 
+  if (body.action === "suspend" || body.action === "activate") {
+    const status = body.action === "suspend" ? "SUSPENDED" : "ACTIVE";
+    await db.residence.update({ where: { id: residence.id }, data: { status } });
+    if (body.action === "suspend") {
+      // Déconnexion immédiate des utilisateurs de la résidence (staff + résidents).
+      await db.session.deleteMany({
+        where: {
+          user: {
+            OR: [
+              { residenceId: residence.id },
+              { memberships: { some: { logement: { residenceId: residence.id } } } },
+            ],
+          },
+        },
+      });
+      if (residence.subscription) {
+        await db.subscription.update({
+          where: { id: residence.subscription.id },
+          data: { status: "SUSPENDED" },
+        });
+      }
+    } else if (residence.subscription) {
+      await db.subscription.update({
+        where: { id: residence.subscription.id },
+        data: { status: "ACTIVE" },
+      });
+    }
+    return jsonOk({ ok: true, status });
+  }
+
   const name = body.name?.trim();
   const neighborhood = body.neighborhood?.trim();
   const address = body.address?.trim();
@@ -161,7 +200,20 @@ export async function DELETE(request: Request) {
     );
   }
 
+  // Sécurité : purge des comptes restants (résidents sans logement, comptes orphelins).
+  const remainingUsers = await db.user.findMany({
+    where: { residenceId: id },
+    select: { id: true, phone: true },
+  });
+  const staffUserIds = remainingUsers.map((u) => u.id);
+  const staffPhones = remainingUsers.map((u) => u.phone);
+
   await db.$transaction([
+    db.notification.deleteMany({ where: { userId: { in: staffUserIds } } }),
+    db.session.deleteMany({ where: { userId: { in: staffUserIds } } }),
+    db.otpCode.deleteMany({ where: { phone: { in: staffPhones } } }),
+    db.user.deleteMany({ where: { residenceId: id } }),
+    db.subscription.deleteMany({ where: { residenceId: id } }),
     db.announcement.deleteMany({ where: { residenceId: id } }),
     db.report.deleteMany({ where: { residenceId: id } }),
     db.residence.delete({ where: { id } }),

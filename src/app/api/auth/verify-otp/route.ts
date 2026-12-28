@@ -38,6 +38,25 @@ export async function POST(request: Request) {
     });
   }
 
+  // Résidence suspendue : connexion bloquée (staff via residenceId, résidents via logement).
+  let residenceId: string | null = user.residenceId ?? null;
+  if (!residenceId) {
+    const membership = await db.logementMember.findFirst({
+      where: { userId: user.id },
+      select: { logement: { select: { residenceId: true } } },
+    });
+    residenceId = membership?.logement.residenceId ?? null;
+  }
+  if (residenceId) {
+    const residence = await db.residence.findUnique({ where: { id: residenceId } });
+    if (residence?.status === "SUSPENDED") {
+      return jsonError(
+        `La résidence ${residence.name} est actuellement suspendue. Contactez l'administration SmartOne.`,
+        403
+      );
+    }
+  }
+
   await createSession(user.id);
 
   const membershipCount = await db.logementMember.count({ where: { userId: user.id } });

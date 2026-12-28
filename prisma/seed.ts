@@ -41,6 +41,8 @@ async function main() {
   await db.service.deleteMany();
   await db.otpCode.deleteMany();
   await db.session.deleteMany();
+  await db.subscription.deleteMany();
+  await db.setting.deleteMany();
   await db.logement.deleteMany();
   await db.user.deleteMany();
   await db.residence.deleteMany();
@@ -85,10 +87,10 @@ async function main() {
 
   console.log("Utilisateurs…");
   const superadmin = await db.user.create({
-    data: { phone: "+221770000000", name: "Super Admin SmartOne", role: "SUPERADMIN", isVerified: true },
+    data: { phone: "+221770000000", name: "Super Admin SmartOne", email: "admin@smartone.pro", role: "SUPERADMIN", isVerified: true },
   });
   const manager1 = await db.user.create({
-    data: { phone: "+221771234567", name: "Moussa Diagne", role: "MANAGER", residenceId: almadies.id, isVerified: true },
+    data: { phone: "+221771234567", name: "Moussa Diagne", email: "syndic.almadies@smartone.pro", role: "MANAGER", residenceId: almadies.id, isVerified: true },
   });
   const guard1 = await db.user.create({
     data: { phone: "+221775550000", name: "Cheikh Ndiaye", role: "GUARD", residenceId: almadies.id, isVerified: true },
@@ -144,6 +146,26 @@ async function main() {
     data: { phone: "+221778000000", name: "Alioune Badara", role: "RESIDENT", isVerified: true },
   });
   await db.logementMember.create({ data: { userId: alioune.id, logementId: villaAlba.id, type: "RESIDENT", isPrimary: true } });
+
+  console.log("Abonnements…");
+  await db.subscription.createMany({
+    data: [
+      {
+        residenceId: almadies.id,
+        plan: "PREMIUM",
+        status: "ACTIVE",
+        startsAt: daysAgo(60),
+        endsAt: daysAhead(30),
+      },
+      {
+        residenceId: ngor.id,
+        plan: "STANDARD",
+        status: "ACTIVE",
+        startsAt: daysAgo(15),
+        endsAt: daysAhead(75),
+      },
+    ],
+  });
 
   console.log("Historique de scans (7 jours)…");
   const scans: {

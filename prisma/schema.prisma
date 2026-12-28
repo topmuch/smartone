@@ -17,11 +17,13 @@ model Residence {
   neighborhood  String
   address       String
   joinCode      String        @unique
+  status        String        @default("ACTIVE") // ACTIVE | SUSPENDED
   createdAt     DateTime      @default(now())
   housings      Logement[]
   announcements Announcement[]
   reports       Report[]
   users         User[]
+  subscription  Subscription?
 }
 
 model Logement {
@@ -49,6 +51,7 @@ model User {
   id            String         @id @default(cuid())
   phone         String         @unique
   name          String
+  email         String? // optionnel : OTP et notifications par email
   photo         String?
   role          String         @default("RESIDENT")
   residenceId   String? // renseigné pour GUARD / MANAGER
@@ -62,6 +65,29 @@ model User {
   reports       Report[]
 
   @@index([role])
+}
+
+// Paramètres plateforme (SEO, email SMTP…) stockés clé/valeur en JSON.
+model Setting {
+  key       String   @id
+  value     String // JSON sérialisé
+  updatedAt DateTime @updatedAt
+}
+
+// Abonnement d'une résidence géré par le superadmin.
+// Statuts : ACTIVE | SUSPENDED | EXPIRED | CANCELLED
+model Subscription {
+  id          String    @id @default(cuid())
+  residenceId String    @unique
+  residence   Residence @relation(fields: [residenceId], references: [id])
+  plan        String    @default("STANDARD") // TRIAL | STANDARD | PREMIUM
+  status      String    @default("ACTIVE")
+  startsAt    DateTime  @default(now())
+  endsAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status])
 }
 
 // Membre d'un logement : RESIDENT | CONJOINT | ENFANT | PERSONNEL

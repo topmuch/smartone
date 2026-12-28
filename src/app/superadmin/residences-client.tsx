@@ -9,6 +9,8 @@ import {
   KeyRound,
   MapPin,
   Pencil,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RefreshCw,
   ScanLine,
@@ -49,7 +51,9 @@ export type ResidenceRow = {
   neighborhood: string;
   address: string;
   joinCode: string;
+  status: string;
   createdAt: string;
+  subscription: { plan: string; status: string; endsAt: string | null } | null;
   logementsCount: number;
   residentsCount: number;
   scans7d: number;
@@ -204,6 +208,21 @@ export function ResidencesClient({
     router.refresh();
   }
 
+  async function toggleSuspend(id: string, suspended: boolean) {
+    setBusyId(id);
+    const res = await callApi("/api/superadmin/residences", "PATCH", {
+      id,
+      action: suspended ? "activate" : "suspend",
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(suspended ? "Résidence réactivée — accès rétabli." : "Résidence suspendue — accès bloqué.");
+    router.refresh();
+  }
+
   const cards = [
     { label: "Résidences", value: globalStats.residences, icon: Building2, accent: "bg-emerald-100 text-emerald-700" },
     { label: "Logements", value: globalStats.logements, icon: DoorOpen, accent: "bg-stone-100 text-stone-700" },
@@ -293,16 +312,63 @@ export function ResidencesClient({
           </Card>
         ) : (
           residences.map((r) => (
-            <Card key={r.id}>
+            <Card key={r.id} className={r.status === "SUSPENDED" ? "border-red-300 bg-red-50/40" : undefined}>
               <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-4">
                 <div className="min-w-0">
-                  <CardTitle className="text-lg">{r.name}</CardTitle>
+                  <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
+                    {r.name}
+                    {r.status === "SUSPENDED" && (
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
+                        Suspendue
+                      </span>
+                    )}
+                    {r.subscription && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          r.subscription.status === "ACTIVE"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : r.subscription.status === "SUSPENDED"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-stone-200 text-stone-700"
+                        }`}
+                      >
+                        {r.subscription.plan === "PREMIUM"
+                          ? "Premium"
+                          : r.subscription.plan === "STANDARD"
+                            ? "Standard"
+                            : "Essai"} — {r.subscription.status === "ACTIVE" ? "actif" : r.subscription.status === "SUSPENDED" ? "suspendu" : "inactif"}
+                      </span>
+                    )}
+                  </CardTitle>
                   <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                     <MapPin className="h-3.5 w-3.5 shrink-0" />
                     {r.neighborhood} — {r.address}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busyId === r.id}
+                    onClick={() => toggleSuspend(r.id, r.status === "SUSPENDED")}
+                    className={
+                      r.status === "SUSPENDED"
+                        ? "text-blue-700 hover:bg-blue-50"
+                        : "text-amber-700 hover:bg-amber-50"
+                    }
+                  >
+                    {r.status === "SUSPENDED" ? (
+                      <>
+                        <PlayCircle className="mr-1.5 h-3.5 w-3.5" />
+                        Réactiver
+                      </>
+                    ) : (
+                      <>
+                        <PauseCircle className="mr-1.5 h-3.5 w-3.5" />
+                        Suspendre
+                      </>
+                    )}
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"

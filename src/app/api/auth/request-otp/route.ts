@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
 import { normalizePhone } from "@/lib/utils";
+import { sendOtpEmailIfEnabled } from "@/lib/mailer";
 import { randomInt } from "crypto";
 
 /**
@@ -51,9 +52,13 @@ export async function POST(request: Request) {
 
   const { delivered } = await sendSmsOtp(phone, code);
 
+  // Notification email de secours si configurée (paramètres superadmin).
+  const emailSent = await sendOtpEmailIfEnabled(phone, code).catch(() => false);
+
   return jsonOk({
     phone,
     smsDelivered: delivered,
+    emailDelivered: emailSent,
     // Mode démo : le code est affiché à l'écran faute de passerelle SMS.
     devCode: delivered ? undefined : code,
   });

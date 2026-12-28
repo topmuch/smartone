@@ -65,3 +65,16 @@ download/
 upload/
 .zscripts/
 mini-services/.zcode-site/
+
+# ZCode Sites (déploiement cloud) — local uniquement
+/.zcode-site/
+/.zcode-site.json
+
+# Prisma généré
+prisma/dist
+
+# Icônes de l'app (besoin dans le repo pour le build Docker)
+!public/**/*.png
+
+# Exemple d'env sans secret
+!.env.example

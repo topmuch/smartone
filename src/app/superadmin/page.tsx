@@ -16,7 +16,16 @@ export default async function SuperAdminPage() {
     await Promise.all([
       db.residence.findMany({
         orderBy: { createdAt: "desc" },
-        select: { id: true, name: true, neighborhood: true, address: true, joinCode: true, createdAt: true },
+        select: {
+          id: true,
+          name: true,
+          neighborhood: true,
+          address: true,
+          joinCode: true,
+          status: true,
+          createdAt: true,
+          subscription: { select: { plan: true, status: true, endsAt: true } },
+        },
       }),
       db.user.findMany({
         where: { role: "MANAGER" },
@@ -60,7 +69,15 @@ export default async function SuperAdminPage() {
     neighborhood: r.neighborhood,
     address: r.address,
     joinCode: r.joinCode,
+    status: r.status,
     createdAt: r.createdAt.toISOString(),
+    subscription: r.subscription
+      ? {
+          plan: r.subscription.plan,
+          status: r.subscription.status,
+          endsAt: r.subscription.endsAt ? r.subscription.endsAt.toISOString() : null,
+        }
+      : null,
     logementsCount: logementsByResidence.get(r.id) ?? 0,
     residentsCount: residentsByResidence.get(r.id)?.size ?? 0,
     scans7d: scansByResidence.get(r.id) ?? 0,
