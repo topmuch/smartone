@@ -1,36 +1,34 @@
-# SmartOne — Résidences connectées (Next.js 16 + Prisma/SQLite)
-# Déploiement Coolify : build_pack = dockerfile
-
-FROM node:22-slim
-
-# OpenSSL requis par Prisma sur Debian
+# syntax=docker/dockerfile:1
+FROM node:22-bookworm-slim AS base
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN apt-get update -y \
-    && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+  && apt-get install -y --no-install-recommends openssl ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+RUN npm install -g bun@1.2.21 && bun --version
 
+FROM base AS builder
 WORKDIR /app
-
-# Dépendances (cache Docker tant que package.json ne change pas)
-COPY package.json ./
-RUN npm install
-
-# Sources
+COPY package.json bun.lock ./
+COPY prisma ./prisma
+RUN bun install --frozen-lockfile
 COPY . .
+RUN bunx prisma generate
+RUN node node_modules/next/dist/bin/next build
 
-# Client Prisma + build Next.js + compilation du seed en JS
-RUN npx prisma generate \
-    && npm run build \
-    && npx tsc prisma/seed.ts --outDir /app/prisma/dist --module commonjs --target es2020 --esModuleInterop --skipLibCheck --moduleResolution node
-
-# Base SQLite dans le volume persistant Coolify
-RUN mkdir -p /app/data
-
+FROM base AS runner
+WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATABASE_URL=file:/app/data/smartone.db
-
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
+COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
+COPY --from=builder /app/app-defaults ./app-defaults
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data
 EXPOSE 3000
-
-# 1) Schéma Prisma à jour  2) seed uniquement si la base est vide  3) serveur Next
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node prisma/seed-runner.cjs && npm run start"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
