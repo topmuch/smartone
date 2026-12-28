@@ -29,6 +29,9 @@
   "/api/onboarding/join/route": "/api/onboarding/join",
   "/api/superadmin/managers/route": "/api/superadmin/managers",
   "/api/superadmin/residences/route": "/api/superadmin/residences",
+  "/api/superadmin/settings/route": "/api/superadmin/settings",
+  "/api/superadmin/subscriptions/route": "/api/superadmin/subscriptions",
+  "/api/superadmin/users/route": "/api/superadmin/users",
   "/app/announcements/page": "/app/announcements",
   "/app/house/page": "/app/house",
   "/app/invite/page": "/app/invite",
@@ -52,5 +55,8 @@
   "/onboarding/page": "/onboarding",
   "/page": "/",
   "/superadmin/managers/page": "/superadmin/managers",
-  "/superadmin/page": "/superadmin"
+  "/superadmin/page": "/superadmin",
+  "/superadmin/settings/page": "/superadmin/settings",
+  "/superadmin/subscriptions/page": "/superadmin/subscriptions",
+  "/superadmin/users/page": "/superadmin/users"
 }

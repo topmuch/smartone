@@ -241,6 +241,24 @@
       "namedRegex": "^/api/superadmin/residences(?:/)?$"
     },
     {
+      "page": "/api/superadmin/settings",
+      "regex": "^/api/superadmin/settings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/superadmin/settings(?:/)?$"
+    },
+    {
+      "page": "/api/superadmin/subscriptions",
+      "regex": "^/api/superadmin/subscriptions(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/superadmin/subscriptions(?:/)?$"
+    },
+    {
+      "page": "/api/superadmin/users",
+      "regex": "^/api/superadmin/users(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/superadmin/users(?:/)?$"
+    },
+    {
       "page": "/app",
       "regex": "^/app(?:/)?$",
       "routeKeys": {},
@@ -377,6 +395,24 @@
       "regex": "^/superadmin/managers(?:/)?$",
       "routeKeys": {},
       "namedRegex": "^/superadmin/managers(?:/)?$"
+    },
+    {
+      "page": "/superadmin/settings",
+      "regex": "^/superadmin/settings(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/superadmin/settings(?:/)?$"
+    },
+    {
+      "page": "/superadmin/subscriptions",
+      "regex": "^/superadmin/subscriptions(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/superadmin/subscriptions(?:/)?$"
+    },
+    {
+      "page": "/superadmin/users",
+      "regex": "^/superadmin/users(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/superadmin/users(?:/)?$"
     }
   ],
   "dataRoutes": [],

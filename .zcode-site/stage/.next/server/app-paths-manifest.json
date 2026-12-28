@@ -29,6 +29,9 @@
   "/api/onboarding/join/route": "app/api/onboarding/join/route.js",
   "/api/superadmin/managers/route": "app/api/superadmin/managers/route.js",
   "/api/superadmin/residences/route": "app/api/superadmin/residences/route.js",
+  "/api/superadmin/settings/route": "app/api/superadmin/settings/route.js",
+  "/api/superadmin/subscriptions/route": "app/api/superadmin/subscriptions/route.js",
+  "/api/superadmin/users/route": "app/api/superadmin/users/route.js",
   "/app/announcements/page": "app/app/announcements/page.js",
   "/app/house/page": "app/app/house/page.js",
   "/app/invite/page": "app/app/invite/page.js",
@@ -52,5 +55,8 @@
   "/onboarding/page": "app/onboarding/page.js",
   "/page": "app/page.js",
   "/superadmin/managers/page": "app/superadmin/managers/page.js",
-  "/superadmin/page": "app/superadmin/page.js"
+  "/superadmin/page": "app/superadmin/page.js",
+  "/superadmin/settings/page": "app/superadmin/settings/page.js",
+  "/superadmin/subscriptions/page": "app/superadmin/subscriptions/page.js",
+  "/superadmin/users/page": "app/superadmin/users/page.js"
 }
