@@ -21,5 +21,11 @@ echo "[entrypoint] Synchronisation des identifiants démo..."
 node /app/prisma/ensure-demo-auth.bundle.mjs \
   || echo "[entrypoint] WARNING: sync identifiants démo échouée"
 
+# Contenu des 6 nouveaux modules pour les bases existantes (idempotent :
+# n'insère que si les tables sont vides — jamais de doublon ni d'écrasement).
+echo "[entrypoint] Bootstrap du contenu (maison, marketplace, communauté, sécurité, locations)..."
+node /app/prisma/ensure-demo-content.bundle.mjs \
+  || echo "[entrypoint] WARNING: bootstrap contenu échoué"
+
 echo "[entrypoint] Starting SmartOne on port ${PORT}..."
 exec node server.js

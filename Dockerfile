@@ -19,6 +19,8 @@ RUN node node_modules/next/dist/bin/next build
 # échouerait dans le conteneur runner. On l'inline ici, @prisma/client reste
 # externe (présent dans le node_modules du standalone).
 RUN bun build prisma/ensure-demo-auth.mjs --target=node --external=@prisma/client --outfile=prisma/ensure-demo-auth.bundle.mjs
+# Bundle du bootstrap de contenu des modules (idempotent, bases existantes incluses)
+RUN bun build prisma/ensure-demo-content.mjs --target=node --external=@prisma/client --outfile=prisma/ensure-demo-content.bundle.mjs
 # Script SQL idempotent (CREATE ... IF NOT EXISTS) pour la sync au démarrage
 RUN bunx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script \
   | sed -E 's/^CREATE TABLE "/CREATE TABLE IF NOT EXISTS "/; s/^CREATE UNIQUE INDEX "/CREATE UNIQUE INDEX IF NOT EXISTS "/; s/^CREATE INDEX "/CREATE INDEX IF NOT EXISTS "/' > prisma/schema.sql
