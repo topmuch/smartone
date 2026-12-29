@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS "OtpCode" (
 );
 
 -- CreateTable
-CREATE TABLE IF NOT EXISTS "Scan" (
+CREATE TABLE IF NOT EXISTS "scan_legacy" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "userId" TEXT,
@@ -112,9 +112,9 @@ CREATE TABLE IF NOT EXISTS "Scan" (
     "scannedById" TEXT,
     "scannedByName" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "Scan_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "Scan_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
-    CONSTRAINT "Scan_invitationId_fkey" FOREIGN KEY ("invitationId") REFERENCES "Invitation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    CONSTRAINT "scan_legacy_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "scan_legacy_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "scan_legacy_invitationId_fkey" FOREIGN KEY ("invitationId") REFERENCES "Invitation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -753,6 +753,292 @@ CREATE TABLE IF NOT EXISTS "EtatDesLieux" (
     CONSTRAINT "EtatDesLieux_sejourId_fkey" FOREIGN KEY ("sejourId") REFERENCES "Sejour" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "organisations" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "type" TEXT NOT NULL DEFAULT 'CITE',
+    "logo" TEXT,
+    "neighborhood" TEXT,
+    "address" TEXT,
+    "latitude" REAL,
+    "longitude" REAL,
+    "config" TEXT NOT NULL DEFAULT '{}',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "membres_organisation" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "role" TEXT NOT NULL DEFAULT 'RESIDENT',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "meta" TEXT NOT NULL DEFAULT '{}',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "membres_organisation_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "membres_organisation_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "unites" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "type" TEXT NOT NULL DEFAULT 'LOGEMENT',
+    "name" TEXT NOT NULL,
+    "code" TEXT,
+    "details" TEXT NOT NULL DEFAULT '{}',
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "unites_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "scans" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "uniteId" TEXT,
+    "direction" TEXT NOT NULL DEFAULT 'ENTRY',
+    "sujetType" TEXT NOT NULL DEFAULT 'RESIDENT',
+    "sujetId" TEXT NOT NULL,
+    "personName" TEXT NOT NULL,
+    "scannerUserId" TEXT,
+    "scannerName" TEXT,
+    "method" TEXT NOT NULL DEFAULT 'QR_STATIQUE',
+    "selfieUrl" TEXT,
+    "gpsLat" REAL,
+    "gpsLng" REAL,
+    "geoOk" BOOLEAN,
+    "result" TEXT NOT NULL DEFAULT 'ACCEPTED',
+    "reason" TEXT,
+    "busId" TEXT,
+    "serverTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deviceMeta" TEXT NOT NULL DEFAULT '{}',
+    "payloadHash" TEXT,
+    "prevHash" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "scans_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "scans_uniteId_fkey" FOREIGN KEY ("uniteId") REFERENCES "unites" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "scans_scannerUserId_fkey" FOREIGN KEY ("scannerUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "invites" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "uniteId" TEXT,
+    "hostUserId" TEXT,
+    "type" TEXT NOT NULL DEFAULT 'VISITEUR',
+    "name" TEXT NOT NULL,
+    "phone" TEXT,
+    "purpose" TEXT,
+    "code" TEXT NOT NULL,
+    "startAt" DATETIME NOT NULL,
+    "endAt" DATETIME NOT NULL,
+    "maxUses" INTEGER NOT NULL DEFAULT 1,
+    "usedCount" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "sendChannel" TEXT NOT NULL DEFAULT 'IN_APP',
+    "note" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "invites_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "invites_uniteId_fkey" FOREIGN KEY ("uniteId") REFERENCES "unites" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "invites_hostUserId_fkey" FOREIGN KEY ("hostUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "messages_vocaux" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "senderUserId" TEXT NOT NULL,
+    "title" TEXT,
+    "durationSec" INTEGER NOT NULL DEFAULT 0,
+    "fileUrl" TEXT NOT NULL,
+    "broadcast" TEXT NOT NULL DEFAULT 'ALL',
+    "targetId" TEXT,
+    "listenedBy" TEXT NOT NULL DEFAULT '[]',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "messages_vocaux_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "messages_vocaux_senderUserId_fkey" FOREIGN KEY ("senderUserId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "reponses_vocales" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "messageId" TEXT NOT NULL,
+    "senderUserId" TEXT NOT NULL,
+    "durationSec" INTEGER NOT NULL DEFAULT 0,
+    "fileUrl" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "reponses_vocales_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "messages_vocaux" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "reponses_vocales_senderUserId_fkey" FOREIGN KEY ("senderUserId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "annees_scolaires" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "annees_scolaires_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "eleves" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "classeId" TEXT NOT NULL,
+    "anneeScolaireId" TEXT,
+    "matricule" TEXT,
+    "firstName" TEXT NOT NULL,
+    "lastName" TEXT NOT NULL,
+    "photoUrl" TEXT,
+    "birthDate" TEXT,
+    "carteCode" TEXT NOT NULL,
+    "statut" TEXT NOT NULL DEFAULT 'ACTIF',
+    "notes" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "eleves_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "eleves_classeId_fkey" FOREIGN KEY ("classeId") REFERENCES "unites" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "eleves_anneeScolaireId_fkey" FOREIGN KEY ("anneeScolaireId") REFERENCES "annees_scolaires" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "tuteurs" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "eleveId" TEXT NOT NULL,
+    "userId" TEXT,
+    "name" TEXT NOT NULL,
+    "phone" TEXT NOT NULL,
+    "relation" TEXT NOT NULL DEFAULT 'PARENT',
+    "photoUrl" TEXT NOT NULL,
+    "isPrimary" BOOLEAN NOT NULL DEFAULT false,
+    "peutRecuperer" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "tuteurs_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "tuteurs_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "declarations_absence" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "eleveId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "motif" TEXT,
+    "declaredByUserId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "declarations_absence_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "declarations_absence_declaredByUserId_fkey" FOREIGN KEY ("declaredByUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "abonnements_cantine" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "eleveId" TEXT NOT NULL,
+    "type" TEXT NOT NULL DEFAULT 'MENSUEL',
+    "mois" TEXT,
+    "statut" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "abonnements_cantine_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "buses" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "chauffeur" TEXT,
+    "phone" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "buses_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "affectations_bus" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "busId" TEXT NOT NULL,
+    "eleveId" TEXT NOT NULL,
+    "arret" TEXT,
+    CONSTRAINT "affectations_bus_busId_fkey" FOREIGN KEY ("busId") REFERENCES "buses" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "affectations_bus_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "employes" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "poste" TEXT,
+    "salaryType" TEXT NOT NULL DEFAULT 'MENSUEL',
+    "salaireBase" INTEGER NOT NULL DEFAULT 0,
+    "tauxHeureSup" INTEGER NOT NULL DEFAULT 0,
+    "totpSecret" TEXT NOT NULL,
+    "selfieRefUrl" TEXT,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "employes_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "employes_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "affectations_employes" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "employeId" TEXT NOT NULL,
+    "uniteId" TEXT NOT NULL,
+    "days" TEXT NOT NULL DEFAULT '1,2,3,4,5,6',
+    "startHour" INTEGER NOT NULL DEFAULT 8,
+    "endHour" INTEGER NOT NULL DEFAULT 18,
+    CONSTRAINT "affectations_employes_employeId_fkey" FOREIGN KEY ("employeId") REFERENCES "employes" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "affectations_employes_uniteId_fkey" FOREIGN KEY ("uniteId") REFERENCES "unites" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "statut_boutique_jour" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "uniteId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "openedAt" DATETIME,
+    "openedByUserId" TEXT,
+    "closedAt" DATETIME,
+    "closedByUserId" TEXT,
+    "statut" TEXT NOT NULL DEFAULT 'FERMEE',
+    "alerteOuverture" BOOLEAN NOT NULL DEFAULT false,
+    "alerteAbsence" BOOLEAN NOT NULL DEFAULT false,
+    CONSTRAINT "statut_boutique_jour_uniteId_fkey" FOREIGN KEY ("uniteId") REFERENCES "unites" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "statut_boutique_jour_openedByUserId_fkey" FOREIGN KEY ("openedByUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "statut_boutique_jour_closedByUserId_fkey" FOREIGN KEY ("closedByUserId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "periodes_paie" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "mois" TEXT NOT NULL,
+    "statut" TEXT NOT NULL DEFAULT 'OUVERTE',
+    "closedAt" DATETIME,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "periodes_paie_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "lignes_paie" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "periodeId" TEXT NOT NULL,
+    "employeId" TEXT NOT NULL,
+    "joursTravailles" INTEGER NOT NULL DEFAULT 0,
+    "retardMinutes" INTEGER NOT NULL DEFAULT 0,
+    "heuresSupMinutes" INTEGER NOT NULL DEFAULT 0,
+    "absences" INTEGER NOT NULL DEFAULT 0,
+    "montantBase" INTEGER NOT NULL DEFAULT 0,
+    "montantSup" INTEGER NOT NULL DEFAULT 0,
+    "montantTotal" INTEGER NOT NULL DEFAULT 0,
+    "pdfUrl" TEXT,
+    CONSTRAINT "lignes_paie_periodeId_fkey" FOREIGN KEY ("periodeId") REFERENCES "periodes_paie" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "lignes_paie_employeId_fkey" FOREIGN KEY ("employeId") REFERENCES "employes" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "Residence_joinCode_key" ON "Residence"("joinCode");
 
@@ -793,10 +1079,10 @@ CREATE INDEX IF NOT EXISTS "Session_userId_idx" ON "Session"("userId");
 CREATE INDEX IF NOT EXISTS "OtpCode_phone_idx" ON "OtpCode"("phone");
 
 -- CreateIndex
-CREATE INDEX IF NOT EXISTS "Scan_logementId_createdAt_idx" ON "Scan"("logementId", "createdAt");
+CREATE INDEX IF NOT EXISTS "scan_legacy_logementId_createdAt_idx" ON "scan_legacy"("logementId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX IF NOT EXISTS "Scan_userId_idx" ON "Scan"("userId");
+CREATE INDEX IF NOT EXISTS "scan_legacy_userId_idx" ON "scan_legacy"("userId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "Invitation_qrCode_key" ON "Invitation"("qrCode");
@@ -995,4 +1281,73 @@ CREATE INDEX IF NOT EXISTS "Sejour_ownerUserId_idx" ON "Sejour"("ownerUserId");
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "EtatDesLieux_sejourId_idx" ON "EtatDesLieux"("sejourId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "organisations_type_idx" ON "organisations"("type");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "membres_organisation_userId_idx" ON "membres_organisation"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "membres_organisation_organisationId_userId_key" ON "membres_organisation"("organisationId", "userId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "unites_organisationId_type_idx" ON "unites"("organisationId", "type");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "scans_organisationId_sujetId_serverTime_idx" ON "scans"("organisationId", "sujetId", "serverTime");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "scans_organisationId_createdAt_idx" ON "scans"("organisationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "scans_uniteId_serverTime_idx" ON "scans"("uniteId", "serverTime");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "invites_code_key" ON "invites"("code");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "invites_organisationId_status_idx" ON "invites"("organisationId", "status");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "messages_vocaux_organisationId_createdAt_idx" ON "messages_vocaux"("organisationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "reponses_vocales_messageId_idx" ON "reponses_vocales"("messageId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "annees_scolaires_organisationId_label_key" ON "annees_scolaires"("organisationId", "label");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "eleves_carteCode_key" ON "eleves"("carteCode");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "eleves_organisationId_classeId_idx" ON "eleves"("organisationId", "classeId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "tuteurs_eleveId_idx" ON "tuteurs"("eleveId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "declarations_absence_eleveId_date_key" ON "declarations_absence"("eleveId", "date");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "abonnements_cantine_eleveId_statut_idx" ON "abonnements_cantine"("eleveId", "statut");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "affectations_bus_busId_eleveId_key" ON "affectations_bus"("busId", "eleveId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "employes_organisationId_userId_key" ON "employes"("organisationId", "userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "affectations_employes_employeId_uniteId_key" ON "affectations_employes"("employeId", "uniteId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "statut_boutique_jour_uniteId_date_key" ON "statut_boutique_jour"("uniteId", "date");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "periodes_paie_organisationId_mois_key" ON "periodes_paie"("organisationId", "mois");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "lignes_paie_periodeId_employeId_key" ON "lignes_paie"("periodeId", "employeId");
 

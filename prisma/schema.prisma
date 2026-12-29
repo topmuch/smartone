@@ -112,6 +112,17 @@ model User {
   evenementsCrees   Evenement[] @relation("evenementsCrees")
   groupesCrees      Groupe[]    @relation("groupesCrees")
   sondagesCrees     Sondage[]   @relation("sondagesCrees")
+  // Plateforme multi-organisations (Smart Cité / Smart School / Smart Business)
+  membresOrganisations MembreOrganisation[]
+  employesBusiness     Employe[]
+  invitesHostes        Invites[]
+  messagesVocaux       MessagesVocaux[]
+  reponsesVocales      ReponsesVocales[]
+  declarationsAbsence  DeclarationAbsence[]
+  tuteursEnroles       Tuteur[]
+  scansScannes         Scans[]
+  boutiquesOuvertes    StatutBoutiqueJour[] @relation("boutiqueOuvertePar")
+  boutiquesFermees     StatutBoutiqueJour[] @relation("boutiqueFermeePar")
 
   @@index([role])
 }
@@ -195,6 +206,9 @@ model Scan {
 
   @@index([logementId, createdAt])
   @@index([userId])
+  // Renommée SQL : collision de casse SQLite avec la table unifiée "scans"
+  // (le code existant db.scan reste inchangé)
+  @@map("scan_legacy")
 }
 
 // Type : GUEST | DELIVERY | ARTISAN — Statut : ACTIVE | USED | EXPIRED | REVOKED
@@ -1000,4 +1014,388 @@ model EtatDesLieux {
   createdAt DateTime @default(now())
 
   @@index([sejourId])
+}
+
+// ═════════════════════════════════════════════════════════════
+// PLATEFORME MULTI-ORGANISATIONS — Smart Cité / Smart School / Smart Business
+// Une seule application, une seule base, 3 produits.
+// ═════════════════════════════════════════════════════════════
+
+// ★ LA TABLE CENTRALE — type : CITE | SCHOOL | BUSINESS
+model Organisation {
+  id           String   @id @default(cuid())
+  name         String
+  type         String   @default("CITE") // CITE | SCHOOL | BUSINESS
+  logo         String?
+  neighborhood String?
+  address      String?
+  latitude     Float?
+  longitude    Float?
+  config       String   @default("{}") // JSON : features, thème, horaires, alertes (8h30, 9h05…)
+  status       String   @default("ACTIVE") // ACTIVE | SUSPENDED
+  createdAt    DateTime @default(now())
+  membres          MembreOrganisation[]
+  unites           Unite[]
+  scans            Scans[]
+  invites          Invites[]
+  messagesVocaux   MessagesVocaux[]
+  anneesScolaires  AnneeScolaire[]
+  eleves           Eleve[]
+  employes         Employe[]
+  periodesPaie     PeriodePaie[]
+  buses            Bus[]
+
+  @@index([type])
+  @@map("organisations")
+}
+
+// ★ LIEN USER ↔ ORGANISATION — même téléphone, plusieurs organisations, plusieurs rôles
+// Rôles cité     : SYNDIC | GARDIEN | RESIDENT | MEMBRE | PERSONNEL
+// Rôles school   : DIRECTEUR | ENSEIGNANT | GARDIEN | PARENT
+// Rôles business : PATRON | MANAGER | GARDIEN | EMPLOYE
+model MembreOrganisation {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  role           String       @default("RESIDENT")
+  status         String       @default("ACTIVE") // ACTIVE | SUSPENDED
+  meta           String       @default("{}") // JSON : logementId principal, notes…
+  createdAt      DateTime     @default(now())
+
+  @@unique([organisationId, userId])
+  @@index([userId])
+  @@map("membres_organisation")
+}
+
+// ★ L'UNITÉ POLYMORPHE — logement (cité) / classe (school) / boutique (business)
+model Unite {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  type           String       @default("LOGEMENT") // LOGEMENT | CLASSE | BOUTIQUE
+  name           String
+  code           String?      // QR unité : QR Maison (cité) / QR mur boutique (business)
+  details        String       @default("{}") // JSON : lat/lng/rayon/horaires (boutique), niveau (classe)…
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  scans          Scans[]
+  eleves         Eleve[]
+  affectations   AffectationEmploye[]
+  statutsJours   StatutBoutiqueJour[]
+  invites        Invites[]
+
+  @@index([organisationId, type])
+  @@map("unites")
+}
+
+// ★ LE JOURNAL DE SCAN UNIFIÉ (les 3 produits) — append-only, chaîne de hash
+// direction : ENTRY | EXIT | CANTINE | BUS — result : ACCEPTED | REFUSED
+// sujetType : ELEVE | EMPLOYE | RESIDENT | MEMBRE | STAFF | INVITE
+// method    : QR_STATIQUE | QR_ROTATIF | QR_UNITE | MANUEL
+model Scans {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  uniteId        String?
+  unite          Unite?       @relation(fields: [uniteId], references: [id])
+  direction      String       @default("ENTRY")
+  sujetType      String       @default("RESIDENT")
+  sujetId        String
+  personName     String
+  scannerUserId  String?
+  scannerUser    User?        @relation(fields: [scannerUserId], references: [id])
+  scannerName    String?
+  method         String       @default("QR_STATIQUE")
+  selfieUrl      String?
+  gpsLat         Float?
+  gpsLng         Float?
+  geoOk          Boolean?
+  result         String       @default("ACCEPTED")
+  reason         String?
+  busId          String?
+  serverTime     DateTime     @default(now())
+  deviceMeta     String       @default("{}")
+  payloadHash    String?
+  prevHash       String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organisationId, sujetId, serverTime])
+  @@index([organisationId, createdAt])
+  @@index([uniteId, serverTime])
+  @@map("scans")
+}
+
+// QR TEMPORAIRES partagés — visiteurs business (envoi WhatsApp), futur cross-produits
+model Invites {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  uniteId        String?
+  unite          Unite?       @relation(fields: [uniteId], references: [id])
+  hostUserId     String?
+  hostUser       User?        @relation(fields: [hostUserId], references: [id])
+  type           String       @default("VISITEUR") // INVITE | LIVREUR | ARTISAN | VISITEUR
+  name           String
+  phone          String?
+  purpose        String?
+  code           String       @unique
+  startAt        DateTime
+  endAt          DateTime
+  maxUses        Int          @default(1)
+  usedCount      Int          @default(0)
+  status         String       @default("ACTIVE") // ACTIVE | USED | EXPIRED | REVOKED
+  sendChannel    String       @default("IN_APP") // IN_APP | WHATSAPP
+  note           String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organisationId, status])
+  @@map("invites")
+}
+
+// ═════════════════════════════════════════════════════════════
+// MESSAGERIE VOCALE (school, réutilisable par cité) — audio compressé serveur
+// broadcast : ALL | UNITE (classe) | ELEVE
+// ═════════════════════════════════════════════════════════════
+model MessagesVocaux {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  senderUserId   String
+  sender         User         @relation(fields: [senderUserId], references: [id])
+  title          String?
+  durationSec    Int          @default(0)
+  fileUrl        String
+  broadcast      String       @default("ALL")
+  targetId       String?
+  listenedBy     String       @default("[]") // JSON array des userId ayant écouté
+  createdAt      DateTime     @default(now())
+  reponses       ReponsesVocales[]
+
+  @@index([organisationId, createdAt])
+  @@map("messages_vocaux")
+}
+
+model ReponsesVocales {
+  id           String         @id @default(cuid())
+  messageId    String
+  message      MessagesVocaux @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  senderUserId String
+  sender       User           @relation(fields: [senderUserId], references: [id])
+  durationSec  Int            @default(0)
+  fileUrl      String
+  createdAt    DateTime       @default(now())
+
+  @@index([messageId])
+  @@map("reponses_vocales")
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE SMART SCHOOL
+// ═════════════════════════════════════════════════════════════
+
+model AnneeScolaire {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  label          String       // "2026-2027"
+  isActive       Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  eleves         Eleve[]
+
+  @@unique([organisationId, label])
+  @@map("annees_scolaires")
+}
+
+// ★ L'ÉLÈVE n'a pas de compte : la carte QR (carteCode) est son identité
+model Eleve {
+  id              String         @id @default(cuid())
+  organisationId  String
+  organisation    Organisation   @relation(fields: [organisationId], references: [id])
+  classeId        String
+  classe          Unite          @relation(fields: [classeId], references: [id])
+  anneeScolaireId String?
+  annee           AnneeScolaire? @relation(fields: [anneeScolaireId], references: [id])
+  matricule       String?
+  firstName       String
+  lastName        String
+  photoUrl        String?
+  birthDate       String?
+  carteCode       String         @unique
+  statut          String         @default("ACTIF") // ACTIF | SORTI
+  notes           String?
+  createdAt       DateTime       @default(now())
+  tuteurs         Tuteur[]
+  absences        DeclarationAbsence[]
+  cantine         AbonnementCantine[]
+  bus             AffectationBus[]
+
+  @@index([organisationId, classeId])
+  @@map("eleves")
+}
+
+// ★ PERSONNES AUTORISÉES À RÉCUPÉRER — photo obligatoire, affichée au vigile
+model Tuteur {
+  id            String   @id @default(cuid())
+  eleveId       String
+  eleve         Eleve    @relation(fields: [eleveId], references: [id])
+  userId        String?  // si le tuteur a un compte PWA
+  user          User?    @relation(fields: [userId], references: [id])
+  name          String
+  phone         String   // WhatsApp
+  relation      String   @default("PARENT") // PERE | MERE | TUTEUR | AUTRE
+  photoUrl      String
+  isPrimary     Boolean  @default(false)
+  peutRecuperer Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@index([eleveId])
+  @@map("tuteurs")
+}
+
+model DeclarationAbsence {
+  id               String   @id @default(cuid())
+  eleveId          String
+  eleve            Eleve    @relation(fields: [eleveId], references: [id])
+  date             String   // YYYY-MM-DD
+  motif            String?
+  declaredByUserId String?
+  declaredBy       User?    @relation(fields: [declaredByUserId], references: [id])
+  createdAt        DateTime @default(now())
+
+  @@unique([eleveId, date])
+  @@map("declarations_absence")
+}
+
+model AbonnementCantine {
+  id        String   @id @default(cuid())
+  eleveId   String
+  eleve     Eleve    @relation(fields: [eleveId], references: [id])
+  type      String   @default("MENSUEL") // MENSUEL | JOURNALIER
+  mois      String?  // YYYY-MM pour MENSUEL
+  statut    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+
+  @@index([eleveId, statut])
+  @@map("abonnements_cantine")
+}
+
+model Bus {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  name           String
+  chauffeur      String?
+  phone          String?
+  createdAt      DateTime     @default(now())
+  affectations   AffectationBus[]
+  @@map("buses")
+}
+
+model AffectationBus {
+  id      String @id @default(cuid())
+  busId   String
+  bus     Bus    @relation(fields: [busId], references: [id])
+  eleveId String
+  eleve   Eleve  @relation(fields: [eleveId], references: [id])
+  arret   String?
+
+  @@unique([busId, eleveId])
+  @@map("affectations_bus")
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE SMART BUSINESS
+// ═════════════════════════════════════════════════════════════
+
+// ★ PROFIL DE POINTAGE ET PAIE — QR rotatif (totpSecret), selfie d'enrôlement
+model Employe {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  poste          String?
+  salaryType     String       @default("MENSUEL") // MENSUEL | JOURNALIER | HORAIRE
+  salaireBase    Int          @default(0) // FCFA
+  tauxHeureSup   Int          @default(0) // FCFA / heure sup
+  totpSecret     String
+  selfieRefUrl   String?
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  affectations   AffectationEmploye[]
+  lignesPaie     LignePaie[]
+
+  @@unique([organisationId, userId])
+  @@map("employes")
+}
+
+// Planning hebdomadaire par boutique (comme les assignments du personnel cité)
+model AffectationEmploye {
+  id        String  @id @default(cuid())
+  employeId String
+  employe   Employe @relation(fields: [employeId], references: [id])
+  uniteId   String
+  unite     Unite   @relation(fields: [uniteId], references: [id])
+  days      String  @default("1,2,3,4,5,6") // jours prévus (1 = lundi)
+  startHour Int     @default(8)
+  endHour   Int     @default(18)
+
+  @@unique([employeId, uniteId])
+  @@map("affectations_employes")
+}
+
+// État journalier d'une boutique — grille vert/rouge du patron
+model StatutBoutiqueJour {
+  id              String    @id @default(cuid())
+  uniteId         String
+  unite           Unite     @relation(fields: [uniteId], references: [id])
+  date            String    // YYYY-MM-DD
+  openedAt        DateTime?
+  openedByUserId  String?
+  openedBy        User?     @relation("boutiqueOuvertePar", fields: [openedByUserId], references: [id])
+  closedAt        DateTime?
+  closedByUserId  String?
+  closedBy        User?     @relation("boutiqueFermeePar", fields: [closedByUserId], references: [id])
+  statut          String    @default("FERMEE") // OUVERTE | FERMEE
+  alerteOuverture Boolean   @default(false) // alerte "toujours fermée à HHhMM" envoyée
+  alerteAbsence   Boolean   @default(false) // alertes absence individuelles envoyées
+
+  @@unique([uniteId, date])
+  @@map("statut_boutique_jour")
+}
+
+model PeriodePaie {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  mois           String       // YYYY-MM
+  statut         String       @default("OUVERTE") // OUVERTE | CLOTUREE
+  closedAt       DateTime?
+  createdAt      DateTime     @default(now())
+  lignes         LignePaie[]
+
+  @@unique([organisationId, mois])
+  @@map("periodes_paie")
+}
+
+// Rapport paie mensuel calculé au réel — jours, retards, heures sup, absences
+model LignePaie {
+  id               String      @id @default(cuid())
+  periodeId        String
+  periode          PeriodePaie @relation(fields: [periodeId], references: [id])
+  employeId        String
+  employe          Employe     @relation(fields: [employeId], references: [id])
+  joursTravailles  Int         @default(0)
+  retardMinutes    Int         @default(0)
+  heuresSupMinutes Int         @default(0)
+  absences         Int         @default(0)
+  montantBase      Int         @default(0)
+  montantSup       Int         @default(0)
+  montantTotal     Int         @default(0)
+  pdfUrl           String?
+
+  @@unique([periodeId, employeId])
+  @@map("lignes_paie")
 }

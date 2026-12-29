@@ -1,0 +1,152 @@
+// ─────────────────────────────────────────────────────────────
+// CORE — Organisations multi-produits (Smart Cité / Smart School / Smart Business)
+// Un utilisateur (même numéro) peut être membre de plusieurs organisations,
+// avec un rôle différent dans chacune. La sécurité est ici : un utilisateur
+// ne voit que les organisations dont il est membre actif.
+// ─────────────────────────────────────────────────────────────
+import { db } from "@/lib/db";
+import { jsonError } from "@/lib/api";
+import { notifyUsers } from "@/lib/notify";
+import type { NextResponse } from "next/server";
+
+export const ORG_TYPES = {
+  CITE: "CITE",
+  SCHOOL: "SCHOOL",
+  BUSINESS: "BUSINESS",
+} as const;
+export type OrgType = keyof typeof ORG_TYPES;
+
+export const ROLE_LABELS: Record<string, string> = {
+  SYNDIC: "Syndic",
+  GARDIEN: "Gardien",
+  RESIDENT: "Résident",
+  MEMBRE: "Membre de la maison",
+  PERSONNEL: "Personnel de maison",
+  DIRECTEUR: "Directeur",
+  ENSEIGNANT: "Enseignant",
+  PARENT: "Parent",
+  PATRON: "Patron",
+  MANAGER: "Manager",
+  EMPLOYE: "Employé",
+};
+
+/** Rôles considérés comme propriétaires de l'organisation, par produit. */
+export const OWNER_ROLES: Record<OrgType, string[]> = {
+  CITE: ["SYNDIC"],
+  SCHOOL: ["DIRECTEUR"],
+  BUSINESS: ["PATRON", "MANAGER"],
+};
+
+export type OrgConfig = {
+  theme?: { primary?: string; accent?: string; name?: string };
+  horaires?: {
+    ouvertureHour?: number; // boutique : heure d'ouverture attendue
+    debutClasseHour?: number; // école : début des cours
+    finClasseHour?: number;
+  };
+  alertes?: {
+    nonArriveHour?: number; // école : heure d'alerte « enfant non arrivé » (défaut 8h30)
+    nonArriveMinute?: number;
+    absenceMinute?: number; // business : minutes après l'ouverture pour l'alerte absence (défaut 15)
+  };
+  features?: string[];
+};
+
+export function parseOrgConfig(config: string | null | undefined): OrgConfig {
+  try {
+    const parsed = JSON.parse(config || "{}");
+    return typeof parsed === "object" && parsed ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Liste des organisations (type, rôle) d'un utilisateur — écran « Mes organisations ». */
+export async function organisationsDuUser(userId: string) {
+  const membres = await db.membreOrganisation.findMany({
+    where: { userId, status: "ACTIVE" },
+    include: { organisation: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return membres.map((m) => ({
+    membreId: m.id,
+    role: m.role,
+    roleLabel: ROLE_LABELS[m.role] ?? m.role,
+    organisation: {
+      id: m.organisation.id,
+      name: m.organisation.name,
+      type: m.organisation.type,
+      logo: m.organisation.logo,
+      neighborhood: m.organisation.neighborhood,
+      address: m.organisation.address,
+      config: parseOrgConfig(m.organisation.config),
+    },
+  }));
+}
+
+export async function getMembreOrganisation(orgId: string, userId: string) {
+  return db.membreOrganisation.findUnique({
+    where: { organisationId_userId: { organisationId: orgId, userId } },
+    include: { organisation: true },
+  });
+}
+
+/**
+ * Garde-fou API : l'utilisateur doit être membre ACTIF de l'organisation,
+ * avec l'un des rôles demandés (liste vide = n'importe quel rôle).
+ * Le SUPERADMIN plateforme passe toujours (gestion globale).
+ */
+export async function requireMembre(
+  orgId: string,
+  userId: string,
+  roles: string[] = [],
+  userRole?: string
+): Promise<
+  | { membre: NonNullable<Awaited<ReturnType<typeof getMembreOrganisation>>>; error: null }
+  | { membre: null; error: NextResponse }
+> {
+  if (userRole === "SUPERADMIN") {
+    const org = await db.organisation.findUnique({ where: { id: orgId } });
+    if (org) {
+      return {
+        membre: {
+          id: "superadmin",
+          organisationId: orgId,
+          userId,
+          role: "SUPERADMIN",
+          status: "ACTIVE",
+          meta: "{}",
+          createdAt: new Date(),
+          organisation: org,
+        },
+        error: null,
+      };
+    }
+  }
+  const membre = await getMembreOrganisation(orgId, userId);
+  if (!membre || membre.status !== "ACTIVE") {
+    return { membre: null, error: jsonError("Accès refusé : organisation inconnue ou membre inactif", 403) };
+  }
+  if (roles.length > 0 && !roles.includes(membre.role)) {
+    return { membre: null, error: jsonError("Rôle insuffisant pour cette action", 403) };
+  }
+  return { membre, error: null };
+}
+
+/** IDs des membres actifs d'une organisation, filtrés par rôles (notification de masse). */
+export async function membreUserIdsOfOrg(orgId: string, roles?: string[]): Promise<string[]> {
+  const membres = await db.membreOrganisation.findMany({
+    where: { organisationId: orgId, status: "ACTIVE", ...(roles?.length ? { role: { in: roles } } : {}) },
+    select: { userId: true },
+  });
+  return [...new Set(membres.map((m) => m.userId))];
+}
+
+/** Notification à tout ou partie des membres d'une organisation (in-app + Web Push). */
+export async function notifyOrgMembers(
+  orgId: string,
+  opts: { title: string; body: string; type?: string; roles?: string[]; push?: boolean }
+) {
+  const userIds = await membreUserIdsOfOrg(orgId, opts.roles);
+  await notifyUsers({ userIds, title: opts.title, body: opts.body, type: opts.type, push: opts.push });
+}

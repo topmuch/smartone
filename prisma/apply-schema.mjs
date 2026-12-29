@@ -22,6 +22,7 @@
 // Utilise node:sqlite — aucune dépendance externe.
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 const url = process.env.DATABASE_URL || "file:/app/data/smartone.db";
 const dbPath = url.replace(/^file:/, "").replace(/^file:\/\/\//, "");
@@ -78,6 +79,25 @@ function parseColumns(sqlText) {
 
 try {
   const db = new DatabaseSync(dbPath);
+
+  // Phase 0 : renommage de l'ancienne table de scan "Scan" → "scan_legacy".
+  // SQLite compare les noms de table SANS sensibilité de casse : la nouvelle
+  // table unifiée "scans" (les 3 produits) entrerait en collision avec l'ex-
+  // istante "Scan". Le code Prisma existant (db.scan) reste inchangé via @@map.
+  // Le renommage DOIT précéder la phase 1, sinon CREATE TABLE scan_legacy
+  // créerait une table vide et bloquerait le renommage.
+  try {
+    const tbls = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+      .all()
+      .map((r) => r.name.toLowerCase());
+    if (tbls.includes("scan") && !tbls.includes("scan_legacy")) {
+      db.exec(`ALTER TABLE "Scan" RENAME TO "scan_legacy"`);
+      console.log("[schema] Table Scan renommée → scan_legacy (journal unifié scans)");
+    }
+  } catch (e) {
+    console.warn(`[schema] Phase 0 renommage ignoré (${e.message.split("\n")[0]})`);
+  }
 
   const statements = splitStatements(sql);
   const tables = statements.filter((st) => statementKind(st) === "table");
@@ -216,6 +236,143 @@ try {
     console.warn(`[schema] Phase 2.5 ignorée (${e.message.split("\n")[0]})`);
   }
 
+  // Phase 2.7 : migrations de données vers la plateforme multi-organisations.
+  // Idempotente : chaque copie saute les lignes déjà migrées (WHERE NOT EXISTS).
+  //   a) residences → organisations (type CITE, identifiants conservés)
+  //   b) logements   → unites (type LOGEMENT, métadonnées en JSON)
+  //   c) rôles       → membres_organisation (User.residenceId + LogementMember)
+  //   d) scans historiques → table unifiée "scans" avec reconstruction de la
+  //      chaîne de hash (chaque scan scelle le précédent)
+  let migrated = 0;
+  let failedMigrate = 0;
+  try {
+    const hasTable = (t) =>
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?")
+        .get(t) !== undefined;
+
+    if (hasTable("organisations") && hasTable("Residence")) {
+      const r = db
+        .prepare(
+          `INSERT INTO "organisations" (id, name, type, neighborhood, address, status, createdAt)
+           SELECT id, name, 'CITE', neighborhood, address, status, createdAt
+           FROM "Residence" res
+           WHERE NOT EXISTS (SELECT 1 FROM "organisations" o WHERE o.id = res.id)`
+        )
+        .run();
+      migrated += r.changes;
+      if (r.changes) console.log(`[schema] Résidences → organisations: ${r.changes}`);
+    }
+
+    if (hasTable("unites") && hasTable("Logement")) {
+      const r = db
+        .prepare(
+          `INSERT INTO "unites" (id, organisationId, type, name, code, details, createdAt)
+           SELECT id, residenceId, 'LOGEMENT', name, qrHouseCode,
+             json_object('villaType', type, 'latitude', latitude, 'longitude', longitude,
+                         'bookingBlockedUntil', bookingBlockedUntil, 'qrSuspended', qrSuspended),
+             createdAt
+           FROM "Logement" lg
+           WHERE NOT EXISTS (SELECT 1 FROM "unites" u WHERE u.id = lg.id)`
+        )
+        .run();
+      migrated += r.changes;
+      if (r.changes) console.log(`[schema] Logements → unites: ${r.changes}`);
+    }
+
+    if (hasTable("membres_organisation") && hasTable("User")) {
+      // Gardiens et syndics attachés à une résidence (User.residenceId)
+      const r1 = db
+        .prepare(
+          `INSERT INTO "membres_organisation" (id, organisationId, userId, role, createdAt)
+           SELECT 'musr_' || u.id, u.residenceId, u.id,
+             CASE u.role WHEN 'MANAGER' THEN 'SYNDIC' WHEN 'GUARD' THEN 'GARDIEN' ELSE 'RESIDENT' END,
+             u.createdAt
+           FROM "User" u
+           WHERE u.residenceId IS NOT NULL AND u.role != 'SUPERADMIN'
+             AND NOT EXISTS (
+               SELECT 1 FROM "membres_organisation" m
+               WHERE m.organisationId = u.residenceId AND m.userId = u.id)`
+        )
+        .run();
+      migrated += r1.changes;
+      if (r1.changes) console.log(`[schema] Staff (User.residenceId) → membres_organisation: ${r1.changes}`);
+
+      // Membres de logement (RESIDENT / CONJOINT / ENFANT / PERSONNEL)
+      if (hasTable("LogementMember")) {
+        const r2 = db
+          .prepare(
+            `INSERT INTO "membres_organisation" (id, organisationId, userId, role, meta, createdAt)
+             SELECT 'mlgm_' || lm.id, lg.residenceId, lm.userId,
+               CASE lm.type WHEN 'RESIDENT' THEN 'RESIDENT' WHEN 'PERSONNEL' THEN 'PERSONNEL' ELSE 'MEMBRE' END,
+               json_object('logementId', lm.logementId, 'isPrimary', lm.isPrimary),
+               lm.createdAt
+             FROM "LogementMember" lm
+             JOIN "Logement" lg ON lg.id = lm.logementId
+             WHERE NOT EXISTS (
+               SELECT 1 FROM "membres_organisation" m
+               WHERE m.organisationId = lg.residenceId AND m.userId = lm.userId)`
+          )
+          .run();
+        migrated += r2.changes;
+        if (r2.changes) console.log(`[schema] LogementMember → membres_organisation: ${r2.changes}`);
+      }
+    }
+
+    // d) Journal unifié : historique scan_legacy → scans (chaîne de hash)
+    if (hasTable("scan_legacy") && hasTable("scans") && hasTable("Logement")) {
+      const sujetTypeOf = (t) =>
+        t === "GUEST" || t === "DELIVERY" || t === "ARTISAN" ? "INVITE" : "RESIDENT";
+      const rows = db
+        .prepare(
+          `SELECT s.id, s.userId, s.invitationId, s.personName, s.personType, s.direction,
+                  s.result, s.scannedById, s.scannedByName, s.createdAt,
+                  lg.id AS logementId, lg.residenceId AS orgId
+           FROM "scan_legacy" s
+           JOIN "Logement" lg ON lg.id = s.logementId
+           ORDER BY s.createdAt ASC`
+        )
+        .all();
+      const insertScan = db.prepare(
+        `INSERT INTO "scans" (id, organisationId, uniteId, direction, sujetType, sujetId,
+            personName, scannerUserId, scannerName, method, result, reason, serverTime,
+            deviceMeta, payloadHash, prevHash, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QR_STATIQUE', ?, ?, ?, '{}', ?, ?, ?)`
+      );
+      const getHash = db.prepare(`SELECT payloadHash FROM "scans" WHERE id = ?`);
+      let prev = "";
+      for (const row of rows) {
+        try {
+          const dupe = getHash.get(row.id);
+          if (dupe) {
+            prev = dupe.payloadHash || prev;
+            continue;
+          }
+          const payload = [row.id, row.orgId, row.direction, row.personType, row.personName, row.createdAt].join("|");
+          const h = createHash("sha256").update(prev + payload).digest("hex");
+          const sujetId =
+            row.userId || (row.invitationId ? `inv_${row.invitationId}` : `anon_${row.id}`);
+          const result = row.result === "AUTHORIZED" ? "ACCEPTED" : "REFUSED";
+          const reason = row.result && row.result !== "AUTHORIZED" ? row.result : null;
+          insertScan.run(
+            row.id, row.orgId, row.logementId, row.direction || "ENTRY",
+            sujetTypeOf(row.personType), sujetId, row.personName,
+            row.scannedById || null, row.scannedByName || null,
+            result, reason, row.createdAt, h, prev, row.createdAt
+          );
+          migrated++;
+          prev = h;
+        } catch (e) {
+          failedMigrate++;
+          console.warn(`[schema] Scan ${row.id} non migré (${e.message.split("\n")[0]})`);
+        }
+      }
+    }
+  } catch (e) {
+    failedMigrate++;
+    console.warn(`[schema] Phase 2.7 migrations de données ignorée (${e.message.split("\n")[0]})`);
+  }
+
   // Phase 3 : index en dernier — après l'ajout des colonnes, les index sur les
   // tables préexistantes deviennent créables. Best effort : un échec est
   // journalisé mais n'interrompt jamais la synchronisation.
@@ -234,9 +391,10 @@ try {
   db.close();
   console.log(
     `[schema] Schéma appliqué sur ${dbPath} — ${createdTables} table(s) créée(s), ` +
-      `${addedCols} colonne(s) ajoutée(s), ${repairedTables} table(s) réparée(s), ${createdIndexes} index ` +
+      `${addedCols} colonne(s) ajoutée(s), ${repairedTables} table(s) réparée(s), ` +
+      `${migrated} ligne(s) migrée(s), ${createdIndexes} index ` +
       `(échecs non bloquants: ${failedTables} table(s), ${failedCols} colonne(s), ` +
-      `${failedRepairs} réparation(s), ${failedIndexes} index)`
+      `${failedRepairs} réparation(s), ${failedMigrate} migration(s), ${failedIndexes} index)`
   );
 } catch (err) {
   console.error("[schema] Erreur:", err.message);

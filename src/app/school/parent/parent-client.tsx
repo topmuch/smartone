@@ -1,0 +1,511 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import {
+  CalendarX2,
+  Loader2,
+  Mic,
+  MicOff,
+  School,
+  Square,
+  Volume2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn, initials } from "@/lib/utils";
+import {
+  AudioRecorder,
+  fetchSchoolOrgs,
+  formatDateDakar,
+  formatHeureDakar,
+  loadStoredOrgId,
+  storeOrgId,
+  type SchoolOrg,
+} from "../school-client";
+
+type EnfantDto = {
+  eleveId: string;
+  firstName: string;
+  lastName: string;
+  photoUrl: string | null;
+  classeName: string;
+  organisationId: string;
+  organisationName: string;
+  today: {
+    statut: "ABSENT" | "PRESENT" | "SORTI";
+    entreeAt: string | null;
+    sortieAt: string | null;
+    declareAbsence: boolean;
+    motifAbsence: string | null;
+  };
+  jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null }[];
+};
+
+type MessageVocal = {
+  id: string;
+  title: string | null;
+  durationSec: number;
+  fileUrl: string;
+  broadcast: string;
+  senderName: string;
+  listenedByMe: boolean;
+  createdAt: string;
+  reponses: { id: string; senderName: string; isMine: boolean; durationSec: number; fileUrl: string; createdAt: string }[];
+};
+
+function etatDuJourLabel(enfant: EnfantDto): string {
+  const t = enfant.today;
+  if (t.declareAbsence) return "Absence déclarée";
+  if (t.statut === "PRESENT" && t.entreeAt) return `Entré à ${formatHeureDakar(t.entreeAt)} — pas encore sorti`;
+  if (t.statut === "SORTI") {
+    return `Entré à ${formatHeureDakar(t.entreeAt)}, sorti à ${formatHeureDakar(t.sortieAt)}`;
+  }
+  return "Pas encore arrivé à l'école";
+}
+
+export default function ParentClient({ userName }: { userName: string }) {
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+  const [orgs, setOrgs] = useState<SchoolOrg[]>([]);
+  const [orgId, setOrgId] = useState("");
+
+  const [enfants, setEnfants] = useState<EnfantDto[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [messages, setMessages] = useState<MessageVocal[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(true);
+
+  // Absence
+  const [absenceOpen, setAbsenceOpen] = useState(false);
+  const [absenceEnfant, setAbsenceEnfant] = useState<EnfantDto | null>(null);
+  const [absenceDate, setAbsenceDate] = useState("");
+  const [absenceMotif, setAbsenceMotif] = useState("");
+  const [absenceSaving, setAbsenceSaving] = useState(false);
+
+  // Réponse vocale
+  const [replyingFor, setReplyingFor] = useState<string | null>(null);
+  const [replySec, setReplySec] = useState(0);
+  const recorderRef = useRef<AudioRecorder | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const list = await fetchSchoolOrgs(["PARENT"]);
+      if (!alive) return;
+      if (list.length === 0) {
+        toast.error("Accès réservé aux parents d'élèves inscrits.");
+        router.replace("/");
+        return;
+      }
+      setOrgs(list);
+      const stored = loadStoredOrgId();
+      const initial = list.find((o) => o.organisation.id === stored) ?? list[0];
+      if (initial) setOrgId(initial.organisation.id);
+      setReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [router]);
+
+  const loadJournal = useCallback(async () => {
+    if (!orgId) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/parent/journal?orgId=${orgId}`);
+      if (res.ok) {
+        const json = (await res.json()) as { enfants: EnfantDto[] };
+        setEnfants(json.enfants);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [orgId]);
+
+  const loadMessages = useCallback(async () => {
+    if (!orgId) return;
+    setMessagesLoading(true);
+    try {
+      const res = await fetch(`/api/parent/messages-vocaux?orgId=${orgId}`);
+      if (res.ok) {
+        const json = (await res.json()) as { messages: MessageVocal[] };
+        setMessages(json.messages);
+      }
+    } finally {
+      setMessagesLoading(false);
+    }
+  }, [orgId]);
+
+  useEffect(() => {
+    void loadJournal();
+    void loadMessages();
+  }, [loadJournal, loadMessages]);
+
+  async function declarerAbsence() {
+    if (!orgId || !absenceEnfant) return;
+    if (!absenceDate) {
+      toast.error("Choisissez la date de l'absence.");
+      return;
+    }
+    setAbsenceSaving(true);
+    try {
+      const res = await fetch("/api/school/absences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, eleveId: absenceEnfant.eleveId, date: absenceDate, motif: absenceMotif.trim() }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Déclaration impossible");
+        return;
+      }
+      toast.success(`Absence de ${absenceEnfant.firstName} déclarée pour le ${formatDateDakar(absenceDate)}`);
+      setAbsenceOpen(false);
+      setAbsenceMotif("");
+      void loadJournal();
+    } finally {
+      setAbsenceSaving(false);
+    }
+  }
+
+  async function marquerEcoute(messageId: string) {
+    if (!orgId) return;
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, listenedByMe: true } : m)));
+    try {
+      await fetch("/api/parent/messages-vocaux", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, messageId, action: "listen" }),
+      });
+    } catch {
+      // Le marquage sera refait à la prochaine écoute.
+    }
+  }
+
+  async function startReply(messageId: string) {
+    try {
+      const rec = new AudioRecorder();
+      await rec.start();
+      recorderRef.current = rec;
+      setReplyingFor(messageId);
+      setReplySec(0);
+      timerRef.current = setInterval(() => {
+        setReplySec((s) => {
+          if (s >= 180) {
+            void stopReply();
+            return 180;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      toast.error("Microphone indisponible — autorisez l'accès au micro.");
+    }
+  }
+
+  async function stopReply() {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    const rec = recorderRef.current;
+    const messageId = replyingFor;
+    recorderRef.current = null;
+    setReplyingFor(null);
+    if (!rec || !messageId || !orgId) return;
+    try {
+      const { blob, durationSec } = await rec.stop();
+      const form = new FormData();
+      form.append("orgId", orgId);
+      form.append("messageId", messageId);
+      form.append("action", "reply");
+      form.append("audio", new Blob([blob], { type: "audio/webm" }), "reponse.webm");
+      form.append("durationSec", String(durationSec));
+      const res = await fetch("/api/parent/messages-vocaux", { method: "POST", body: form });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Envoi impossible");
+        return;
+      }
+      toast.success("Réponse vocale envoyée à la direction");
+      void loadMessages();
+    } catch {
+      toast.error("Enregistrement annulé");
+    } finally {
+      setReplySec(0);
+    }
+  }
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      recorderRef.current?.cancel();
+    },
+    []
+  );
+
+  if (!ready) {
+    return <div className="mx-auto max-w-2xl p-6 text-sm text-muted-foreground">Chargement de votre espace parent…</div>;
+  }
+
+  const todayLabel = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Africa/Dakar",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date());
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+            <School className="h-6 w-6 text-emerald-700" aria-hidden="true" />
+            Espace parent
+          </h1>
+          <p className="mt-1 text-sm capitalize text-muted-foreground">{todayLabel}</p>
+        </div>
+        {orgs.length > 1 ? (
+          <Select value={orgId} onValueChange={(v) => { setOrgId(v); storeOrgId(v); }}>
+            <SelectTrigger className="h-11 w-[210px]" aria-label="Choisir l'école">
+              <SelectValue placeholder="École" />
+            </SelectTrigger>
+            <SelectContent>
+              {orgs.map((o) => (
+                <SelectItem key={o.organisation.id} value={o.organisation.id}>
+                  {o.organisation.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <p className="text-sm font-medium text-stone-600">{orgs[0]?.organisation.name ?? ""}</p>
+        )}
+      </div>
+
+      {/* État du jour de chaque enfant */}
+      {loading ? (
+        <div className="space-y-3">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-32 animate-pulse rounded-xl bg-stone-100" />
+          ))}
+        </div>
+      ) : enfants.length === 0 ? (
+        <Card>
+          <CardContent className="p-6 text-center text-sm text-muted-foreground">
+            Aucun enfant lié à votre compte. Contactez la direction de l&apos;école pour rattacher votre téléphone au dossier de votre enfant.
+          </CardContent>
+        </Card>
+      ) : (
+        enfants.map((enfant) => (
+          <Card key={enfant.eleveId}>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center justify-between text-base">
+                <span className="flex items-center gap-2">
+                  {enfant.photoUrl ? (
+                    <img src={enfant.photoUrl} alt={`Photo de ${enfant.firstName}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
+                  ) : (
+                    <span className="flex size-10 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600">
+                      {initials(`${enfant.firstName} ${enfant.lastName}`)}
+                    </span>
+                  )}
+                  <span>
+                    {enfant.firstName} {enfant.lastName}
+                    <span className="ml-1 text-xs font-medium text-muted-foreground">{enfant.classeName}</span>
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-9 gap-1 text-amber-800 hover:bg-amber-50"
+                  onClick={() => {
+                    setAbsenceEnfant(enfant);
+                    setAbsenceDate(new Date().toISOString().slice(0, 10));
+                    setAbsenceOpen(true);
+                  }}
+                >
+                  <CalendarX2 className="size-4" aria-hidden="true" />
+                  Absence
+                </Button>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div
+                className={cn(
+                  "rounded-xl border p-3 text-sm font-semibold",
+                  enfant.today.declareAbsence
+                    ? "border-amber-200 bg-amber-50 text-amber-900"
+                    : enfant.today.statut === "PRESENT"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                      : enfant.today.statut === "SORTI"
+                        ? "border-stone-200 bg-stone-50 text-stone-800"
+                        : "border-red-200 bg-red-50 text-red-800"
+                )}
+              >
+                {etatDuJourLabel(enfant)}
+                {enfant.today.motifAbsence ? (
+                  <span className="block text-xs font-normal">Motif déclaré : {enfant.today.motifAbsence}</span>
+                ) : null}
+              </div>
+
+              <details className="rounded-xl border p-3">
+                <summary className="cursor-pointer text-sm font-semibold">Journal des 30 derniers jours</summary>
+                {enfant.jours.length === 0 ? (
+                  <p className="mt-2 text-xs text-muted-foreground">Aucun passage enregistré sur la période.</p>
+                ) : (
+                  <ul className="mt-2 max-h-60 divide-y divide-stone-100 overflow-y-auto">
+                    {enfant.jours.map((j) => (
+                      <li key={j.date} className="flex items-center justify-between gap-2 py-2 text-sm">
+                        <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
+                        <span className="text-right text-xs font-medium text-stone-800">
+                          {j.declareAbsence && !j.entreeAt ? (
+                            <span className="text-amber-800">Absence déclarée{j.motif ? ` — ${j.motif}` : ""}</span>
+                          ) : (
+                            <>
+                              {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
+                              {j.sortieAt ? ` · Sortie ${formatHeureDakar(j.sortieAt)}` : ""}
+                            </>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
+            </CardContent>
+          </Card>
+        ))
+      )}
+
+      {/* Boîte vocale */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Volume2 className="size-4 text-emerald-700" aria-hidden="true" />
+            Boîte vocale de l&apos;école
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {messagesLoading ? (
+            <div className="h-16 animate-pulse rounded-lg bg-stone-100" />
+          ) : messages.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Aucun message vocal de la direction pour le moment.</p>
+          ) : (
+            <ul className="max-h-96 space-y-3 overflow-y-auto">
+              {messages.map((m) => (
+                <li key={m.id} className={cn("rounded-xl border p-3", !m.listenedByMe && "border-emerald-300 bg-emerald-50/50")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">
+                      {m.title ?? "Message de la direction"}
+                      {!m.listenedByMe ? (
+                        <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge>
+                      ) : null}
+                    </p>
+                    <span className="text-xs text-muted-foreground">
+                      {formatDateDakar(m.createdAt)} · {m.durationSec} s
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Par {m.senderName} · {m.broadcast === "ALL" ? "toute l'école" : m.broadcast === "UNITE" ? "sa classe" : "à propos de votre enfant"}
+                  </p>
+                  <audio
+                    controls
+                    preload="none"
+                    src={m.fileUrl}
+                    className="mt-2 w-full"
+                    onPlay={() => void marquerEcoute(m.id)}
+                  />
+                  {m.reponses.length > 0 ? (
+                    <ul className="mt-2 space-y-2 border-t pt-2">
+                      {m.reponses.map((r) => (
+                        <li key={r.id} className="text-sm">
+                          <p className="text-xs font-medium text-stone-700">
+                            {r.isMine ? "Votre réponse" : `Autre réponse`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
+                          </p>
+                          <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <div className="mt-2 flex items-center gap-2">
+                    {replyingFor === m.id ? (
+                      <Button type="button" variant="destructive" size="sm" className="h-10" onClick={() => void stopReply()}>
+                        <Square className="size-4" aria-hidden="true" />
+                        Arrêter et envoyer ({replySec} s)
+                      </Button>
+                    ) : (
+                      <Button type="button" variant="outline" size="sm" className="h-10 gap-1" onClick={() => void startReply(m.id)}>
+                        <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                        Répondre vocalement
+                      </Button>
+                    )}
+                    {replyingFor === m.id ? <MicOff className="size-4 animate-pulse text-red-600" aria-hidden="true" /> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Dialog déclaration d'absence */}
+      <Dialog open={absenceOpen} onOpenChange={setAbsenceOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Déclarer une absence</DialogTitle>
+            <DialogDescription>
+              {absenceEnfant ? `${absenceEnfant.firstName} ${absenceEnfant.lastName}` : ""} — l&apos;école sera informée et ne déclenchera pas d&apos;alerte « non arrivé ».
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="absence-date">Date de l&apos;absence</Label>
+              <Input id="absence-date" type="date" value={absenceDate} onChange={(e) => setAbsenceDate(e.target.value)} className="h-11" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="absence-motif">Motif (optionnel)</Label>
+              <Textarea
+                id="absence-motif"
+                value={absenceMotif}
+                onChange={(e) => setAbsenceMotif(e.target.value)}
+                placeholder="Maladie, rendez-vous médical, voyage de famille…"
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAbsenceOpen(false)}>
+              Annuler
+            </Button>
+            <Button onClick={() => void declarerAbsence()} disabled={absenceSaving} className="bg-emerald-600 text-white hover:bg-emerald-700">
+              {absenceSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              Déclarer l&apos;absence
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

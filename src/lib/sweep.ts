@@ -5,6 +5,8 @@ import { dateStr, minutesNow } from "@/lib/amenities";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { isPushConfigured } from "@/lib/push";
 import { generateCommandeCode } from "@/lib/qr";
+import { sweepSchoolAlerts } from "@/core/school";
+import { sweepBusinessAlerts } from "@/core/business";
 
 const SWEEP_KEY = "main";
 const SWEEP_INTERVAL_MS = 55_000;
@@ -14,7 +16,9 @@ const SWEEP_INTERVAL_MS = 55_000;
  * throttlé à une exécution par minute via la table SweepState.
  * Traite : rappels réservations (30 min avant), relances factures (J-3 / J / J+5),
  * expiration des petites annonces, dépassements d'horaire du personnel,
- * commandes récurrentes marketplace, véhicule inconnu stationné > 2h, fin des séjours locatifs.
+ * commandes récurrentes marketplace, véhicule inconnu stationné > 2h, fin des séjours locatifs,
+ * alertes Smart School (élève non arrivé à l'heure configurée),
+ * alertes Smart Business (boutique toujours fermée, absence de pointage).
  */
 export async function runSweep(): Promise<void> {
   const now = new Date();
@@ -36,6 +40,8 @@ export async function runSweep(): Promise<void> {
     processRecurringCommandes(now),
     unknownVehicleCheck(now),
     sejourLifecycle(now),
+    sweepBusinessAlerts(now),
+    sweepSchoolAlerts(now), // Smart School : alerte « élève non arrivé » (best-effort, try/catch interne)
   ]);
 }
 

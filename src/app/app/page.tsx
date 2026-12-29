@@ -36,6 +36,7 @@ import { pickDutyPharmacy } from "./duty-pharmacy";
 import { SosButton } from "./sos-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
+import { MesOrganisations } from "@/components/smartone/MesOrganisations";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -77,7 +78,11 @@ export default async function AccueilPage() {
     orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
   });
   const main = memberships.find((m) => m.isPrimary) ?? memberships[0];
-  if (!main) redirect("/onboarding");
+  if (!main) {
+    // Utilisateur multi-produits sans logement cité (parent, directeur, patron...) → hub organisations
+    const orgsCount = await db.membreOrganisation.count({ where: { userId: user.id, status: "ACTIVE" } });
+    redirect(orgsCount > 0 ? "/organisations" : "/onboarding");
+  }
   const { logement } = main;
   const residence = logement.residence;
 
@@ -137,6 +142,9 @@ export default async function AccueilPage() {
           </div>
         </div>
       </section>
+
+      {/* Multi-produits : école, commerce (si rattaché) */}
+      <MesOrganisations />
 
       {/* Résumé du matin — Assistant IA */}
       {morningSummary && (
