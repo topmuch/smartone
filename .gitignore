@@ -80,3 +80,4 @@ prisma/dist
 !.env.example
 data/
 /*.db
+prisma/ensure-demo-auth.bundle.mjs

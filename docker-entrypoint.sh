@@ -16,8 +16,9 @@ node --experimental-sqlite /app/prisma/apply-schema.mjs \
 
 # Identifiants email + mot de passe des comptes démo (bases créées avant cette
 # fonctionnalité). Idempotent : n'écrase jamais un mot de passe existant.
+# Version bundlée (bcryptjs inline) — voir Dockerfile.
 echo "[entrypoint] Synchronisation des identifiants démo..."
-node /app/prisma/ensure-demo-auth.mjs \
+node /app/prisma/ensure-demo-auth.bundle.mjs \
   || echo "[entrypoint] WARNING: sync identifiants démo échouée"
 
 echo "[entrypoint] Starting SmartOne on port ${PORT}..."
