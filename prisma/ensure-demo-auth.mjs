@@ -15,10 +15,10 @@ const db = new PrismaClient();
 
 // Les mêmes comptes que sur l'écran de connexion et prisma/seed.ts.
 const DEMO_ACCOUNTS = [
-  { phone: "+221770000000", name: "Super Admin SmartOne", email: "admin@smartone.pro", password: "Admin2026!", role: "SUPERADMIN" },
-  { phone: "+221771234567", name: "Moussa Diagne", email: "syndic.almadies@smartone.pro", password: "Syndic2026!", role: "MANAGER" },
-  { phone: "+221775550000", name: "Cheikh Ndiaye", email: "gardien.almadies@smartone.pro", password: "Gardien2026!", role: "GUARD" },
-  { phone: "+221776000000", name: "Awa Ndiaye", email: "resident@smartone.pro", password: "Resident2026!", role: "RESIDENT" },
+  { phone: "+221770000000", name: "Super Admin SmartOne", email: "admin@smartone.pro", password: "Admin2026!", role: "SUPERADMIN", civility: null },
+  { phone: "+221771234567", name: "Moussa Diagne", email: "syndic.almadies@smartone.pro", password: "Syndic2026!", role: "MANAGER", civility: "MR" },
+  { phone: "+221775550000", name: "Cheikh Ndiaye", email: "gardien.almadies@smartone.pro", password: "Gardien2026!", role: "GUARD", civility: "MR" },
+  { phone: "+221776000000", name: "Awa Ndiaye", email: "resident@smartone.pro", password: "Resident2026!", role: "RESIDENT", civility: "MME" },
 ];
 
 const ROUNDS = 10;
@@ -39,6 +39,7 @@ async function main() {
           name: account.name,
           email: account.email,
           role: account.role,
+          civility: account.civility,
           isVerified: true,
           passwordHash,
         },
@@ -46,6 +47,12 @@ async function main() {
       created++;
       console.log(`[demo-auth] compte créé : ${account.email} (${account.role})`);
       continue;
+    }
+
+    // Civilité pour l'accueil vocal à la guérite (ne surcharge jamais une valeur choisie).
+    if (account.civility && !user.civility) {
+      await db.user.update({ where: { id: user.id }, data: { civility: account.civility } });
+      user.civility = account.civility;
     }
 
     if (user.passwordHash) continue; // mot de passe déjà défini — on ne l'écrase jamais

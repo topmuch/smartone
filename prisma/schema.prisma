@@ -40,6 +40,11 @@ model Logement {
   name          String // ex: "Villa 12"
   type          String         @default("VILLA") // VILLA | APPARTEMENT
   qrHouseCode   String         @unique // QR Maison collé à la porte
+  qrSuspended   Boolean        @default(false) // accès guérite suspendu par le syndic
+  ownerName     String? // nom + prénom du propriétaire / locataire
+  ownerPhone    String? // téléphone du propriétaire (base du compte et du partage WhatsApp)
+  ownerEmail    String? // email de connexion du propriétaire (identifiants)
+  address       String? // adresse du logement (villa, rue, reference)
   absenceActive Boolean        @default(false) // Mode Absent / Vacances
   absenceStart  DateTime?
   absenceEnd    DateTime?
@@ -82,6 +87,7 @@ model User {
   passwordHash  String? // bcrypt — null = connexion SMS uniquement
   photo         String?
   role          String         @default("RESIDENT")
+  civility      String? // civilité pour l'accueil vocal : MME | MR
   residenceId   String? // renseigné pour GUARD / MANAGER
   residence     Residence?     @relation(fields: [residenceId], references: [id])
   isVerified    Boolean        @default(false) // validé par le syndic

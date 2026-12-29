@@ -156,7 +156,7 @@ export default async function ManagerDashboardPage() {
               </div>
             </div>
             <Button asChild className="shrink-0 bg-emerald-600 text-white hover:bg-emerald-700">
-              <Link href="/manager/residents">
+              <Link href="/manager/housings">
                 Valider maintenant
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Link>

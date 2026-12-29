@@ -186,6 +186,7 @@ function MembersCard({ isPrimary, members }: { isPrimary: boolean; members: Memb
 function AddMemberDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [civility, setCivility] = useState<string>("MME");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<string>(MEMBER_TYPES.CONJOINT);
@@ -205,7 +206,7 @@ function AddMemberDialog() {
       await callApi("/api/app/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), phone: phone.trim(), type }),
+        body: JSON.stringify({ name: name.trim(), phone: phone.trim(), type, civility }),
       });
       toast.success(`${name.trim()} a été ajouté au logement.`);
       setOpen(false);
@@ -235,6 +236,18 @@ function AddMemberDialog() {
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="member-civility">Civilité (pour l&apos;accueil vocal à la guérite)</Label>
+            <Select value={civility} onValueChange={setCivility}>
+              <SelectTrigger id="member-civility" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="MME">Madame</SelectItem>
+                <SelectItem value="MR">Monsieur</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="member-name">Nom complet</Label>
             <Input id="member-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Omar Ndiaye" />

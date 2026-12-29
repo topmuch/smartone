@@ -9,6 +9,7 @@ export type ScanResult = {
   personName: string;
   personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON | COMMANDE | EVENT
   memberTypeLabel?: string;
+  civility?: string | null; // civilité pour l'accueil vocal : MME | MR
   logementName: string;
   residenceName: string;
   neighborhood: string;
@@ -65,11 +66,38 @@ export async function processScan(params: {
         ...base,
         kind: "member",
         personName: user.name,
+        civility: user.civility,
         status: "DENIED",
         reason: "Cette personne n'est pas rattachée à cette résidence.",
       };
     }
     const logement = membership.logement;
+    if (logement.qrSuspended) {
+      const scanRefused = await db.scan.create({
+        data: {
+          logementId: logement.id,
+          userId: user.id,
+          personName: user.name,
+          personType: "MEMBER",
+          direction,
+          result: "DENIED",
+          scannedById: guardId,
+          scannedByName: guardName,
+        },
+      });
+      return {
+        ...base,
+        kind: "member",
+        personName: user.name,
+        civility: user.civility,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        status: "DENIED",
+        reason: "Accès suspendu par le syndic pour ce logement — contactez la résidence.",
+        scanId: scanRefused.id,
+      };
+    }
     const scan = await db.scan.create({
       data: {
         logementId: logement.id,
@@ -115,6 +143,7 @@ export async function processScan(params: {
       kind: "member",
       status: "AUTHORIZED",
       personName: user.name,
+      civility: user.civility,
       memberTypeLabel: MEMBER_TYPE_LABELS[membership.type] ?? "Membre",
       logementName: logement.name,
       residenceName: logement.residence.name,
@@ -143,6 +172,20 @@ export async function processScan(params: {
     const expired = invitation.endAt < now || invitation.status === "EXPIRED" || invitation.status === "REVOKED";
     const exhausted = invitation.usedCount >= invitation.maxUses || invitation.status === "USED";
     const notYetValid = invitation.startAt > now;
+
+    if (logement.qrSuspended) {
+      return {
+        ...base,
+        kind: "invitation",
+        personName: invitation.guestName,
+        personType: invitation.type,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        status: "DENIED",
+        reason: "Accès suspendu par le syndic pour ce logement — contactez la résidence.",
+      };
+    }
 
     if (invitation.status === "REVOKED") {
       return {
@@ -319,6 +362,17 @@ export async function processScan(params: {
     });
     if (!staff || !staff.active || staff.residenceId !== residenceId) {
       return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", reason: "Personnel inconnu ou désactivé dans cette résidence." };
+    }
+    const staffSuspended = staff.assignments.some((a) => a.logement.qrSuspended);
+    if (staffSuspended) {
+      return {
+        ...base,
+        kind: "staff",
+        personType: "STAFF",
+        personName: staff.name,
+        status: "DENIED",
+        reason: "Accès suspendu par le syndic pour le logement concerné — contactez la résidence.",
+      };
     }
     const todayDow = now.getDay() === 0 ? 7 : now.getDay(); // 1 = lundi
     const currentHour = now.getHours() + now.getMinutes() / 60;

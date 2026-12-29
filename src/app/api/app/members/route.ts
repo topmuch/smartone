@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   }
   const logement = primary.logement;
 
-  let body: { name?: string; phone?: string; type?: string };
+  let body: { name?: string; phone?: string; type?: string; civility?: string };
   try {
     body = await request.json();
   } catch {
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
   const name = (body.name ?? "").trim();
   const rawPhone = (body.phone ?? "").trim();
   const type = body.type ?? MEMBER_TYPES.CONJOINT;
+  const civility = body.civility === "MME" || body.civility === "MR" ? body.civility : null;
 
   if (name.length < 2) {
     return jsonError("Indiquez le nom du membre (2 caractères minimum).");
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
     }
   } else {
     target = await db.user.create({
-      data: { phone, name, role: "RESIDENT", isVerified: false },
+      data: { phone, name, civility, role: "RESIDENT", isVerified: false },
     });
   }
 

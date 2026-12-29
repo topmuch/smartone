@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Html5Qrcode } from "html5-qrcode";
 import type { ScanResult } from "@/lib/scan";
+import { buildVoiceGreeting, speakFrench } from "@/lib/speech";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,8 @@ import {
   ScanSearch,
   ShieldCheck,
   ShieldX,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { GuardScanDto } from "@/app/guard/types";
 
@@ -82,7 +85,15 @@ function playTone(frequency: number, durationMs: number, type: OscillatorType = 
 }
 
 /** Écran plein-page du résultat de scan (autorisé / refusé / expiré). */
-function ResultScreen({ result, onClose }: { result: ScanResult; onClose: () => void }) {
+function ResultScreen({
+  result,
+  onClose,
+  voiceEnabled,
+}: {
+  result: ScanResult;
+  onClose: () => void;
+  voiceEnabled: boolean;
+}) {
   const feedbackDoneRef = useRef(false);
 
   const theme =
@@ -124,7 +135,11 @@ function ResultScreen({ result, onClose }: { result: ScanResult; onClose: () => 
       navigator.vibrate?.(180);
       playTone(660, 200);
     }
-  }, [result]);
+    // Accueil vocal féminin après le bip (légère pause pour laisser le ton passer).
+    if (voiceEnabled) {
+      window.setTimeout(() => speakFrench(buildVoiceGreeting(result)), 420);
+    }
+  }, [result, voiceEnabled]);
 
   const isEntry = result.direction === "ENTRY";
 
@@ -247,6 +262,7 @@ export default function ScanClient({ residenceName }: { residenceName: string })
   const [result, setResult] = useState<ScanResult | null>(null);
   const [recent, setRecent] = useState<GuardScanDto[]>([]);
   const [recentLoading, setRecentLoading] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const lastScanAtRef = useRef(0);
@@ -273,6 +289,28 @@ export default function ScanClient({ residenceName }: { residenceName: string })
   useEffect(() => {
     void refreshRecent();
   }, [refreshRecent]);
+
+  // Assistant vocal : préférence conservée sur l'appareil du gardien.
+  useEffect(() => {
+    const saved = window.localStorage.getItem("smartone-voice");
+    if (saved === "off") setVoiceEnabled(false);
+    // Précharge la liste des voix (async sur Chrome — évite la première voix par défaut).
+    window.speechSynthesis?.getVoices();
+  }, []);
+
+  function toggleVoice() {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("smartone-voice", next ? "on" : "off");
+      if (next) {
+        // Le premier utterance doit suivre un geste utilisateur (iOS/Chrome) — on prime ici.
+        speakFrench("Assistant vocal activé. Bienvenue !");
+      } else {
+        window.speechSynthesis?.cancel();
+      }
+      return next;
+    });
+  }
 
   // Nettoyage caméra au démontage (protégé contre les setState après unmount).
   useEffect(() => {
@@ -483,17 +521,42 @@ export default function ScanClient({ residenceName }: { residenceName: string })
                 ? "Caméra active — visez le QR code"
                 : `Caméra désactivée · ${residenceName}`}
             </p>
-            {cameraActive ? (
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void stopCamera()}
-                className="h-11 shrink-0 px-4 font-semibold"
+                onClick={toggleVoice}
+                aria-pressed={voiceEnabled}
+                aria-label={voiceEnabled ? "Désactiver l'assistant vocal" : "Activer l'assistant vocal"}
+                className={cn(
+                  "h-11 px-3 font-semibold",
+                  voiceEnabled && "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                )}
               >
-                <CameraOff className="size-4" aria-hidden="true" />
-                Arrêter la caméra
+                {voiceEnabled ? (
+                  <>
+                    <Volume2 className="size-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Voix</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="size-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Voix</span>
+                  </>
+                )}
               </Button>
-            ) : null}
+              {cameraActive ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void stopCamera()}
+                  className="h-11 px-4 font-semibold"
+                >
+                  <CameraOff className="size-4" aria-hidden="true" />
+                  Arrêter la caméra
+                </Button>
+              ) : null}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -597,7 +660,7 @@ export default function ScanClient({ residenceName }: { residenceName: string })
       </Card>
 
       {/* Résultat plein écran */}
-      {result ? <ResultScreen result={result} onClose={closeResult} /> : null}
+      {result ? <ResultScreen result={result} onClose={closeResult} voiceEnabled={voiceEnabled} /> : null}
     </div>
   );
 }

@@ -35,3 +35,18 @@ export function validatePasswordStrength(password: string): string | null {
   }
   return null;
 }
+
+const PWD_WORDS = [
+  "Baobab", "Lion", "Teranga", "Gazelle", "Ocean", "Soleil", "Palmier", "Mango",
+  "Dakar", "Ngor", "Almadies", "Saly", "Yoff", "Toubab", "Lompoul", "Fann",
+] as const;
+
+/**
+ * Mot de passe lisible et transmissible par WhatsApp :
+ * Mot-Mot-XX (ex. « Baobab-Gazelle-42 ») — 8 caractères minimum, lettres + chiffres.
+ */
+export function generateReadablePassword(): string {
+  const pick = () => PWD_WORDS[Math.floor(Math.random() * PWD_WORDS.length)];
+  const digits = () => Math.floor(Math.random() * 100).toString().padStart(2, "0");
+  return `${pick()}-${pick()}-${digits()}`;
+}

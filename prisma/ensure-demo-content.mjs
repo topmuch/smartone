@@ -301,6 +301,53 @@ async function main() {
     console.log(`[demo-content] séjours locatifs : ${created} créé(s)`);
   }
 
+  // ── Logements : complète propriétaire / adresse des logements de démonstration ──
+  // Idempotent : ne touche QUE les logements de démo dont ownerName+ownerPhone+address sont tous vides.
+  const OWNER_FALLBACKS = [
+    { name: "Villa 12", ownerName: "Awa Ndiaye", ownerPhone: "+221776000000", ownerEmail: "resident@smartone.pro", address: "Villa 12, allée des Baobabs, Almadies" },
+    { name: "Villa 7", ownerName: "Karim Diallo", ownerPhone: "+221777000000", ownerEmail: "karim.diallo@smartone.pro", address: "Villa 7, allée des Baobabs, Almadies" },
+    { name: "Villa 21", ownerName: "Sophie Martin", ownerPhone: "+221776500000", ownerEmail: "sophie.martin@smartone.pro", address: "Villa 21, impasse des Flamants, Almadies" },
+    { name: "Appartement A3", ownerName: "Moussa Sarr", ownerPhone: "+221779000000", ownerEmail: "moussa.sarr@smartone.pro", address: "Résidence Almadies 2000, bâtiment A, appartement 3" },
+    { name: "Villa Alba", ownerName: "Alioune Badara", ownerPhone: "+221778000000", ownerEmail: "alioune.badara@smartone.pro", address: "Villa Alba, route de Ngor, lot 12" },
+    { name: "Appartement B2", ownerName: "Ndèye Fall", ownerPhone: "+221779000001", ownerEmail: "ndeye.fall@smartone.pro", address: "Résidence Ngor Les Pins, bâtiment B, appartement 2" },
+  ];
+  let ownersCompleted = 0;
+  for (const fb of OWNER_FALLBACKS) {
+    const logement = allLogements.find((l) => l.name === fb.name);
+    if (!logement) continue;
+    if (!logement.ownerName && !logement.ownerPhone && !logement.address) {
+      await db.logement.update({
+        where: { id: logement.id },
+        data: { ownerName: fb.ownerName, ownerPhone: fb.ownerPhone, ownerEmail: fb.ownerEmail, address: fb.address },
+      });
+      ownersCompleted++;
+    }
+    // Accès principal manquant → rattachement du compte propriétaire (créé au besoin).
+    const primaryCount = await db.logementMember.count({ where: { logementId: logement.id, isPrimary: true } });
+    if (primaryCount === 0) {
+      let ownerUser = await db.user.findUnique({ where: { phone: fb.ownerPhone } });
+      if (!ownerUser) {
+        const emailTaken = await db.user.findUnique({ where: { email: fb.ownerEmail } });
+        ownerUser = emailTaken
+          ?? (await db.user.create({
+              data: {
+                phone: fb.ownerPhone,
+                name: fb.ownerName,
+                email: fb.ownerEmail,
+                civility: fb.ownerName === "Awa Ndiaye" || fb.ownerName === "Sophie Martin" || fb.ownerName === "Ndèye Fall" ? "MME" : "MR",
+                role: "RESIDENT",
+                isVerified: true,
+              },
+            }));
+      }
+      await db.logementMember.create({
+        data: { userId: ownerUser.id, logementId: logement.id, type: "RESIDENT", isPrimary: true },
+      });
+      ownersCompleted++;
+    }
+  }
+  if (ownersCompleted > 0) console.log(`[demo-content] logements complétés (propriétaire + accès) : ${ownersCompleted}`);
+
   console.log("[demo-content] terminé");
 }
 

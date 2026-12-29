@@ -20,7 +20,6 @@ import {
   ShieldAlert,
   ShoppingBag,
   Store,
-  Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
@@ -29,7 +28,6 @@ import { Button } from "@/components/ui/button";
 const NAV_ITEMS = [
   { href: "/manager", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/manager/housings", label: "Logements", icon: DoorOpen, exact: false },
-  { href: "/manager/residents", label: "Résidents", icon: Users, exact: false },
   { href: "/manager/guards", label: "Gardiens", icon: Shield, exact: false },
   { href: "/manager/announcements", label: "Annonces", icon: Megaphone, exact: false },
   { href: "/manager/reports", label: "Signalements", icon: ClipboardList, exact: false },
