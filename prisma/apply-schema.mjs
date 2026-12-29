@@ -91,6 +91,13 @@ try {
   }
 
   // Phase 2 : colonnes manquantes sur les tables existantes.
+  // SQLite refuse ALTER TABLE ADD COLUMN avec un default non constant
+  // (CURRENT_TIMESTAMP etc.) : "Cannot add a column with non-constant
+  // default". On réécrit ces defaults en constante — les nouveaux
+  // enregistrements reçoivent la valeur côté Prisma Client (@default(now())
+  // est appliqué par le client à l'INSERT), la constante ne sert qu'aux
+  // lignes préexistantes. Chaque colonne est isolée par try/catch : une
+  // colonne impossible ne doit JAMAIS avorter la synchronisation des autres.
   const spec = parseColumns(sql);
   const existing = new Set(
     db
@@ -102,6 +109,7 @@ try {
   );
 
   let addedCols = 0;
+  let failedCols = 0;
   for (const [table, cols] of Object.entries(spec)) {
     if (!existing.has(table)) continue; // table créée en phase 1, déjà complète
     const present = new Set(
@@ -114,9 +122,19 @@ try {
         console.warn(`[schema] IGNORÉ ${table}.${name} (NOT NULL sans défaut, ajout manuel requis)`);
         continue;
       }
-      db.exec(`ALTER TABLE "${table}" ADD COLUMN "${name}" ${def}`);
-      console.log(`[schema] Colonne ajoutée: ${table}.${name}`);
-      addedCols++;
+      // Defaults non constants → constante (SQLite limite ALTER ADD COLUMN)
+      const fixedDef = def.replace(
+        /DEFAULT\s+(CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME)/gi,
+        "DEFAULT '1970-01-01 00:00:00'"
+      );
+      try {
+        db.exec(`ALTER TABLE "${table}" ADD COLUMN "${name}" ${fixedDef}`);
+        console.log(`[schema] Colonne ajoutée: ${table}.${name}`);
+        addedCols++;
+      } catch (e) {
+        failedCols++;
+        console.warn(`[schema] Colonne ignorée ${table}.${name} (${e.message.split("\n")[0]})`);
+      }
     }
   }
 
@@ -139,7 +157,7 @@ try {
   console.log(
     `[schema] Schéma appliqué sur ${dbPath} — ${createdTables} table(s) créée(s), ` +
       `${addedCols} colonne(s) ajoutée(s), ${createdIndexes} index (échecs non bloquants: ` +
-      `${failedTables} table(s), ${failedIndexes} index)`
+      `${failedTables} table(s), ${failedCols} colonne(s), ${failedIndexes} index)`
   );
 } catch (err) {
   console.error("[schema] Erreur:", err.message);
