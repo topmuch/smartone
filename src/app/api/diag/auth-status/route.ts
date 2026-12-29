@@ -65,5 +65,57 @@ export async function GET() {
     withEmail,
     residences,
     demoAccounts,
+    liveTables: await liveTables(),
+    probe: await probeRoutes(),
   });
+}
+
+async function liveTables(): Promise<string[]> {
+  try {
+    const rows = await db.$queryRawUnsafe<{ name: string }[]>(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_prisma%' ORDER BY name`
+    );
+    return rows.map((r) => r.name);
+  } catch {
+    return [];
+  }
+}
+
+/** Sonde les requêtes exactes des routes qui renvoient 500 en production. */
+async function probeRoutes(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  try {
+    await db.payment.findMany({ take: 1, orderBy: { createdAt: "desc" } });
+    out.payment_orderBy_createdAt = "OK";
+  } catch (e) {
+    out.payment_orderBy_createdAt = String(e).slice(0, 160);
+  }
+  try {
+    await db.facture.findMany({
+      take: 1,
+      include: { logement: { select: { name: true } }, payments: { orderBy: { createdAt: "desc" } } },
+    });
+    out.facture_include_payments = "OK";
+  } catch (e) {
+    out.facture_include_payments = String(e).slice(0, 160);
+  }
+  try {
+    await db.coursPrestataire.findMany({ take: 1 });
+    out.coursPrestataire = "OK";
+  } catch (e) {
+    out.coursPrestataire = String(e).slice(0, 160);
+  }
+  try {
+    await db.coursPack.findMany({ take: 1 });
+    out.coursPack = "OK";
+  } catch (e) {
+    out.coursPack = String(e).slice(0, 160);
+  }
+  try {
+    await db.coursReservation.findMany({ take: 1 });
+    out.coursReservation = "OK";
+  } catch (e) {
+    out.coursReservation = String(e).slice(0, 160);
+  }
+  return out;
 }
