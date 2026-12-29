@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ShieldX,
   Square,
+  Utensils,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -332,6 +333,12 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <Link href="/school/eleves">
               <Users className="size-4" aria-hidden="true" />
               Élèves
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="h-11">
+            <Link href="/school/cantine-bus">
+              <Utensils className="size-4" aria-hidden="true" />
+              Cantine &amp; Bus
             </Link>
           </Button>
           <Button asChild variant="outline" className="h-11 border-emerald-300 text-emerald-700 hover:bg-emerald-50">

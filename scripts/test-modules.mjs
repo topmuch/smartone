@@ -13,6 +13,8 @@ function check(label, ok, extra = "") {
   if (ok) pass++; else fail++;
 }
 
+const show = (v) => JSON.stringify(v ?? null).slice(0, 130);
+
 async function api(cookie, method, path, body, opts = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
@@ -190,6 +192,48 @@ const elevesAll = await api(directeur, "GET", `/api/school/eleves?orgId=${school
 const eleve2Id = elevesAll.data?.eleves?.find((e) => e.firstName === "Omar")?.id;
 const absence = eleve1Id ? await api(parent, "POST", `/api/school/absences`, { orgId: schoolId, eleveId: eleve1Id, date: "2026-12-30", motif: "Rendez-vous médical" }) : null;
 check("parent déclare une absence", Boolean(absence?.status === 200), JSON.stringify(absence?.data ?? null).slice(0, 100));
+
+// ─── 6.5 CANTINE ────────────────────────────────────────────
+const c0 = await api(gardien, "POST", `/api/school/scan-cantine`, { orgId: schoolId, code: carte2 });
+check("cantine refusée sans abonnement", c0.data?.status === "REFUSED", show(c0.data));
+const moisCourant = new Date().toISOString().slice(0, 7);
+const abonnement = eleve2Id ? await api(directeur, "POST", `/api/school/cantine`, { orgId: schoolId, eleveId: eleve2Id, type: "MENSUEL", mois: moisCourant }) : null;
+check("abonnement mensuel créé", [200, 201].includes(abonnement?.status ?? 0) && abonnement?.data?.abonnement?.statut === "ACTIVE", show(abonnement?.data));
+const abonnementBad = await api(directeur, "POST", `/api/school/cantine`, { orgId: schoolId, eleveId: eleve2Id, type: "MENSUEL" });
+check("abonnement mensuel sans mois refusé", abonnementBad.status === 400, show(abonnementBad.data));
+const c1 = await api(gardien, "POST", `/api/school/scan-cantine`, { orgId: schoolId, code: carte2 });
+check("cantine acceptée avec abonnement actif", c1.data?.status === "ACCEPTED" && c1.data?.abonnement?.type === "MENSUEL", show(c1.data));
+const c2 = await api(gardien, "POST", `/api/school/scan-cantine`, { orgId: schoolId, code: carte2 });
+check("double-service refusé le même jour", c2.data?.status === "REFUSED" && String(c2.data?.reason).includes("déjà"), JSON.stringify(c2.data).slice(0, 120));
+const cList = await api(directeur, "GET", `/api/school/cantine?orgId=${schoolId}`);
+check("cantine GET : compteurs + repas du jour", cList.status === 200 && cList.data?.compteurs?.servis >= 1, show(cList.data?.compteurs));
+const cForbidden = await api(parent, "GET", `/api/school/cantine?orgId=${schoolId}`);
+check("parent bloqué sur la gestion cantine", cForbidden.status === 403, `status=${cForbidden.status}`);
+
+// ─── 6.6 BUS SCOLAIRE ───────────────────────────────────────
+const busCreate = await api(directeur, "POST", `/api/school/bus`, { orgId: schoolId, action: "create-bus", name: "Bus Almadies", chauffeur: "Modou Fall", phone: "770000000" });
+const busIdT = busCreate.data?.bus?.id;
+check("bus créé", [200, 201].includes(busCreate.status) && Boolean(busIdT), show(busCreate.data));
+const b0 = await api(gardien, "POST", `/api/school/scan-bus`, { orgId: schoolId, code: carte2, busId: busIdT });
+check("montée bus refusée sans affectation", b0.data?.status === "REFUSED" && String(b0.data?.reason).includes("pas affecté"), show(b0.data));
+const assign = eleve2Id ? await api(directeur, "POST", `/api/school/bus`, { orgId: schoolId, action: "assign", busId: busIdT, eleveId: eleve2Id, arret: "Almadies rond-point" }) : null;
+check("élève affecté au bus", [200, 201].includes(assign?.status ?? 0), show(assign?.data));
+const b1 = await api(gardien, "POST", `/api/school/scan-bus`, { orgId: schoolId, code: carte2, busId: busIdT });
+check("montée bus acceptée (MONTÉE)", b1.data?.status === "ACCEPTED" && b1.data?.sens === "MONTÉE", show(b1.data));
+const b2 = await api(gardien, "POST", `/api/school/scan-bus`, { orgId: schoolId, code: carte2, busId: busIdT });
+check("descente bus enregistrée (DESCENTE)", b2.data?.status === "ACCEPTED" && b2.data?.sens === "DESCENTE", show(b2.data));
+const b3 = await api(gardien, "POST", `/api/school/scan-bus`, { orgId: schoolId, code: carte2 });
+check("scan bus sans sélection refusé", b3.status === 400, show(b3.data));
+const busList = await api(gardien, "GET", `/api/school/bus?orgId=${schoolId}`);
+check("gardien lit la flotte (lecture seule)", busList.status === 200 && (busList.data?.buses?.length ?? 0) >= 1, show(busList.data?.compteurs));
+const busForbidden = await api(gardien, "POST", `/api/school/bus`, { orgId: schoolId, action: "create-bus", name: "Pirate" });
+check("gardien bloqué à l'écriture du bus", busForbidden.status === 403, `status=${busForbidden.status}`);
+const busUnassign = busIdT && eleve2Id ? await api(directeur, "GET", `/api/school/bus?orgId=${schoolId}`) : null;
+const affId = busUnassign?.data?.buses?.[0]?.affectations?.[0]?.id;
+const unassign = affId ? await api(directeur, "POST", `/api/school/bus`, { orgId: schoolId, action: "unassign", affectationId: affId }) : null;
+check("désaffectation élève", [200, 201].includes(unassign?.status ?? 0), show(unassign?.data));
+const reassign = eleve2Id ? await api(directeur, "POST", `/api/school/bus`, { orgId: schoolId, action: "assign", busId: busIdT, eleveId: eleve2Id, arret: "Almadies rond-point" }) : null;
+check("réaffectation (remonte l'arrêt)", [200, 201].includes(reassign?.status ?? 0), "");
 
 // ─── 7. SMART BUSINESS ──────────────────────────────────────
 const boutiques = await api(patron, "GET", `/api/business/boutiques?orgId=${bizId}`);

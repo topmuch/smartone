@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Html5Qrcode } from "html5-qrcode";
 import {
   AlertTriangle,
+  BusFront,
   Camera,
   CameraOff,
   Loader2,
@@ -16,6 +17,7 @@ import {
   ScanSearch,
   ShieldCheck,
   ShieldX,
+  Utensils,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,6 +43,7 @@ import {
 } from "../school-client";
 
 type Direction = "ENTRY" | "EXIT";
+type Mode = "standard" | "cantine" | "bus";
 
 type ScanApiResponse = {
   status?: "ACCEPTED" | "REFUSED" | "ATTENTE_TUTEUR";
@@ -48,6 +51,11 @@ type ScanApiResponse = {
   eleve?: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string } | null;
   jour?: { entreeAt: string | null; sortieAt: string | null };
   tuteurs?: { id: string; name: string; phone: string; relation: string; photoUrl: string; peutRecuperer: boolean }[];
+  abonnement?: { type: string; mois: string | null } | null;
+  repasAt?: string;
+  bus?: { id: string; name: string } | null;
+  arret?: string | null;
+  sens?: "MONTÉE" | "DESCENTE";
   alerts?: string[];
   error?: string;
 };
@@ -72,6 +80,9 @@ export default function VigileClient() {
   const [orgName, setOrgName] = useState("");
 
   const [direction, setDirection] = useState<Direction>("ENTRY");
+  const [mode, setMode] = useState<Mode>("standard");
+  const [buses, setBuses] = useState<{ id: string; name: string }[]>([]);
+  const [busId, setBusId] = useState("");
   const [pending, setPending] = useState<PendingExit | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
@@ -127,6 +138,32 @@ export default function VigileClient() {
     );
   }, []);
 
+  // Liste des buses (mode Bus) — le gardien lit la flotte, le directeur la gère.
+  useEffect(() => {
+    if (mode !== "bus" || !orgId) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/school/bus?orgId=${orgId}`);
+        if (!res.ok || !alive) return;
+        const data = (await res.json()) as { buses: { id: string; name: string }[] };
+        setBuses(data.buses ?? []);
+        setBusId((current) => (data.buses.some((b) => b.id === current) ? current : (data.buses[0]?.id ?? "")));
+      } catch {
+        // Silencieux : réessai au prochain changement de mode.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [mode, orgId]);
+
+  const endpointOf = useCallback((m: Mode): string => {
+    if (m === "cantine") return "/api/school/scan-cantine";
+    if (m === "bus") return "/api/school/scan-bus";
+    return "/api/school/scan";
+  }, []);
+
   const submitScan = useCallback(
     async (rawCode: string, method: "QR_STATIQUE" | "MANUEL") => {
       const code = rawCode.trim();
@@ -138,17 +175,24 @@ export default function VigileClient() {
       submittingRef.current = true;
       setSubmitting(true);
       const currentPending = pendingRef.current;
+      const activeMode: Mode = currentPending ? "standard" : mode;
+      const payload =
+        activeMode === "cantine"
+          ? { orgId, code, method }
+          : activeMode === "bus"
+            ? { orgId, code, method, busId }
+            : {
+                orgId,
+                code,
+                direction: currentPending ? "EXIT" : direction,
+                ...(currentPending ? { eleveId: currentPending.eleveId } : {}),
+                method,
+              };
       try {
-        const res = await fetch("/api/school/scan", {
+        const res = await fetch(endpointOf(activeMode), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orgId,
-            code,
-            direction: currentPending ? "EXIT" : direction,
-            ...(currentPending ? { eleveId: currentPending.eleveId } : {}),
-            method,
-          }),
+          body: JSON.stringify(payload),
         });
         const data = (await res.json().catch(() => null)) as ScanApiResponse | null;
         if (!res.ok || !data?.status) {
@@ -165,7 +209,11 @@ export default function VigileClient() {
           data.eleve ? `${data.eleve.firstName} ${data.eleve.lastName}` : code.slice(0, 20);
         const detail =
           data.status === "ACCEPTED"
-            ? `${effDir === "ENTRY" ? "Entrée" : "Sortie"} enregistrée`
+            ? activeMode === "cantine"
+              ? "Repas accepté"
+              : activeMode === "bus"
+                ? `Bus ${data.bus?.name ?? ""} · ${data.sens ?? ""}`.trim()
+                : `${effDir === "ENTRY" ? "Entrée" : "Sortie"} enregistrée`
             : data.status === "ATTENTE_TUTEUR"
               ? "Sortie en attente du tuteur"
               : (data.reason ?? "Refusé");
@@ -182,7 +230,7 @@ export default function VigileClient() {
         if (!unmountedRef.current) setSubmitting(false);
       }
     },
-    [direction, orgId, pushLog]
+    [busId, direction, endpointOf, mode, orgId, pushLog]
   );
 
   useEffect(() => {
@@ -316,7 +364,89 @@ export default function VigileClient() {
         ) : null}
       </div>
 
-      {/* Boutons ENTRÉE / SORTIE */}
+      {/* Mode de scan : standard (entrée/sortie), cantine, bus */}
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mode du scan">
+        {(
+          [
+            { key: "standard", label: "Entrée / Sortie", Icon: ScanLine },
+            { key: "cantine", label: "Cantine", Icon: Utensils },
+            { key: "bus", label: "Bus", Icon: BusFront },
+          ] as const
+        ).map(({ key, label, Icon }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              if (pendingRef.current) {
+                toast.error("Terminez d'abord la sortie en attente.");
+                return;
+              }
+              setMode(key);
+            }}
+            disabled={Boolean(pending)}
+            aria-pressed={!pending && mode === key}
+            className={cn(
+              "flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl border-2 text-xs font-bold transition-colors disabled:opacity-50",
+              !pending && mode === key
+                ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                : "border-stone-200 bg-white text-stone-500 hover:bg-stone-50"
+            )}
+          >
+            <Icon className="size-4" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "bus" && !pending ? (
+        <Card className="gap-3 py-4">
+          <CardContent className="px-4">
+            <div className="flex items-center gap-3">
+              <BusFront className="size-5 shrink-0 text-emerald-700" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">Bus scanné</p>
+                <p className="text-xs text-muted-foreground">Le scan alterne montée / descente pour chaque bus.</p>
+              </div>
+            </div>
+            {buses.length === 0 ? (
+              <p className="mt-2 text-sm text-amber-800">
+                Aucun bus créé — le directeur doit ajouter la flotte dans « Cantine &amp; Bus ».
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {buses.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBusId(b.id)}
+                    aria-pressed={busId === b.id}
+                    className={cn(
+                      "rounded-full border-2 px-3 py-1.5 text-sm font-bold transition-colors",
+                      busId === b.id
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-stone-200 bg-white text-stone-600"
+                    )}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {mode === "cantine" && !pending ? (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-bold">Mode cantine</p>
+          <p className="text-xs">
+            Le repas est accepté si l&apos;élève a un abonnement actif (mensuel ou pass du jour) et n&apos;a pas déjà été servi aujourd&apos;hui.
+          </p>
+        </div>
+      ) : null}
+
+      {/* Boutons ENTRÉE / SORTIE — uniquement en mode standard */}
+      {mode === "standard" ? (
       <div className="grid grid-cols-2 gap-3" role="group" aria-label="Sens du passage">
         <button
           type="button"
@@ -349,6 +479,7 @@ export default function VigileClient() {
           SORTIE
         </button>
       </div>
+      ) : null}
 
       {pending ? (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
@@ -405,7 +536,11 @@ export default function VigileClient() {
                       <ScanLine className="size-8 text-emerald-400" aria-hidden="true" />
                     </span>
                     <p className="max-w-xs text-sm text-emerald-100/80">
-                      Présentez la carte QR de l&apos;élève (ELV-…) ou du tuteur (TUT-…) devant la caméra.
+                      {mode === "cantine"
+                        ? "Présentez la carte QR de l'élève (ELV-…) pour le repas cantine."
+                        : mode === "bus"
+                          ? "Présentez la carte QR de l'élève (ELV-…) pour la montée ou la descente du bus."
+                          : "Présentez la carte QR de l'élève (ELV-…) ou du tuteur (TUT-…) devant la caméra."}
                     </p>
                     <Button type="button" onClick={() => void startCamera()} className="h-12 px-6 text-base font-semibold">
                       <Camera className="size-5" aria-hidden="true" />
@@ -419,7 +554,7 @@ export default function VigileClient() {
           <div className="mt-3 flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-muted-foreground" aria-live="polite">
               {cameraActive
-                ? `Caméra active — visez le QR (${effectiveDirection === "ENTRY" ? "entrée" : "sortie"})`
+                ? `Caméra active — visez le QR (${mode === "cantine" ? "cantine" : mode === "bus" ? `bus ${buses.find((b) => b.id === busId)?.name ?? ""}`.trim() : effectiveDirection === "ENTRY" ? "entrée" : "sortie"})`
                 : "Caméra désactivée"}
             </p>
             {cameraActive ? (
@@ -448,7 +583,7 @@ export default function VigileClient() {
               value={manualCode}
               onChange={(event) => setManualCode(event.target.value)}
               placeholder="ELV-4X9K2Q ou TUT-… (saisie manuelle)"
-              aria-label="Code carte élève ou QR tuteur"
+              aria-label={mode === "cantine" ? "Code carte élève (cantine)" : mode === "bus" ? "Code carte élève (bus)" : "Code carte élève ou QR tuteur"}
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
@@ -498,7 +633,7 @@ export default function VigileClient() {
       </Card>
 
       {/* Résultat plein écran */}
-      {result ? <ResultScreen result={result} direction={resultDirection} onClose={closeResult} /> : null}
+      {result ? <ResultScreen result={result} direction={resultDirection} mode={pending ? "standard" : mode} onClose={closeResult} /> : null}
     </div>
   );
 }
@@ -506,10 +641,12 @@ export default function VigileClient() {
 function ResultScreen({
   result,
   direction,
+  mode,
   onClose,
 }: {
   result: ScanApiResponse;
   direction: Direction;
+  mode: Mode;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -528,10 +665,31 @@ function ResultScreen({
 
   const theme =
     result.status === "ACCEPTED"
-      ? { wrap: "border-emerald-500 bg-emerald-50", icon: "bg-emerald-600", title: "text-emerald-800", titleText: direction === "ENTRY" ? "Entrée enregistrée" : "Sortie confirmée", Icon: ShieldCheck }
+      ? {
+          wrap: "border-emerald-500 bg-emerald-50",
+          icon: "bg-emerald-600",
+          title: "text-emerald-800",
+          titleText:
+            mode === "cantine"
+              ? "Repas accepté"
+              : mode === "bus"
+                ? result.sens === "DESCENTE"
+                  ? "Descente enregistrée"
+                  : "Montée enregistrée"
+                : direction === "ENTRY"
+                  ? "Entrée enregistrée"
+                  : "Sortie confirmée",
+          Icon: ShieldCheck,
+        }
       : result.status === "ATTENTE_TUTEUR"
         ? { wrap: "border-amber-500 bg-amber-50", icon: "bg-amber-500", title: "text-amber-800", titleText: "Attente du tuteur", Icon: AlertTriangle }
-        : { wrap: "border-red-500 bg-red-50", icon: "bg-red-600", title: "text-red-800", titleText: "Accès refusé", Icon: ShieldX };
+        : {
+            wrap: "border-red-500 bg-red-50",
+            icon: "bg-red-600",
+            title: "text-red-800",
+            titleText: mode === "standard" ? "Accès refusé" : "Scan refusé",
+            Icon: ShieldX,
+          };
 
   const eleve = result.eleve;
   const name = eleve ? `${eleve.firstName} ${eleve.lastName}` : "Élève inconnu";
@@ -566,8 +724,20 @@ function ResultScreen({
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-stone-700">
-              {direction === "ENTRY" ? <LogIn className="size-3.5" aria-hidden="true" /> : <LogOut className="size-3.5" aria-hidden="true" />}
-              {direction === "ENTRY" ? "Entrée" : "Sortie"} · {formatHeureDakar(new Date().toISOString())}
+              {mode === "cantine" ? (
+                <Utensils className="size-3.5" aria-hidden="true" />
+              ) : mode === "bus" ? (
+                <BusFront className="size-3.5" aria-hidden="true" />
+              ) : direction === "ENTRY" ? (
+                <LogIn className="size-3.5" aria-hidden="true" />
+              ) : (
+                <LogOut className="size-3.5" aria-hidden="true" />
+              )}
+              {mode === "cantine"
+                ? `Cantine · ${formatHeureDakar(new Date().toISOString())}`
+                : mode === "bus"
+                  ? `${result.bus?.name ?? "Bus"}${result.sens ? ` · ${result.sens}` : ""}`
+                  : `${direction === "ENTRY" ? "Entrée" : "Sortie"} · ${formatHeureDakar(new Date().toISOString())}`}
             </span>
             {eleve?.carteCode ? (
               <span className="rounded-full border border-stone-200 bg-white px-2.5 py-0.5 font-mono text-xs text-stone-600">
@@ -575,6 +745,15 @@ function ResultScreen({
               </span>
             ) : null}
           </div>
+
+          {mode === "cantine" && result.abonnement ? (
+            <p className="mt-1 text-xs font-medium text-stone-600">
+              Abonnement {result.abonnement.type === "MENSUEL" ? `mensuel (${result.abonnement.mois})` : "journalier"}
+            </p>
+          ) : null}
+          {mode === "bus" && result.arret ? (
+            <p className="mt-1 text-xs font-medium text-stone-600">Arrêt : {result.arret}</p>
+          ) : null}
 
           {result.jour?.entreeAt ? (
             <p className="mt-2 text-sm text-stone-700">
