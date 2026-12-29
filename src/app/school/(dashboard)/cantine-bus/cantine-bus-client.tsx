@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BusFront, ForkKnife, Loader2, Plus, Trash2, Utensils } from "lucide-react";
@@ -25,7 +24,7 @@ import {
   loadStoredOrgId,
   storeOrgId,
   type SchoolOrg,
-} from "../school-client";
+} from "../../school-client";
 
 type Abonnement = {
   id: string;
@@ -561,15 +560,10 @@ export default function CantineBusClient() {
         </TabsContent>
       </Tabs>
 
-      <div className="flex items-center justify-between pb-4">
-        <Button asChild variant="outline">
-          <Link href="/school">Retour au tableau</Link>
-        </Button>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ForkKnife className="size-3.5" aria-hidden="true" />
-          Le vigile scanne en mode « Cantine » ou « Bus » depuis son poste.
-        </div>
-      </div>
+      <p className="flex items-center justify-center gap-2 pb-4 text-xs text-muted-foreground">
+        <ForkKnife className="size-3.5" aria-hidden="true" />
+        Le vigile scanne en mode « Cantine » ou « Bus » depuis son poste.
+      </p>
     </div>
   );
 }

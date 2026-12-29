@@ -58,7 +58,7 @@ import {
   loadStoredOrgId,
   storeOrgId,
   type SchoolOrg,
-} from "../school-client";
+} from "../../school-client";
 
 type TuteurDto = {
   id: string;
@@ -517,9 +517,6 @@ export default function ElevesClient() {
               ))}
             </SelectContent>
           </Select>
-          <Button asChild variant="outline" className="h-11">
-            <Link href="/school">Retour au tableau</Link>
-          </Button>
           <Button variant="outline" className="h-11" onClick={openClasses}>
             <BookOpen className="size-4" aria-hidden="true" />
             Classes

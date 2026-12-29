@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
   BadgeCheck,
   Loader2,
   MapPin,
@@ -37,7 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, formatTime } from "@/lib/utils";
-import { useBusinessOrg } from "../use-orgs";
+import { useBusinessOrg } from "../../use-orgs";
 
 type EmployeRow = {
   id: string;
@@ -281,7 +279,7 @@ export default function EmployesClient() {
 
   if (orgsLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Loader2 className="size-8 animate-spin text-emerald-700" aria-hidden="true" />
       </div>
     );
@@ -289,7 +287,7 @@ export default function EmployesClient() {
 
   if (denied || !orgId) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Card className="max-w-md py-6">
           <CardContent className="text-center text-sm text-muted-foreground">
             Accès réservé aux Patrons et Managers Smart Business.
@@ -302,21 +300,19 @@ export default function EmployesClient() {
   const formatFcfa = (n: number) => `${n.toLocaleString("fr-FR")} FCFA`;
 
   return (
-    <div className="min-h-screen bg-white pb-10">
-      <header className="sticky top-0 z-30 border-b border-stone-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-3">
-          <Button asChild variant="ghost" size="icon" aria-label="Retour au dashboard" className="size-9 shrink-0">
-            <Link href="/business">
-              <ArrowLeft className="size-5" aria-hidden="true" />
-            </Link>
-          </Button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-extrabold leading-tight">Employés</h1>
-            <p className="truncate text-xs text-muted-foreground">{orgs.find((o) => o.id === orgId)?.name}</p>
-          </div>
+    <div className="mx-auto max-w-4xl space-y-5 pb-6">
+      {/* En-tête — même gabarit que le tableau de bord syndic */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Employés &amp; boutiques</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {orgs.find((o) => o.id === orgId)?.name} — équipes, pointeuses et identifiants.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {orgs.length > 1 ? (
             <Select value={orgId} onValueChange={setOrgId}>
-              <SelectTrigger aria-label="Changer d'organisation" className="h-9 w-44">
+              <SelectTrigger aria-label="Changer d'organisation" className="h-11 w-full sm:w-52">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -328,18 +324,16 @@ export default function EmployesClient() {
               </SelectContent>
             </Select>
           ) : null}
-          <Button onClick={openCreate} size="sm" className="h-9 gap-1.5">
+          <Button onClick={openCreate} className="h-11 gap-1.5">
             <UserPlus className="size-4" aria-hidden="true" />
             Ajouter
           </Button>
         </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl space-y-5 px-4 pt-4">
+      </div>
         {/* Boutiques */}
         <section aria-label="Boutiques" className="space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-bold text-stone-900">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold">
               <Store className="size-4 text-emerald-700" aria-hidden="true" />
               Boutiques ({boutiques.length})
             </h2>
@@ -377,7 +371,7 @@ export default function EmployesClient() {
 
         {/* Employés */}
         <section aria-label="Liste des employés" className="space-y-2">
-          <h2 className="flex items-center gap-1.5 text-sm font-bold text-stone-900">
+          <h2 className="flex items-center gap-1.5 text-sm font-bold">
             <Users className="size-4 text-emerald-700" aria-hidden="true" />
             Employés ({employes.length})
           </h2>
@@ -406,7 +400,7 @@ export default function EmployesClient() {
                     <Card className="py-3 transition-colors hover:border-emerald-300">
                       <CardContent className="space-y-1.5 px-4">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-bold text-stone-900">
+                          <p className="truncate text-sm font-bold">
                             {e.name}
                             {!e.active ? <span className="ml-1.5 font-normal text-muted-foreground">(désactivé)</span> : null}
                           </p>
@@ -443,8 +437,7 @@ export default function EmployesClient() {
             </div>
           )}
         </section>
-      </main>
-
+  
       {/* Dialog employé */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">

@@ -41,9 +41,13 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Script anti-FOUC : applique le thème mémorisé avant le premier rendu.
+  const themeInit = `(function(){try{var t=localStorage.getItem("smartone-theme");var d=t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches);if(d){document.documentElement.classList.add("dark");document.documentElement.style.colorScheme="dark";}}catch(e){}})();`;
+
   return (
     <html lang="fr" suppressHydrationWarning>
       <body className="min-h-screen antialiased">
+        <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInit }} />
         {children}
         <Toaster position="top-center" richColors />
         <ServiceWorkerRegistrar />

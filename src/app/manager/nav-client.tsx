@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import { ThemeToggle } from "@/components/smartone/ThemeToggle";
 import { Button } from "@/components/ui/button";
 
 const NAV_ITEMS = [
@@ -98,11 +99,14 @@ export function ManagerShell({
           <Link href="/" aria-label="SmartOne — accueil">
             <SmartOneLogo dark className="scale-90 origin-left" />
           </Link>
-          {hasResidence && (
-            <span className="max-w-[45%] truncate rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
-              {residenceName}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {hasResidence && (
+              <span className="max-w-[45%] truncate rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
+                {residenceName}
+              </span>
+            )}
+            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+          </div>
         </div>
         <nav aria-label="Navigation syndic" className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV_ITEMS.map((item) => {
@@ -164,6 +168,10 @@ export function ManagerShell({
           })}
         </nav>
         <div className="space-y-1 border-t border-sidebar-border px-3 py-4">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1">
+            <span className="text-xs font-medium text-sidebar-foreground/60">Thème</span>
+            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+          </div>
           <Link
             href="/"
             className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"

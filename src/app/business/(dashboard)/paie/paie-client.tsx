@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
-  ArrowLeft,
   Calculator,
   Clock,
   Download,
@@ -26,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, formatDate } from "@/lib/utils";
-import { useBusinessOrg } from "../use-orgs";
+import { useBusinessOrg } from "../../use-orgs";
 
 type PeriodeLight = {
   id: string;
@@ -143,7 +141,7 @@ export default function PaieClient() {
 
   if (orgsLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Loader2 className="size-8 animate-spin text-emerald-700" aria-hidden="true" />
       </div>
     );
@@ -151,7 +149,7 @@ export default function PaieClient() {
 
   if (denied || !orgId) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Card className="max-w-md py-6">
           <CardContent className="space-y-2 text-center">
             <ReceiptText className="mx-auto size-10 text-stone-400" aria-hidden="true" />
@@ -168,36 +166,31 @@ export default function PaieClient() {
   const totalCharge = lignes.reduce((sum, l) => sum + l.montantTotal, 0);
 
   return (
-    <div className="min-h-screen bg-white pb-12">
-      <header className="sticky top-0 z-30 border-b border-stone-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-3">
-          <Button asChild variant="ghost" size="icon" aria-label="Retour au dashboard" className="size-9 shrink-0">
-            <Link href="/business">
-              <ArrowLeft className="size-5" aria-hidden="true" />
-            </Link>
-          </Button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-extrabold leading-tight">Paie du mois</h1>
-            <p className="truncate text-xs text-muted-foreground">{orgs.find((o) => o.id === orgId)?.name}</p>
-          </div>
-          {orgs.length > 1 ? (
-            <Select value={orgId} onValueChange={setOrgId}>
-              <SelectTrigger aria-label="Changer d'organisation" className="h-9 w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {orgs.map((o) => (
-                  <SelectItem key={o.id} value={o.id}>
-                    {o.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
+    <div className="mx-auto max-w-4xl space-y-4 pb-6">
+      {/* En-tête — même gabarit que le tableau de bord syndic */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Paie du mois</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {orgs.find((o) => o.id === orgId)?.name} — pointages, heures et montants en FCFA.
+          </p>
         </div>
-      </header>
+        {orgs.length > 1 ? (
+          <Select value={orgId} onValueChange={setOrgId}>
+            <SelectTrigger aria-label="Changer d'organisation" className="h-11 w-full sm:w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {orgs.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+      </div>
 
-      <main className="mx-auto max-w-4xl space-y-4 px-4 pt-4">
         {/* Sélection + calcul */}
         <Card className="py-4">
           <CardContent className="space-y-3 px-4">
@@ -351,7 +344,6 @@ export default function PaieClient() {
             </p>
           </CardContent>
         </Card>
-      </main>
-    </div>
+      </div>
   );
 }

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
-import SchoolDashboardClient from "./school-dashboard-client";
+import SchoolDashboardClient from "../school-dashboard-client";
 
 export const metadata = {
   title: "Smart School — Tableau de bord",

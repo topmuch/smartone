@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { runSweep } from "@/lib/sweep";
-import DashboardClient from "./dashboard-client";
+import DashboardClient from "../dashboard-client";
 
 export const metadata = { title: "Smart Business" };
 

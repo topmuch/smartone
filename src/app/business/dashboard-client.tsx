@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
   AlertTriangle,
-  CalendarRange,
   ClipboardList,
   Clock,
   DoorClosed,
@@ -13,7 +11,6 @@ import {
   Loader2,
   LogIn,
   LogOut,
-  ReceiptText,
   RefreshCw,
   ShieldCheck,
   ShieldAlert,
@@ -107,16 +104,16 @@ const REASON_LABELS: Record<string, string> = {
 
 function Compteur({ label, value, icon: Icon, accent }: { label: string; value: number | string; icon: React.ComponentType<{ className?: string }>; accent: string }) {
   return (
-    <Card className="py-4">
-      <CardContent className="flex items-center gap-3 px-4">
-        <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", accent)}>
-          <Icon className="size-5" aria-hidden="true" />
-        </span>
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className="text-2xl font-bold leading-tight">{value}</p>
+          <p className="mt-1.5 text-3xl font-bold tracking-tight">{value}</p>
         </div>
-      </CardContent>
+        <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", accent)}>
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </div>
     </Card>
   );
 }
@@ -185,7 +182,7 @@ export default function DashboardClient() {
 
   if (orgsLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Loader2 className="size-8 animate-spin text-emerald-700" aria-hidden="true" />
       </div>
     );
@@ -193,7 +190,7 @@ export default function DashboardClient() {
 
   if (denied || !orgId) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-white p-6">
+      <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
         <Card className="max-w-md py-6">
           <CardContent className="space-y-2 text-center">
             <ShieldAlert className="mx-auto size-10 text-amber-600" aria-hidden="true" />
@@ -211,59 +208,32 @@ export default function DashboardClient() {
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? "";
 
   return (
-    <div className="min-h-screen bg-white pb-10">
-      {/* En-tête */}
-      <header className="sticky top-0 z-30 border-b border-stone-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-5xl px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-                <Store className="size-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h1 className="truncate text-base font-extrabold leading-tight">Smart Business</h1>
-                <p className="truncate text-xs text-muted-foreground">{orgName}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <nav aria-label="Sections du module" className="flex items-center gap-1.5">
-                <Button asChild variant="outline" size="sm" className="h-9 gap-1.5">
-                  <Link href="/business/employes">
-                    <Users className="size-4" aria-hidden="true" />
-                    Employés
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" size="sm" className="h-9 gap-1.5">
-                  <Link href="/business/paie">
-                    <ReceiptText className="size-4" aria-hidden="true" />
-                    Paie
-                  </Link>
-                </Button>
-              </nav>
-            </div>
-          </div>
-          {orgs.length > 1 ? (
-            <div className="mt-2.5">
-              <Select value={orgId} onValueChange={setOrgId}>
-                <SelectTrigger aria-label="Changer d'organisation" className="h-9 w-full sm:w-72">
-                  <SelectValue placeholder="Organisation" />
-                </SelectTrigger>
-                <SelectContent>
-                  {orgs.map((o) => (
-                    <SelectItem key={o.id} value={o.id}>
-                      {o.name} ({o.roleLabel})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
+    <div className="mx-auto max-w-6xl space-y-6 pb-6">
+      {/* En-tête — même gabarit que le tableau de bord syndic */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Tableau de bord</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {orgName} — boutiques, pointages et alertes du jour, actualisés en direct.
+          </p>
         </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl space-y-4 px-4 pt-4">
+        {orgs.length > 1 ? (
+          <Select value={orgId} onValueChange={setOrgId}>
+            <SelectTrigger aria-label="Changer d'organisation" className="h-11 w-full sm:w-72">
+              <SelectValue placeholder="Organisation" />
+            </SelectTrigger>
+            <SelectContent>
+              {orgs.map((o) => (
+                <SelectItem key={o.id} value={o.id}>
+                  {o.name} ({o.roleLabel})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+      </div>
         {/* Compteurs */}
-        <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Compteur label="Boutiques ouvertes" value={`${data?.compteurs.boutiquesOuvertes ?? 0}/${data?.compteurs.boutiquesTotal ?? 0}`} icon={DoorOpen} accent="bg-emerald-100 text-emerald-700" />
           <Compteur label="Employés présents" value={`${data?.compteurs.employesPresents ?? 0}/${data?.compteurs.employesTotal ?? 0}`} icon={Users} accent="bg-emerald-100 text-emerald-700" />
           <Compteur label="Retards du jour" value={data?.compteurs.retards ?? 0} icon={Clock} accent="bg-amber-100 text-amber-700" />
@@ -273,7 +243,7 @@ export default function DashboardClient() {
         {/* Dernières alertes */}
         {data && data.alertes.length > 0 ? (
           <section aria-label="Dernières alertes" className="space-y-2">
-            <h2 className="text-sm font-bold text-stone-900">Dernières alertes</h2>
+            <h2 className="text-sm font-bold">Dernières alertes</h2>
             {data.alertes.map((a) => (
               <Card key={a.id} className="border-amber-200 bg-amber-50 py-3">
                 <CardContent className="flex items-start gap-2.5 px-4">
@@ -311,11 +281,11 @@ export default function DashboardClient() {
             {loading && !data ? (
               <div className="space-y-2">
                 {[0, 1].map((i) => (
-                  <div key={i} className="h-28 animate-pulse rounded-xl bg-stone-100" />
+                  <div key={i} className="h-28 animate-pulse rounded-xl bg-muted" />
                 ))}
               </div>
             ) : data && data.boutiques.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-stone-200 p-6 text-center text-sm text-muted-foreground">
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                 Aucune boutique pour le moment. Ajoutez vos boutiques depuis l&apos;écran Employés ou demandez au créateur de l&apos;organisation.
               </p>
             ) : (
@@ -327,12 +297,16 @@ export default function DashboardClient() {
                     key={b.id}
                     className={cn(
                       "border-2 py-4 transition-colors",
-                      ouverte ? "border-emerald-500 bg-emerald-50/60" : probleme ? "border-red-400 bg-red-50/60" : "border-stone-200"
+                      ouverte
+                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30"
+                        : probleme
+                          ? "border-red-400 bg-red-50/60 dark:bg-red-950/30"
+                          : "border-border"
                     )}
                   >
                     <CardContent className="space-y-2 px-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="truncate text-base font-bold text-stone-900">{b.name}</h3>
+                        <h3 className="truncate text-base font-bold">{b.name}</h3>
                         <Badge
                           className={cn(
                             "shrink-0 gap-1",
@@ -355,13 +329,13 @@ export default function DashboardClient() {
                       {b.employesPresents.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
                           {b.employesPresents.map((n) => (
-                            <span key={n} className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+                            <span key={n} className="rounded-full border border-emerald-200 bg-card px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
                               {n}
                             </span>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-xs text-stone-500">Personne dans la boutique</p>
+                        <p className="text-xs text-muted-foreground">Personne dans la boutique</p>
                       )}
                       {b.alerte ? (
                         <p className="flex items-center gap-1.5 rounded-lg bg-red-100 px-2.5 py-1.5 text-xs font-semibold text-red-800">
@@ -380,7 +354,7 @@ export default function DashboardClient() {
           {/* Employés du jour */}
           <TabsContent value="employes" className="mt-3 space-y-2">
             {data && data.employesDuJour.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-stone-200 p-6 text-center text-sm text-muted-foreground">
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                 Aucun employé enregistré. Créez vos employés depuis l&apos;écran Employés.
               </p>
             ) : (
@@ -390,7 +364,7 @@ export default function DashboardClient() {
                   <Card key={e.id} className="py-3">
                     <CardContent className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-stone-900">
+                        <p className="truncate text-sm font-bold">
                           {e.name}
                           {e.poste ? <span className="font-normal text-muted-foreground"> · {e.poste}</span> : null}
                         </p>
@@ -491,15 +465,15 @@ export default function DashboardClient() {
             {journalLoading && journal.length === 0 ? (
               <div className="space-y-2">
                 {[0, 1, 2].map((i) => (
-                  <div key={i} className="h-14 animate-pulse rounded-xl bg-stone-100" />
+                  <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />
                 ))}
               </div>
             ) : journal.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-stone-200 p-6 text-center text-sm text-muted-foreground">
+              <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                 Aucun scan sur cette période — les pointages et refus apparaîtront ici.
               </p>
             ) : (
-              <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200">
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
                 {journal.map((s) => {
                   const refuse = s.result === "REFUSED";
                   return (
@@ -519,7 +493,7 @@ export default function DashboardClient() {
                         )}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-stone-900">{s.personName}</p>
+                        <p className="truncate text-sm font-semibold">{s.personName}</p>
                         <p className="truncate text-xs text-muted-foreground">
                           {s.uniteName ?? "Boutique"} · {formatTime(s.serverTime)} · {s.method === "QR_ROTATIF" ? "Pointeuse" : s.method === "QR_UNITE" ? "Téléphone" : s.method}
                           {s.scannerName ? ` · par ${s.scannerName}` : ""}
@@ -537,23 +511,6 @@ export default function DashboardClient() {
             )}
           </TabsContent>
         </Tabs>
-
-        {/* Accès patron aux autres écrans */}
-        <section className="grid grid-cols-2 gap-3 pt-2">
-          <Button asChild variant="outline" className="h-12 justify-start gap-2">
-            <Link href="/business/employes">
-              <Users className="size-4" aria-hidden="true" />
-              Gérer les employés
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="h-12 justify-start gap-2">
-            <Link href="/business/paie">
-              <CalendarRange className="size-4" aria-hidden="true" />
-              Paie du mois
-            </Link>
-          </Button>
-        </section>
-      </main>
     </div>
   );
 }

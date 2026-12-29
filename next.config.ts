@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Pas de badge dev flottant : il chevauche la sidebar des dashboards en développement.
+  devIndicators: false,
   typescript: {
     ignoreBuildErrors: false,
   },

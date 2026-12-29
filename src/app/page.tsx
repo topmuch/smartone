@@ -19,6 +19,8 @@ import {
   Camera,
   ArrowRight,
   ChevronRight,
+  GraduationCap,
+  Store,
 } from "lucide-react";
 
 const features = [
@@ -102,12 +104,13 @@ export default function LandingPage() {
     <div className="flex min-h-screen flex-col bg-background">
       {/* ── Header ── */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#052a1f]/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between px-4 sm:px-6">
           <SmartOneLogo dark />
           <nav className="hidden items-center gap-6 text-sm font-medium text-emerald-100/80 md:flex">
             <a href="#fonctionnalites" className="transition-colors hover:text-amber-300">Fonctionnalités</a>
             <a href="#roles" className="transition-colors hover:text-amber-300">Rôles</a>
             <a href="#comment" className="transition-colors hover:text-amber-300">Comment ça marche</a>
+            <a href="#connexion" className="transition-colors hover:text-amber-300">Connexions</a>
             <a href="#quartiers" className="transition-colors hover:text-amber-300">Dakar</a>
           </nav>
           <Link
@@ -130,7 +133,7 @@ export default function LandingPage() {
                 "radial-gradient(circle at 20% 30%, #fbbf24 0, transparent 30%), radial-gradient(circle at 80% 70%, #10b981 0, transparent 40%)",
             }}
           />
-          <div className="relative mx-auto grid max-w-6xl gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:py-24">
+          <div className="relative mx-auto grid max-w-[1600px] gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:py-24">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-200">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
@@ -149,7 +152,7 @@ export default function LandingPage() {
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
-                  href="/login"
+                  href="/login/resident"
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3.5 font-bold text-[#3a2c0a] shadow-xl shadow-amber-500/25 transition-all hover:scale-[1.02] hover:bg-amber-400"
                 >
                   <Smartphone className="h-5 w-5" />
@@ -233,7 +236,7 @@ export default function LandingPage() {
 
           {/* Bandeau quartiers */}
           <div id="quartiers" className="relative border-t border-white/10 bg-[#031a13]">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-8 gap-y-2 px-4 py-4 text-sm font-semibold text-emerald-100/60">
+            <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-center gap-x-8 gap-y-2 px-4 py-4 text-sm font-semibold text-emerald-100/60">
               <span className="text-amber-400/80">Déployé à Dakar :</span>
               {["Almadies", "Ngor", "Mermoz", "Fann", "Yoff", "Ouakam", "Virage"].map((q) => (
                 <span key={q}>{q}</span>
@@ -242,8 +245,67 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* ── Connexions séparées : résident / école / commerce ── */}
+        <section id="connexion" className="mx-auto max-w-[1600px] px-4 py-20 sm:px-6">
+          <div className="mx-auto max-w-2xl text-center">
+            <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">Trois produits, une plateforme</span>
+            <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">Choisissez votre espace de connexion</h2>
+            <p className="mt-4 text-lg text-muted-foreground">
+              Résidents, écoles et commerces ont chacun leur page dédiée — un seul compte
+              email et mot de passe suffit.
+            </p>
+          </div>
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            {[
+              {
+                icon: Building2,
+                name: "Smart Cité",
+                audience: "Résidents, familles & syndics",
+                desc: "QR d'accès à la résidence, alerte enfant rentré, invités et livreurs, vie de la résidence.",
+                href: "/login/resident",
+                cta: "Connexion résident",
+              },
+              {
+                icon: GraduationCap,
+                name: "Smart School",
+                audience: "Écoles, enseignants & parents",
+                desc: "Présences par scan QR, journal infalsifiable, messagerie vocale entre l'école et les parents.",
+                href: "/login/ecole",
+                cta: "Connexion école",
+              },
+              {
+                icon: Store,
+                name: "Smart Business",
+                audience: "Commerces & boutiques",
+                desc: "Ouverture des boutiques en direct, pointage QR avec GPS et selfie, paie du mois automatique.",
+                href: "/login/commerce",
+                cta: "Connexion commerce",
+              },
+            ].map((p) => (
+              <div
+                key={p.name}
+                className="flex flex-col rounded-2xl border border-border bg-card p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg"
+              >
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-amber-300">
+                  <p.icon className="h-6 w-6" />
+                </span>
+                <h3 className="mt-4 text-lg font-bold">{p.name}</h3>
+                <p className="mt-0.5 text-sm font-semibold text-emerald-700">{p.audience}</p>
+                <p className="mt-2 flex-1 leading-relaxed text-muted-foreground">{p.desc}</p>
+                <Link
+                  href={p.href}
+                  className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 font-bold text-white shadow-lg shadow-emerald-700/20 transition-all hover:scale-[1.02] hover:bg-emerald-600"
+                >
+                  {p.cta}
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* ── Fonctionnalités ── */}
-        <section id="fonctionnalites" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <section id="fonctionnalites" className="mx-auto max-w-[1600px] px-4 py-20 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">Fonctionnalités MVP</span>
             <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">
@@ -272,7 +334,7 @@ export default function LandingPage() {
 
         {/* ── Rôles ── */}
         <section id="roles" className="bg-[#f4f1e8] py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
               <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">5 rôles</span>
               <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">
@@ -294,7 +356,7 @@ export default function LandingPage() {
         </section>
 
         {/* ── Comment ça marche ── */}
-        <section id="comment" className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <section id="comment" className="mx-auto max-w-[1600px] px-4 py-20 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <span className="text-sm font-bold uppercase tracking-widest text-emerald-600">Comment ça marche</span>
             <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">Trois minutes pour tout comprendre</h2>
@@ -353,7 +415,7 @@ export default function LandingPage() {
 
       {/* ── Footer collé en bas ── */}
       <footer className="mt-auto border-t border-white/10 bg-[#031a13] text-emerald-100/70">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-6 sm:flex-row sm:px-6">
+        <div className="mx-auto flex max-w-[1600px] flex-col items-center justify-between gap-4 px-4 py-6 sm:flex-row sm:px-6">
           <SmartOneLogo dark />
           <p className="text-xs">SAS SmartOne · Dakar, Sénégal · Résidences connectées</p>
           <div className="flex gap-4 text-sm">

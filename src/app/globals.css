@@ -77,6 +77,14 @@
   --sidebar-ring: #34d399;
 }
 
+/* Mode clair / sombre : natives scrollbars, champs et calendriers suivent le thème */
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

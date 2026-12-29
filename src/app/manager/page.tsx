@@ -201,7 +201,7 @@ export default async function ManagerDashboardPage() {
                         <TableCell>
                           <span
                             className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                              entry ? "text-emerald-700" : "text-amber-700"
+                              entry ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
                             }`}
                           >
                             {entry ? <LogIn className="h-3.5 w-3.5" /> : <LogOut className="h-3.5 w-3.5" />}

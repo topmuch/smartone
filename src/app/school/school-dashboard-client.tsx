@@ -7,15 +7,15 @@ import { toast } from "sonner";
 import {
   BadgeCheck,
   BookOpen,
-  GraduationCap,
   Link2Off,
+  LogOut,
   Mic,
   PauseCircle,
   ScanLine,
   ShieldCheck,
   ShieldX,
   Square,
-  Utensils,
+  UserX,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -87,6 +87,34 @@ type MessageVocal = {
 };
 
 const STATUT_LABELS: Record<string, string> = { ABSENT: "Absent", PRESENT: "Présent", SORTI: "Sorti" };
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  accent,
+  valueClass,
+}: {
+  label: string;
+  value: string | number;
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+  valueClass?: string;
+}) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+          <p className={cn("mt-1.5 text-3xl font-bold tracking-tight", valueClass)}>{value}</p>
+        </div>
+        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+          <Icon className="h-5 w-5" />
+        </span>
+      </div>
+    </Card>
+  );
+}
 
 function StatutBadge({ eleve }: { eleve: EleveRow }) {
   if (eleve.declareAbsence) return <Badge className="bg-amber-100 text-amber-800 border-amber-200">Absence déclarée</Badge>;
@@ -295,17 +323,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
   const integrity = data?.integrity;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      {/* En-tête */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* En-tête — même gabarit que le tableau de bord syndic */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <GraduationCap className="h-6 w-6 text-emerald-700" aria-hidden="true" />
-            Smart School
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight">Tableau de bord</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Bonjour {userName} — {currentOrg?.organisation.name ?? "école"}
-            {currentOrg?.role === "ENSEIGNANT" ? " (consultation)" : ""}
+            {currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.
+            {currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -329,19 +354,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               ))}
             </SelectContent>
           </Select>
-          <Button asChild variant="outline" className="h-11">
-            <Link href="/school/eleves">
-              <Users className="size-4" aria-hidden="true" />
-              Élèves
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="h-11">
-            <Link href="/school/cantine-bus">
-              <Utensils className="size-4" aria-hidden="true" />
-              Cantine &amp; Bus
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="h-11 border-emerald-300 text-emerald-700 hover:bg-emerald-50">
+          <Button asChild className="h-11 bg-emerald-600 text-white hover:bg-emerald-700">
             <Link href="/school/vigile">
               <ScanLine className="size-4" aria-hidden="true" />
               Scanner
@@ -350,24 +363,24 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         </div>
       </div>
 
-      {/* Compteurs + intégrité */}
-      <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card className="p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Élèves</p>
-          <p className="mt-1 text-3xl font-bold">{data?.compteurs.total ?? "—"}</p>
-        </Card>
-        <Card className="border-emerald-200 bg-emerald-50 p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-emerald-700">Présents</p>
-          <p className="mt-1 text-3xl font-bold text-emerald-800">{data?.compteurs.presents ?? "—"}</p>
-        </Card>
-        <Card className="border-red-200 bg-red-50 p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-red-700">Absents</p>
-          <p className="mt-1 text-3xl font-bold text-red-800">{data?.compteurs.absents ?? "—"}</p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Sortis</p>
-          <p className="mt-1 text-3xl font-bold">{data?.compteurs.sortis ?? "—"}</p>
-        </Card>
+      {/* Compteurs — cartes statistiques type syndic */}
+      <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-stone-100 text-stone-700" />
+        <StatCard
+          label="Présents"
+          value={data?.compteurs.presents ?? "—"}
+          icon={BadgeCheck}
+          accent="bg-emerald-100 text-emerald-700"
+          valueClass="text-emerald-700 dark:text-emerald-400"
+        />
+        <StatCard
+          label="Absents"
+          value={data?.compteurs.absents ?? "—"}
+          icon={UserX}
+          accent="bg-red-100 text-red-700"
+          valueClass="text-red-700 dark:text-red-400"
+        />
+        <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-amber-100 text-amber-700" />
       </section>
 
       <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
