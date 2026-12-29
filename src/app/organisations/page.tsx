@@ -35,6 +35,20 @@ const PRODUCT: Record<string, { href: string; label: string; desc: string; icon:
   },
 };
 
+/** Écran d'accueil par rôle : chaque responsable arrive directement dans SON espace. */
+function accueilParRole(role: string, type: string): string | null {
+  if (type === "SCHOOL") {
+    if (role === "PARENT") return "/school/parent";
+    if (role === "GARDIEN") return "/school/vigile";
+    return "/school";
+  }
+  if (type === "BUSINESS") {
+    if (role === "EMPLOYE") return "/business/employe";
+    return "/business";
+  }
+  return null;
+}
+
 export default async function OrganisationsPage() {
   const user = await getAuthorizedUser([]);
   if (!user) redirect("/login?next=/organisations");
@@ -102,8 +116,9 @@ export default async function OrganisationsPage() {
           const product = PRODUCT[c.organisation.type];
           if (!product) return null;
           const Icon = product.icon;
+          const href = accueilParRole(c.role, c.organisation.type) ?? product.href;
           return (
-            <Link key={c.membreId} href={product.href} className="block">
+            <Link key={c.membreId} href={href} className="block">
               <Card className={`transition-transform active:scale-[0.99] ${product.classes}`}>
                 <CardContent className="flex items-center justify-between gap-3 p-5">
                   <div className="flex min-w-0 items-center gap-3">

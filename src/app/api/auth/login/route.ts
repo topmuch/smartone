@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
+import { normalizePhone } from "@/lib/utils";
 import { createSession, homeForRole } from "@/lib/auth";
+import { syncParentAccess } from "@/core/school";
 import { normalizeEmail, verifyPassword } from "@/lib/passwords";
 
 /**
@@ -82,8 +84,12 @@ export async function POST(request: Request) {
 
   await createSession(user.id);
 
+  // Liaison parent : fiches tuteur créées par le directeur avant le compte du parent
+  await syncParentAccess(user.id);
+
   const membershipCount = await db.logementMember.count({ where: { userId: user.id } });
-  const needsOnboarding = user.role === "RESIDENT" && membershipCount === 0;
+  const orgCount = await db.membreOrganisation.count({ where: { userId: user.id, status: "ACTIVE" } });
+  const needsOnboarding = user.role === "RESIDENT" && membershipCount === 0 && orgCount === 0;
 
   return jsonOk({
     role: user.role,

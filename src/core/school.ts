@@ -386,3 +386,44 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
     console.error("[sweep] Alerte école échouée:", e);
   }
 }
+
+// ─────────────────────────────────────────────────────────────
+// LIAISON PARENT ↔ COMPTE (appelée à la connexion).
+// Les tuteurs sont créés par le directeur AVANT que le parent n'ait un compte.
+// À la première connexion du parent (OTP), on rattache donc les fiches tuteur
+// dont le téléphone correspond, puis on crée l'adhésion PARENT dans les écoles
+// concernées : le parent voit l'école dans « Mes organisations » et le journal
+// de ses enfants dans la PWA.
+// ─────────────────────────────────────────────────────────────
+export async function syncParentAccess(userId: string): Promise<void> {
+  try {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { phone: true } });
+    if (!user) return;
+
+    const linked = await db.tuteur.updateMany({
+      where: { phone: user.phone, userId: null },
+      data: { userId },
+    });
+    if (linked.count === 0) return;
+
+    const liens = await db.tuteur.findMany({
+      where: { userId },
+      select: { eleve: { select: { organisationId: true } } },
+    });
+    const orgIds = [...new Set(liens.map((l) => l.eleve.organisationId))];
+    for (const orgId of orgIds) {
+      const exists = await db.membreOrganisation.findUnique({
+        where: { organisationId_userId: { organisationId: orgId, userId } },
+        select: { id: true },
+      });
+      if (!exists) {
+        await db.membreOrganisation
+          .create({ data: { organisationId: orgId, userId, role: "PARENT" } })
+          .catch(() => undefined);
+      }
+    }
+  } catch (e) {
+    // Best-effort : la connexion ne doit jamais échouer à cause de la liaison.
+    console.error("[auth] Liaison parent échouée:", e);
+  }
+}
