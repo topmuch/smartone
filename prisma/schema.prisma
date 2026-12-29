@@ -25,6 +25,12 @@ model Residence {
   users         User[]
   subscription  Subscription?
   espaces       Espace[]
+  boutiques     Boutique[]
+  evenements    Evenement[]
+  groupes       Groupe[]
+  sondages      Sondage[]
+  securiteEvenements SecuriteEvenement[]
+  commandes     Commande[]
 }
 
 model Logement {
@@ -56,6 +62,13 @@ model Logement {
   coursReservations CoursReservation[]
   coursPacks    CoursPack[]
   sosAlertes    SosAlerte[]
+  maisonDevices MaisonDevice[]
+  maisonEvenements MaisonEvenement[]
+  commandes     Commande[]
+  commandesRecurrentes CommandeRecurrente[]
+  sejours       Sejour[]
+  vehicules     Vehicule[]
+  sondageVotes  SondageVote[]
 
   @@index([residenceId])
 }
@@ -83,6 +96,16 @@ model User {
   sosAlertes    SosAlerte[]
   doctorServices  Service[]       @relation("doctorUser")
   pushSubscriptions PushSubscription[]
+  commandes       Commande[]
+  assistantMessages AssistantMessage[]
+  eventInscriptions EvenementInscription[]
+  groupMemberships  GroupeMembre[]
+  sondageVotes      SondageVote[]
+  vehicules         Vehicule[]
+  sejoursPossedes   Sejour[]
+  evenementsCrees   Evenement[] @relation("evenementsCrees")
+  groupesCrees      Groupe[]    @relation("groupesCrees")
+  sondagesCrees     Sondage[]   @relation("sondagesCrees")
 
   @@index([role])
 }
@@ -184,6 +207,7 @@ model Invitation {
   note       String?
   createdAt  DateTime @default(now())
   scans      Scan[]
+  sejours    Sejour[]
 
   @@index([logementId, status])
 }
@@ -444,6 +468,8 @@ model Payment {
   payePar           String?
   payerPhone        String?
   intent            String   @default("FACTURE")
+  commandeId        String?
+  commande          Commande? @relation(fields: [commandeId], references: [id])
   factureId         String?
   facture           Facture? @relation(fields: [factureId], references: [id])
   demandeId         String?
@@ -589,6 +615,8 @@ model SosAlerte {
   authorId        String
   author          User      @relation(fields: [authorId], references: [id])
   message         String? // contexte libre (ex : "malaise")
+  type            String    @default("SANTE") // SANTE | DISCRET | AGRESSION | INCENDIE
+  position        String? // position exacte dans la résidence (villa / zone / GPS)
   statut          String    @default("ACTIVE")
   prisEnChargePar String?
   prisEnChargeAt  DateTime?
@@ -615,4 +643,355 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 8 — MAISON INTELLIGENTE CONNECTÉE
+// ═════════════════════════════════════════════════════════════
+
+// Types : PORTE | PORTAIL | ALARME | CAMERA | CLIM | EAU | LUMIERES
+// États : PORTE VERROUILLEE/OUVERTE · PORTAIL FERME/OUVERT · ALARME ACTIVEE/DESACTIVEE
+//         CAMERA EN_LIGNE/HORS_LIGNE · CLIM ALLUMEE/ETEINTE · EAU OUVERTE/COUPEE · LUMIERES ALLUMEES/ETEINTES
+model MaisonDevice {
+  id          String   @id @default(cuid())
+  logementId  String
+  logement    Logement @relation(fields: [logementId], references: [id])
+  name        String
+  type        String
+  state       String
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  evenements  MaisonEvenement[]
+
+  @@unique([logementId, type])
+  @@index([logementId])
+}
+
+// Sources : APP | QR | MODE_ABSENT | GARDIEN — Actions : PORTE_VERROUILLEE, PORTAIL_OUVERT_DISTANT, …
+model MaisonEvenement {
+  id          String        @id @default(cuid())
+  residenceId String
+  logementId  String
+  logement    Logement      @relation(fields: [logementId], references: [id])
+  deviceId    String?
+  device      MaisonDevice? @relation(fields: [deviceId], references: [id])
+  deviceType  String?
+  action      String
+  source      String        @default("APP")
+  userName    String?
+  detail      String?
+  createdAt   DateTime      @default(now())
+
+  @@index([logementId, createdAt])
+  @@index([residenceId, createdAt])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 9 — ASSISTANT IA RÉSIDENCE
+// ═════════════════════════════════════════════════════════════
+
+// Rôle : USER | ASSISTANT
+model AssistantMessage {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  content   String
+  action    String? // action exécutée : RESERVATION_CREEE | PHARMACIE_GARDE | RESUME_MATIN | …
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 10 — MARKETPLACE RÉSIDENCE
+// ═════════════════════════════════════════════════════════════
+
+// Catégories : SUPERETTE | BOULANGERIE | BOUCHERIE | POISSONNERIE | PHARMACIE | AUTRE
+model Boutique {
+  id             String    @id @default(cuid())
+  residenceId    String
+  residence      Residence @relation(fields: [residenceId], references: [id])
+  name           String
+  category       String    @default("SUPERETTE")
+  phone          String?
+  address        String?
+  commissionRate Float     @default(0.07) // 5 à 10 %
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  produits       Produit[]
+  commandes      Commande[]
+  commandesRecurrentes CommandeRecurrente[]
+
+  @@index([residenceId, active])
+}
+
+model Produit {
+  id         String   @id @default(cuid())
+  boutiqueId String
+  boutique   Boutique @relation(fields: [boutiqueId], references: [id])
+  name       String
+  description String?
+  price      Int // FCFA
+  unit       String   @default("unité") // kg, pièce, baguette, botte…
+  stock      Int? // null = illimité
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  lignes     CommandeLigne[]
+
+  @@index([boutiqueId, active])
+}
+
+// Statuts : A_CONFIRMER | PAYEE | EN_PREPARATION | PRETE | EN_LIVRAISON | LIVREE | ANNULEE
+model Commande {
+  id              String        @id @default(cuid())
+  residenceId     String
+  residence       Residence     @relation(fields: [residenceId], references: [id])
+  logementId      String
+  logement        Logement      @relation(fields: [logementId], references: [id])
+  boutiqueId      String
+  boutique        Boutique      @relation(fields: [boutiqueId], references: [id])
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  statut          String        @default("A_CONFIRMER")
+  total           Int // FCFA
+  commission      Int // FCFA — part résidence
+  deliveryQrToken String        @unique // CMD-XXXXXX — scanné par le gardien à l'entrée
+  deliveryNote    String?
+  paymentRef      String?
+  recurrentId     String?
+  recurrente      CommandeRecurrente? @relation(fields: [recurrentId], references: [id])
+  createdAt       DateTime      @default(now())
+  paidAt          DateTime?
+  deliveredAt     DateTime?
+  lignes          CommandeLigne[]
+  payments        Payment[]
+
+  @@index([residenceId, statut])
+  @@index([logementId, statut])
+  @@index([boutiqueId, statut])
+}
+
+model CommandeLigne {
+  id         String   @id @default(cuid())
+  commandeId String
+  commande   Commande @relation(fields: [commandeId], references: [id], onDelete: Cascade)
+  produitId  String?
+  produit    Produit? @relation(fields: [produitId], references: [id])
+  name       String
+  price      Int // FCFA unitaire au moment de la commande
+  qty        Int
+
+  @@index([commandeId])
+}
+
+// Commande récurrente : "Pain + lait tous les matins à 7h"
+model CommandeRecurrente {
+  id         String    @id @default(cuid())
+  logementId String
+  logement   Logement  @relation(fields: [logementId], references: [id])
+  boutiqueId String
+  boutique   Boutique  @relation(fields: [boutiqueId], references: [id])
+  userId     String
+  items      String // JSON [{produitId, qty}]
+  heure      Int       @default(7) // heure de génération (0-23)
+  jours      String    @default("1,2,3,4,5,6,7") // jours actifs (1 = lundi)
+  active     Boolean   @default(true)
+  nextRunAt  DateTime?
+  lastCommandeId String?
+  createdAt  DateTime  @default(now())
+  commandes  Commande[]
+
+  @@index([logementId, active])
+  @@index([nextRunAt])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 11 — COMMUNAUTÉ ET ÉVÉNEMENTS
+// ═════════════════════════════════════════════════════════════
+
+// Catégories : FETE | SPORT | YOGA | VIDE_GRENIER | CULTURE | AUTRE — Statut : ACTIVE | CANCELLED
+model Evenement {
+  id          String   @id @default(cuid())
+  residenceId String
+  residence   Residence @relation(fields: [residenceId], references: [id])
+  createdBy   String
+  author      User     @relation("evenementsCrees", fields: [createdBy], references: [id])
+  title       String
+  description String
+  category    String   @default("AUTRE")
+  location    String
+  date        String // YYYY-MM-DD
+  startMin    Int
+  endMin      Int?
+  capacity    Int? // null = illimité
+  qrToken     String   @unique // EVT-XXXXXX
+  statut      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  inscriptions EvenementInscription[]
+
+  @@index([residenceId, date])
+}
+
+model EvenementInscription {
+  id          String   @id @default(cuid())
+  evenementId String
+  evenement   Evenement @relation(fields: [evenementId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  logementId  String
+  qrCode      String   @unique // EVR-XXXXXX — QR d'entrée événement
+  attended    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@unique([evenementId, userId])
+  @@index([userId])
+}
+
+// Thèmes : SPORT | MAMANS | RUNNING | CULTURE | VOISINS | AUTRE
+model Groupe {
+  id          String   @id @default(cuid())
+  residenceId String
+  residence   Residence @relation(fields: [residenceId], references: [id])
+  name        String
+  theme       String   @default("AUTRE")
+  description String?
+  createdBy   String
+  creator     User     @relation("groupesCrees", fields: [createdBy], references: [id])
+  createdAt   DateTime @default(now())
+  membres     GroupeMembre[]
+
+  @@index([residenceId])
+}
+
+// Rôle dans le groupe : ADMIN | MEMBRE
+model GroupeMembre {
+  id        String  @id @default(cuid())
+  groupId   String
+  groupe    Groupe  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+  role      String  @default("MEMBRE")
+  createdAt DateTime @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+// Sondage du syndic — vote par logement. Statut : OPEN | CLOSED
+model Sondage {
+  id          String    @id @default(cuid())
+  residenceId String
+  residence   Residence @relation(fields: [residenceId], references: [id])
+  createdBy   String
+  author      User      @relation("sondagesCrees", fields: [createdBy], references: [id])
+  question    String
+  options     String // JSON array de strings
+  closesAt    DateTime?
+  statut      String    @default("OPEN")
+  createdAt   DateTime  @default(now())
+  votes       SondageVote[]
+
+  @@index([residenceId, statut])
+}
+
+model SondageVote {
+  id         String  @id @default(cuid())
+  sondageId  String
+  sondage    Sondage @relation(fields: [sondageId], references: [id], onDelete: Cascade)
+  optionIndex Int
+  userId     String
+  user       User    @relation(fields: [userId], references: [id])
+  logementId String
+  logement   Logement @relation(fields: [logementId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([sondageId, logementId]) // un vote par logement
+  @@index([userId])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 12 — SÉCURITÉ AVANCÉE
+// ═════════════════════════════════════════════════════════════
+
+model Vehicule {
+  id          String   @id @default(cuid())
+  residenceId String
+  logementId  String
+  logement    Logement @relation(fields: [logementId], references: [id])
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  plate       String // plaque normalisée (majuscules, sans espaces)
+  model       String?
+  color       String?
+  createdAt   DateTime @default(now())
+
+  @@unique([residenceId, plate])
+  @@index([logementId])
+}
+
+// Types : VEHICULE_RECONNU | VEHICULE_INCONNU | ENTREE_BARIERE | INCIDENT
+// Statuts : INFO | ALERTE | TRAITE
+model SecuriteEvenement {
+  id          String    @id @default(cuid())
+  residenceId String
+  residence   Residence @relation(fields: [residenceId], references: [id])
+  logementId  String?
+  type        String
+  plate       String?
+  position    String? // villa / zone exacte
+  detail      String?
+  statut      String    @default("INFO")
+  handledBy   String?
+  handledByName String?
+  handledAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([residenceId, type, statut])
+  @@index([createdAt])
+}
+
+// ═════════════════════════════════════════════════════════════
+// MODULE 13 — GESTION LOCATIVE ET VISITEURS LONG SÉJOUR
+// ═════════════════════════════════════════════════════════════
+
+// Statuts : A_VENIR | EN_COURS | TERMINE | ANNULE
+// Caution statut : DETENUE | RESTITUEE (null = en attente)
+model Sejour {
+  id             String   @id @default(cuid())
+  residenceId    String
+  logementId     String
+  logement       Logement @relation(fields: [logementId], references: [id])
+  ownerUserId    String
+  owner          User     @relation(fields: [ownerUserId], references: [id])
+  locataireName  String
+  locatairePhone String?
+  startDate      String // YYYY-MM-DD
+  endDate        String // YYYY-MM-DD
+  persons        Int      @default(2)
+  wifiCode       String?
+  caution        Int      @default(0) // FCFA
+  cautionStatut  String?
+  statut         String   @default("A_VENIR")
+  invitationId   String? // QR d'accès temporaire ( Invitation )
+  invitation     Invitation? @relation(fields: [invitationId], references: [id])
+  etatsDesLieux  EtatDesLieux[]
+  createdAt      DateTime @default(now())
+
+  @@index([logementId, statut])
+  @@index([ownerUserId])
+}
+
+// Type : ENTREE | SORTIE — photos JSON array de data URLs
+model EtatDesLieux {
+  id        String   @id @default(cuid())
+  sejourId  String
+  sejour    Sejour   @relation(fields: [sejourId], references: [id], onDelete: Cascade)
+  type      String
+  photos    String   @default("[]")
+  note      String?
+  createdBy String
+  createdAt DateTime @default(now())
+
+  @@index([sejourId])
 }

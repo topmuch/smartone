@@ -1,9 +1,10 @@
 import { db } from "@/lib/db";
-import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
+import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
 import { FACTURE_TYPE_LABELS } from "@/lib/constants";
 import { dateStr, minutesNow } from "@/lib/amenities";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { isPushConfigured } from "@/lib/push";
+import { generateCommandeCode } from "@/lib/qr";
 
 const SWEEP_KEY = "main";
 const SWEEP_INTERVAL_MS = 55_000;
@@ -12,7 +13,8 @@ const SWEEP_INTERVAL_MS = 55_000;
  * Planificateur « lazy » : exécuté à chaque chargement clé des panneaux,
  * throttlé à une exécution par minute via la table SweepState.
  * Traite : rappels réservations (30 min avant), relances factures (J-3 / J / J+5),
- * expiration des petites annonces, dépassements d'horaire du personnel.
+ * expiration des petites annonces, dépassements d'horaire du personnel,
+ * commandes récurrentes marketplace, véhicule inconnu stationné > 2h, fin des séjours locatifs.
  */
 export async function runSweep(): Promise<void> {
   const now = new Date();
@@ -31,6 +33,9 @@ export async function runSweep(): Promise<void> {
     relancesFactures(now),
     expireClassifieds(now),
     staffOvertimeCheck(now),
+    processRecurringCommandes(now),
+    unknownVehicleCheck(now),
+    sejourLifecycle(now),
   ]);
 }
 
@@ -139,5 +144,119 @@ async function staffOvertimeCheck(now: Date) {
         type: "STAFF",
       });
     }
+  }
+}
+
+/** Commandes récurrentes (marketplace) : à l'heure programmée, génère la commande à confirmer. */
+async function processRecurringCommandes(now: Date) {
+  const due = await db.commandeRecurrente.findMany({
+    where: { active: true, nextRunAt: { lte: now } },
+    include: { logement: true, boutique: true },
+  });
+  for (const r of due) {
+    // Marque d'abord le prochain run pour éviter les doublons en cas d'erreur métier
+    const nextRunAt = nextRunFor(r.jours, r.heure, now);
+    await db.commandeRecurrente.update({ where: { id: r.id }, data: { nextRunAt } });
+
+    const items = JSON.parse(r.items || "[]") as { produitId?: string | null; name: string; price: number; qty: number }[];
+    if (items.length === 0) continue;
+    const rate = Math.min(0.10, Math.max(0.05, r.boutique.commissionRate));
+    const total = items.reduce((s, l) => s + l.price * l.qty, 0);
+    const commission = Math.round(total * rate);
+    const token = generateCommandeCode();
+
+    const commande = await db.commande.create({
+      data: {
+        residenceId: r.logement.residenceId,
+        logementId: r.logementId,
+        boutiqueId: r.boutiqueId,
+        userId: r.userId,
+        statut: "A_CONFIRMER",
+        total,
+        commission,
+        deliveryQrToken: token,
+        recurrentId: r.id,
+      },
+    });
+    await db.commandeLigne.createMany({
+      data: items.map((l) => ({ commandeId: commande.id, produitId: l.produitId ?? null, name: l.name, price: l.price, qty: l.qty })),
+    });
+    await db.commandeRecurrente.update({ where: { id: r.id }, data: { lastCommandeId: commande.id } });
+    await notifyUsers({
+      userIds: await memberUserIdsOfLogement(r.logementId),
+      title: "Commande récurrente prête",
+      body: `Votre commande récurrente (${items.map((l) => `${l.qty}× ${l.name}`).join(", ")}) chez ${r.boutique.name} est prête à être payée : ${total.toLocaleString("fr-FR")} FCFA en 1 tap (Wave / Orange Money / espèces) depuis l'onglet Marketplace.`,
+      type: "MARKETPLACE",
+      push: true,
+    });
+  }
+}
+
+/** Prochaine exécution d'une commande récurrente selon les jours/heures programmés. */
+function nextRunFor(jours: string, heure: number, now: Date): Date {
+  const daySet = new Set(jours.split(",").map((n) => Number(n.trim())).filter((n) => n >= 1 && n <= 7));
+  for (let add = 1; add <= 8; add++) {
+    const d = new Date(now.getTime() + add * 86_400_000);
+    const dow = d.getUTCDay() === 0 ? 7 : d.getUTCDay(); // 1 = lundi
+    if (!daySet.has(dow)) continue;
+    d.setUTCHours(heure, 0, 0, 0);
+    if (d.getTime() > now.getTime()) return d;
+  }
+  const fallback = new Date(now.getTime() + 24 * 3_600_000);
+  fallback.setUTCHours(heure, 0, 0, 0);
+  return fallback;
+}
+
+/** Alerte véhicule inconnu stationné depuis plus de 2h dans la résidence. */
+const VEHICULE_INCONNU_ALERT_MS = 2 * 3_600_000;
+async function unknownVehicleCheck(now: Date) {
+  const alerts = await db.securiteEvenement.findMany({
+    where: { type: "VEHICULE_INCONNU", statut: "ALERTE", detail: { not: { contains: "[2h-notifiée]" } }, createdAt: { lt: new Date(now.getTime() - VEHICULE_INCONNU_ALERT_MS) } },
+    take: 20,
+  });
+  for (const alerte of alerts) {
+    await db.securiteEvenement.update({
+      where: { id: alerte.id },
+      data: { detail: `${alerte.detail ?? ""} [2h-notifiée]` },
+    });
+    await notifyUsers({
+      userIds: await staffUserIdsOfResidence(alerte.residenceId),
+      title: "Véhicule inconnu stationné depuis plus de 2h",
+      body: `Le véhicule ${alerte.plate ?? "plaque inconnue"} (${alerte.position ?? "zone non précisée"}) est stationné dans la résidence depuis plus de 2 heures. Vérifiez et gérez depuis le module Sécurité du syndic.`,
+      type: "SECURITY",
+      push: true,
+    });
+  }
+}
+
+/** Séjours locatifs : passage EN_COURS au début, TERMINE + révocation du QR à la fin. */
+async function sejourLifecycle(now: Date) {
+  const today = now.toISOString().slice(0, 10);
+
+  const starting = await db.sejour.findMany({ where: { statut: "A_VENIR", startDate: { lte: today } }, include: { logement: true } });
+  for (const s of starting) {
+    await db.sejour.update({ where: { id: s.id }, data: { statut: "EN_COURS" } });
+    await notifyUsers({
+      userIds: [s.ownerUserId],
+      title: `Séjour démarré : ${s.locataireName}`,
+      body: `Le séjour de ${s.locataireName} dans ${s.logement.name} est en cours (jusqu'au ${s.endDate}). Tous les QR d'accès temporaires sont actifs jusqu'à la fin du séjour.`,
+      type: "SECURITY",
+      push: true,
+    });
+  }
+
+  const ending = await db.sejour.findMany({ where: { statut: "EN_COURS", endDate: { lt: today } }, include: { logement: true } });
+  for (const s of ending) {
+    await db.sejour.update({ where: { id: s.id }, data: { statut: "TERMINE" } });
+    if (s.invitationId) {
+      await db.invitation.update({ where: { id: s.invitationId }, data: { status: "EXPIRED" } }).catch(() => undefined);
+    }
+    await notifyUsers({
+      userIds: [s.ownerUserId],
+      title: `Séjour terminé : ${s.locataireName}`,
+      body: `Le séjour de ${s.locataireName} dans ${s.logement.name} est terminé (${s.endDate}). Tous les accès temporaires (QR entrée, piscine, wifi partagé) ont expiré automatiquement. Réalisez l'état des lieux de sortie et réservez le ménage depuis l'onglet Locations.`,
+      type: "SECURITY",
+      push: true,
+    });
   }
 }

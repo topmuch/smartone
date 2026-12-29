@@ -51,6 +51,31 @@ export function coursQrPayload(qrCode: string) {
   return `${QR_PREFIX}|C:${qrCode}`;
 }
 
+/** QR livreur marketplace : SMART1|O:CMD-XXXXXX — scanné à l'entrée puis à la villa */
+export function commandeQrPayload(qrCode: string) {
+  return `${QR_PREFIX}|O:${qrCode}`;
+}
+
+/** QR inscription événement : SMART1|E:EVR-XXXXXX */
+export function evenementQrPayload(qrCode: string) {
+  return `${QR_PREFIX}|E:${qrCode}`;
+}
+
+export function generateCommandeCode() {
+  const bytes = randomBytes(3).toString("hex").toUpperCase();
+  return `CMD-${bytes}`;
+}
+
+export function generateEvenementToken() {
+  const bytes = randomBytes(3).toString("hex").toUpperCase();
+  return `EVT-${bytes}`;
+}
+
+export function generateInscriptionCode() {
+  const bytes = randomBytes(3).toString("hex").toUpperCase();
+  return `EVR-${bytes}`;
+}
+
 export function generateReservationCode() {
   const bytes = randomBytes(3).toString("hex").toUpperCase();
   return `RES-${bytes}`;
@@ -73,6 +98,8 @@ export type ParsedQr =
   | { kind: "reservation"; code: string }
   | { kind: "staff"; code: string }
   | { kind: "cours"; code: string }
+  | { kind: "commande"; code: string }
+  | { kind: "evenement"; code: string }
   | { kind: "unknown"; raw: string };
 
 /** Parse le contenu d'un QR scanné. Accepte aussi le code brut (INV-..., MAISON-..., RES-...). */
@@ -84,10 +111,14 @@ export function parseQrPayload(raw: string): ParsedQr {
   if (value.startsWith(`${QR_PREFIX}|R:`)) return { kind: "reservation", code: value.slice(QR_PREFIX.length + 3) };
   if (value.startsWith(`${QR_PREFIX}|S:`)) return { kind: "staff", code: value.slice(QR_PREFIX.length + 3) };
   if (value.startsWith(`${QR_PREFIX}|C:`)) return { kind: "cours", code: value.slice(QR_PREFIX.length + 3) };
+  if (value.startsWith(`${QR_PREFIX}|O:`)) return { kind: "commande", code: value.slice(QR_PREFIX.length + 3) };
+  if (value.startsWith(`${QR_PREFIX}|E:`)) return { kind: "evenement", code: value.slice(QR_PREFIX.length + 3) };
   if (value.startsWith("INV-")) return { kind: "invitation", code: value };
   if (value.startsWith("MAISON-")) return { kind: "house", code: value };
   if (value.startsWith("RES-")) return { kind: "reservation", code: value };
   if (value.startsWith("STAFF-")) return { kind: "staff", code: value };
   if (value.startsWith("CRS-")) return { kind: "cours", code: value };
+  if (value.startsWith("CMD-")) return { kind: "commande", code: value };
+  if (value.startsWith("EVR-")) return { kind: "evenement", code: value };
   return { kind: "unknown", raw: value };
 }

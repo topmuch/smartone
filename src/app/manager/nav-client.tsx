@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   BarChart3,
   Building2,
+  CalendarDays,
   ClipboardList,
   Crown,
   DoorOpen,
@@ -17,6 +18,7 @@ import {
   ReceiptText,
   Shield,
   ShieldAlert,
+  ShoppingBag,
   Store,
   Users,
 } from "lucide-react";
@@ -35,6 +37,9 @@ const NAV_ITEMS = [
   { href: "/manager/factures", label: "Factures & paiements", icon: ReceiptText, exact: false },
   { href: "/manager/classifieds", label: "Modération", icon: Store, exact: false },
   { href: "/manager/lessons", label: "Cours à domicile", icon: GraduationCap, exact: false },
+  { href: "/manager/marketplace", label: "Marketplace", icon: ShoppingBag, exact: false },
+  { href: "/manager/community", label: "Communauté", icon: CalendarDays, exact: false },
+  { href: "/manager/security", label: "Sécurité", icon: ShieldAlert, exact: false },
   { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
 ] as const;

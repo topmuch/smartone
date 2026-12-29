@@ -56,7 +56,40 @@ async function main() {
   await db.notification.deleteMany();
   await db.scan.deleteMany();
   await db.shoppingItem.deleteMany();
+  await db.payment.deleteMany();
+  await db.commandeLigne.deleteMany();
+  await db.commande.deleteMany();
+  await db.commandeRecurrente.deleteMany();
+  await db.produit.deleteMany();
+  await db.etatDesLieux.deleteMany();
+  await db.sejour.deleteMany();
+  await db.evenementInscription.deleteMany();
+  await db.evenement.deleteMany();
+  await db.sondageVote.deleteMany();
+  await db.sondage.deleteMany();
+  await db.groupeMembre.deleteMany();
+  await db.groupe.deleteMany();
+  await db.vehicule.deleteMany();
+  await db.securiteEvenement.deleteMany();
+  await db.maisonEvenement.deleteMany();
+  await db.maisonDevice.deleteMany();
+  await db.boutique.deleteMany();
+  await db.assistantMessage.deleteMany();
   await db.invitation.deleteMany();
+  await db.reservationScan.deleteMany();
+  await db.reservation.deleteMany();
+  await db.staffHoraire.deleteMany();
+  await db.staffAssignment.deleteMany();
+  await db.staffMember.deleteMany();
+  await db.coursAvis.deleteMany();
+  await db.coursReservation.deleteMany();
+  await db.coursPack.deleteMany();
+  await db.coursPrestataire.deleteMany();
+  await db.conciergerieMessage.deleteMany();
+  await db.conciergerieDemande.deleteMany();
+  await db.sosAlerte.deleteMany();
+  await db.facture.deleteMany();
+  await db.classified.deleteMany();
   await db.logementMember.deleteMany();
   await db.report.deleteMany();
   await db.announcement.deleteMany();
@@ -65,6 +98,7 @@ async function main() {
   await db.session.deleteMany();
   await db.subscription.deleteMany();
   await db.setting.deleteMany();
+  await db.espace.deleteMany();
   await db.logement.deleteMany();
   await db.user.deleteMany();
   await db.residence.deleteMany();
@@ -350,6 +384,254 @@ async function main() {
       },
     });
   }
+
+  console.log("Espaces communs…");
+  await db.espace.createMany({
+    data: [
+      { residenceId: almadies.id, name: "Piscine centrale", icon: "Waves", capacity: 3, openHour: 7, closeHour: 21, slotMinutes: 120 },
+      { residenceId: almadies.id, name: "Court de tennis", icon: "Volleyball", capacity: 1, openHour: 8, closeHour: 22, slotMinutes: 120 },
+      { residenceId: almadies.id, name: "Salle de fitness", icon: "Dumbbell", capacity: 2, openHour: 6, closeHour: 22, slotMinutes: 120 },
+      { residenceId: almadies.id, name: "Salle de fête", icon: "PartyPopper", capacity: 1, openHour: 10, closeHour: 23, slotMinutes: 240 },
+      { residenceId: ngor.id, name: "Piscine Ngor", icon: "Waves", capacity: 2, openHour: 8, closeHour: 20, slotMinutes: 120 },
+    ],
+  });
+
+  console.log("Maison intelligente — appareils par logement…");
+  const deviceDefaults: { type: string; name: string; state: string }[] = [
+    { type: "PORTE", name: "Porte principale", state: "VERROUILLEE" },
+    { type: "PORTAIL", name: "Portail d'entrée", state: "FERME" },
+    { type: "ALARME", name: "Alarme villa", state: "DESACTIVEE" },
+    { type: "CAMERA", name: "Caméra d'entrée", state: "EN_LIGNE" },
+    { type: "CLIM", name: "Climatisation salon", state: "ETEINTE" },
+    { type: "EAU", name: "Vanne d'eau générale", state: "OUVERTE" },
+  ];
+  for (const logement of [villa12, villa7, villa21, aptA3, villaAlba]) {
+    for (const d of deviceDefaults) {
+      await db.maisonDevice.create({
+        data: { logementId: logement.id, name: d.name, type: d.type, state: d.state },
+      });
+    }
+  }
+  await db.maisonEvenement.createMany({
+    data: [
+      { residenceId: almadies.id, logementId: villa12.id, deviceType: "PORTAIL", action: "PORTAIL_OUVERT", source: "QR", userName: "Yassine (Glovo)", detail: "Ouverture via QR livreur 15 min", createdAt: atTime(daysAgo(2), 12, 40) },
+      { residenceId: almadies.id, logementId: villa12.id, deviceType: "ALARME", action: "ALARME_ACTIVEE", source: "MODE_ABSENT", userName: "Awa Ndiaye", detail: "Mode Absent activé avant le départ famille", createdAt: atTime(daysAgo(2), 7, 20) },
+      { residenceId: almadies.id, logementId: villa12.id, deviceType: "ALARME", action: "ALARME_DESACTIVEE", source: "QR", userName: "Omar Ndiaye", detail: "Retour à la maison", createdAt: atTime(daysAgo(2), 16, 4) },
+    ],
+  });
+
+  console.log("Marketplace — boutiques partenaires de la zone…");
+  const superette = await db.boutique.create({
+    data: {
+      residenceId: almadies.id, name: "Supérette Almadies Center", category: "SUPERETTE",
+      phone: "+221338203455", address: "Route de Ngor, face pharmacie", commissionRate: 0.07,
+    },
+  });
+  const boulangerie = await db.boutique.create({
+    data: {
+      residenceId: almadies.id, name: "Boulangerie Le Fournil", category: "BOULANGERIE",
+      phone: "+221338204410", address: "Route des Almadies, corniche", commissionRate: 0.06,
+    },
+  });
+  const boucherie = await db.boutique.create({
+    data: {
+      residenceId: almadies.id, name: "Boucherie Ba", category: "BOUCHERIE",
+      phone: "+221775520118", address: "Marché des Almadies, allée 2", commissionRate: 0.08,
+    },
+  });
+  const poissonnerie = await db.boutique.create({
+    data: {
+      residenceId: almadies.id, name: "Poissonnerie Soumbédioune Frais", category: "POISSONNERIE",
+      phone: "+221774330920", address: "Route de Ngor, après rond-point", commissionRate: 0.08,
+    },
+  });
+  const pharmacieShop = await db.boutique.create({
+    data: {
+      residenceId: almadies.id, name: "Pharmacie du Littoral", category: "PHARMACIE",
+      phone: "+221338203322", address: "Route de la Corniche, Almadies", commissionRate: 0.05,
+    },
+  });
+  await db.produit.createMany({
+    data: [
+      // Supérette
+      { boutiqueId: superette.id, name: "Riz brisé 25 kg", price: 12500, unit: "sac", stock: 20 },
+      { boutiqueId: superette.id, name: "Lait frais 1 L", price: 1200, unit: "brique", stock: 40 },
+      { boutiqueId: superette.id, name: "Huile végétale 5 L", price: 6500, unit: "bidon", stock: 15 },
+      { boutiqueId: superette.id, name: "Eau Cristine 1,5 L (pack 6)", price: 2100, unit: "pack", stock: 30 },
+      { boutiqueId: superette.id, name: "Œufs frais (plateau 30)", price: 3000, unit: "plateau", stock: 12 },
+      { boutiqueId: superette.id, name: "Café Nescafé 100 g", price: 3500, unit: "pot", stock: 10 },
+      // Boulangerie
+      { boutiqueId: boulangerie.id, name: "Baguette tradition", price: 250, unit: "pièce", stock: 60 },
+      { boutiqueId: boulangerie.id, name: "Pain complet", price: 400, unit: "pièce", stock: 25 },
+      { boutiqueId: boulangerie.id, name: "Croissant", price: 600, unit: "pièce", stock: 30 },
+      { boutiqueId: boulangerie.id, name: "Pain de mie", price: 1500, unit: "paquet", stock: 14 },
+      // Boucherie
+      { boutiqueId: boucherie.id, name: "Bœuf de brousse", price: 5500, unit: "kg", stock: 18 },
+      { boutiqueId: boucherie.id, name: "Poulet fermier", price: 4500, unit: "pièce", stock: 10 },
+      { boutiqueId: boucherie.id, name: "Mouton", price: 6500, unit: "kg", stock: 12 },
+      // Poissonnerie
+      { boutiqueId: poissonnerie.id, name: "Thiof", price: 8000, unit: "kg", stock: 8 },
+      { boutiqueId: poissonnerie.id, name: "Capitaine", price: 6000, unit: "kg", stock: 10 },
+      { boutiqueId: poissonnerie.id, name: "Sardines", price: 2500, unit: "kg", stock: 20 },
+      { boutiqueId: poissonnerie.id, name: "Crevettes roses", price: 12000, unit: "kg", stock: 6 },
+      // Pharmacie
+      { boutiqueId: pharmacieShop.id, name: "Paracétamol 500 mg (16 cp)", price: 1500, unit: "boîte", stock: 40 },
+      { boutiqueId: pharmacieShop.id, name: "Sirop vitamines enfant", price: 3500, unit: "flacon", stock: 20 },
+      { boutiqueId: pharmacieShop.id, name: "Gel hydroalcoolique 250 ml", price: 2000, unit: "flacon", stock: 25 },
+    ],
+  });
+  // Commande récurrente démo : "Pain + lait tous les matins à 7h" — Villa 12
+  const baguette = await db.produit.findFirst({ where: { boutiqueId: boulangerie.id, name: "Baguette tradition" } });
+  const lait = await db.produit.findFirst({ where: { boutiqueId: superette.id, name: "Lait frais 1 L" } });
+  const nextRun = new Date();
+  nextRun.setDate(nextRun.getDate() + 1);
+  nextRun.setHours(7, 0, 0, 0);
+  await db.commandeRecurrente.create({
+    data: {
+      logementId: villa12.id, boutiqueId: boulangerie.id, userId: awa.id,
+      items: JSON.stringify([
+        { produitId: baguette?.id, name: "Baguette tradition", price: 250, qty: 2 },
+        { produitId: lait?.id, name: "Lait frais 1 L", price: 1200, qty: 1 },
+      ]),
+      heure: 7, jours: "1,2,3,4,5,6,7", nextRunAt: nextRun,
+    },
+  });
+
+  console.log("Communauté — événements, groupes, sondage…");
+  const evtFmt = (d: Date) => d.toISOString().slice(0, 10);
+  const evtCode = () => `EVT-${randomBytes(3).toString("hex").toUpperCase()}`;
+  const evtFete = await db.evenement.create({
+    data: {
+      residenceId: almadies.id, createdBy: manager1.id, title: "Fête des voisins",
+      description: "Grillades et jus offerts par le syndic. Apportez une spécialité à partager ! Musique live à partir de 19h.",
+      category: "FETE", location: "Espace vert central", date: evtFmt(daysAhead(3)),
+      startMin: 17 * 60, endMin: 22 * 60, qrToken: evtCode(),
+    },
+  });
+  const evtTennis = await db.evenement.create({
+    data: {
+      residenceId: almadies.id, createdBy: manager1.id, title: "Tournoi de tennis de la résidence",
+      description: "Tournoi en double, niveau libre. Raquettes fournies. Inscription par logement, 16 places.",
+      category: "SPORT", location: "Cour de tennis", date: evtFmt(daysAhead(6)),
+      startMin: 16 * 60, endMin: 19 * 60, capacity: 16, qrToken: evtCode(),
+    },
+  });
+  const evtYoga = await db.evenement.create({
+    data: {
+      residenceId: almadies.id, createdBy: manager1.id, title: "Yoga piscine",
+      description: "Séance de yoga au bord de la piscine avec coach diplômée. Tapis fournis, apportez de l'eau.",
+      category: "YOGA", location: "Piscine centrale", date: evtFmt(daysAhead(2)),
+      startMin: 7 * 60, endMin: 8 * 60, capacity: 15, qrToken: evtCode(),
+    },
+  });
+  await db.evenement.create({
+    data: {
+      residenceId: almadies.id, createdBy: manager1.id, title: "Vide-grenier des résidents",
+      description: "Vendez ce qui dort dans votre garage. Emplacement 2x2 m offert, inscrivez-vous à la guérite.",
+      category: "VIDE_GRENIER", location: "Parking visiteurs", date: evtFmt(daysAhead(12)),
+      startMin: 9 * 60, endMin: 14 * 60, qrToken: evtCode(),
+    },
+  });
+  const evtCode2 = () => `EVR-${randomBytes(3).toString("hex").toUpperCase()}`;
+  await db.evenementInscription.createMany({
+    data: [
+      { evenementId: evtFete.id, userId: awa.id, logementId: villa12.id, qrCode: evtCode2() },
+      { evenementId: evtFete.id, userId: omar.id, logementId: villa12.id, qrCode: evtCode2() },
+      { evenementId: evtFete.id, userId: karim.id, logementId: villa7.id, qrCode: evtCode2() },
+      { evenementId: evtTennis.id, userId: karim.id, logementId: villa7.id, qrCode: evtCode2() },
+      { evenementId: evtYoga.id, userId: sophie.id, logementId: villa21.id, qrCode: evtCode2() },
+    ],
+  });
+  const grpFoot = await db.groupe.create({
+    data: {
+      residenceId: almadies.id, name: "Foot du dimanche", theme: "SPORT",
+      description: "Match amical chaque dimanche 10h au stade Lat Dior. Tous niveaux, après le match : jus de gingembre.",
+      createdBy: karim.id,
+    },
+  });
+  const grpMamans = await db.groupe.create({
+    data: {
+      residenceId: almadies.id, name: "Mamans de la résidence", theme: "MAMANS",
+      description: "Entraide entre mamans : nounous recommandées, covoiturage école, échange de vêtements enfants.",
+      createdBy: awa.id,
+    },
+  });
+  const grpRunning = await db.groupe.create({
+    data: {
+      residenceId: almadies.id, name: "Running Almadies", theme: "RUNNING",
+      description: "Sortie running mardi et jeudi 6h, corniche des Almadies. Départ portail principal, tous niveaux.",
+      createdBy: sophie.id,
+    },
+  });
+  await db.groupeMembre.createMany({
+    data: [
+      { groupId: grpFoot.id, userId: karim.id, role: "ADMIN" },
+      { groupId: grpFoot.id, userId: omar.id },
+      { groupId: grpFoot.id, userId: guard1.id },
+      { groupId: grpMamans.id, userId: awa.id, role: "ADMIN" },
+      { groupId: grpMamans.id, userId: aida.id },
+      { groupId: grpMamans.id, userId: sophie.id },
+      { groupId: grpRunning.id, userId: sophie.id, role: "ADMIN" },
+      { groupId: grpRunning.id, userId: omar.id },
+    ],
+  });
+  const sondage1 = await db.sondage.create({
+    data: {
+      residenceId: almadies.id, createdBy: manager1.id,
+      question: "On repeint le hall en blanc ou beige ?",
+      options: JSON.stringify(["Blanc", "Beige", "Terracotta"]),
+      closesAt: daysAhead(5),
+    },
+  });
+  await db.sondageVote.createMany({
+    data: [
+      { sondageId: sondage1.id, optionIndex: 1, userId: awa.id, logementId: villa12.id },
+      { sondageId: sondage1.id, optionIndex: 0, userId: karim.id, logementId: villa7.id },
+      { sondageId: sondage1.id, optionIndex: 1, userId: sophie.id, logementId: villa21.id },
+    ],
+  });
+
+  console.log("Sécurité — véhicules enregistrés…");
+  await db.vehicule.createMany({
+    data: [
+      { residenceId: almadies.id, logementId: villa12.id, userId: awa.id, plate: "DK-4412-AB", model: "Toyota Land Cruiser", color: "Blanc" },
+      { residenceId: almadies.id, logementId: villa12.id, userId: omar.id, plate: "DK-8177-CD", model: "Hyundai Tucson", color: "Noir" },
+      { residenceId: almadies.id, logementId: villa7.id, userId: karim.id, plate: "DK-2390-CD", model: "Peugeot 3008", color: "Gris" },
+      { residenceId: almadies.id, logementId: villa21.id, userId: sophie.id, plate: "DK-5634-EF", model: "Mercedes Classe A", color: "Argent" },
+    ],
+  });
+
+  console.log("Gestion locative — séjours…");
+  const sejourInv = await db.invitation.create({
+    data: {
+      logementId: villa21.id, guestName: "Claire Dubois (locataire)", qrCode: invCode(), type: "GUEST",
+      startAt: atTime(daysAgo(1), 12, 0), endAt: atTime(daysAhead(4), 12, 0), maxUses: 9999,
+      note: "Séjour Airbnb — accès temporaire villa + piscine",
+    },
+  });
+  await db.sejour.create({
+    data: {
+      residenceId: almadies.id, logementId: villa21.id, ownerUserId: sophie.id,
+      locataireName: "Claire Dubois", locatairePhone: "+33780123456",
+      startDate: evtFmt(daysAgo(1)), endDate: evtFmt(daysAhead(4)), persons: 3,
+      wifiCode: "Almadies-Guest-2026", caution: 100000, statut: "EN_COURS", invitationId: sejourInv.id,
+    },
+  });
+  const sejourInv2 = await db.invitation.create({
+    data: {
+      logementId: villa7.id, guestName: "M. Thierno Diaw (locataire)", qrCode: invCode(), type: "GUEST",
+      startAt: atTime(daysAhead(7), 14, 0), endAt: atTime(daysAhead(12), 10, 0), maxUses: 9999,
+      note: "Séjour meublé — accès temporaire",
+    },
+  });
+  await db.sejour.create({
+    data: {
+      residenceId: almadies.id, logementId: villa7.id, ownerUserId: karim.id,
+      locataireName: "Thierno Diaw", locatairePhone: "+221779990011",
+      startDate: evtFmt(daysAhead(7)), endDate: evtFmt(daysAhead(12)), persons: 2,
+      wifiCode: "Villa7-Wifi", caution: 50000, statut: "A_VENIR", invitationId: sejourInv2.id,
+    },
+  });
 
   console.log("Services…");
   await db.service.createMany({

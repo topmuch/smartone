@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, History, ScanLine, ShieldAlert } from "lucide-react";
+import { ClipboardList, Car, History, ScanLine, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
   { href: "/guard", label: "Scanner", icon: ScanLine, exact: true },
+  { href: "/guard/plate", label: "Plaques", icon: Car, exact: false },
   { href: "/guard/expected", label: "Attendus", icon: ClipboardList, exact: false },
   { href: "/guard/sos", label: "SOS", icon: ShieldAlert, exact: false },
   { href: "/guard/history", label: "Historique", icon: History, exact: false },
@@ -18,7 +19,7 @@ export function GuardNav() {
 
   return (
     <nav aria-label="Navigation guérite" className="border-t border-white/10">
-      <ul className="mx-auto grid w-full max-w-2xl grid-cols-4 px-2">
+      <ul className="mx-auto grid w-full max-w-2xl grid-cols-5 px-2">
         {NAV_LINKS.map((link) => {
           const active = link.exact ? pathname === link.href : pathname.startsWith(link.href);
           const Icon = link.icon;

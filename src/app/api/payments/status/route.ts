@@ -32,10 +32,14 @@ export async function GET(request: Request) {
 }
 
 async function paymentBelongsToUser(
-  payment: { factureId: string | null; demandeId: string | null; coursAuthorId: string | null; coursLogementId: string | null },
+  payment: { factureId: string | null; demandeId: string | null; coursAuthorId: string | null; coursLogementId: string | null; commandeId: string | null },
   userId: string
 ): Promise<boolean> {
   if (payment.coursAuthorId === userId) return true;
+  if (payment.commandeId) {
+    const c = await db.commande.findUnique({ where: { id: payment.commandeId }, select: { userId: true } });
+    if (c && c.userId === userId) return true;
+  }
   if (payment.factureId) {
     const f = await db.facture.findUnique({ where: { id: payment.factureId }, select: { logementId: true } });
     if (f) {

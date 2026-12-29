@@ -4,6 +4,7 @@ import { resolveResidentMemberships } from "../access";
 import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
 import { presenceOfMembers } from "@/lib/scan";
 import { sendSms, isSmsConfigured } from "@/lib/whatsapp";
+import { SOS_TYPE_LABELS } from "@/lib/constants";
 
 /** GET /api/app/sos — alerte active éventuelle + historique de mes logements. */
 export async function GET() {
@@ -33,17 +34,19 @@ export async function GET() {
   });
 }
 
-/** POST /api/app/sos — déclencher une alerte SOS (appui long 3s côté UI). */
+/** POST /api/app/sos — déclencher une alerte SOS V3 (santé, discret, agression, incendie). */
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
 
-  let body: { message?: string; logementId?: string } = {};
+  let body: { message?: string; logementId?: string; type?: string; position?: string; gps?: { lat?: number; lng?: number } } = {};
   try {
     body = await request.json();
   } catch {
     // corps optionnel
   }
+
+  const type = ["SANTE", "DISCRET", "AGRESSION", "INCENDIE"].includes(body.type ?? "") ? body.type! : "SANTE";
 
   const memberships = await resolveResidentMemberships(user.id);
   if (memberships.length === 0) return jsonError("Aucun logement rattaché.", 403);
@@ -57,12 +60,20 @@ export async function POST(request: Request) {
   const existing = await db.sosAlerte.findFirst({ where: { logementId: logement.id, statut: { in: ["ACTIVE", "TAKEN"] } } });
   if (existing) return jsonOk({ ok: true, id: existing.id, alreadyActive: true });
 
+  // Position exacte : GPS navigateur si capté, sinon villa + zone de la résidence
+  const gpsUrl = body.gps?.lat != null && body.gps?.lng != null
+    ? `https://maps.google.com/?q=${body.gps.lat},${body.gps.lng}`
+    : null;
+  const exactPosition = body.position?.trim() || null;
+
   const alerte = await db.sosAlerte.create({
     data: {
       residenceId: logement.residenceId,
       logementId: logement.id,
       authorId: user.id,
       message: body.message?.trim() || null,
+      type,
+      position: exactPosition,
     },
   });
 
@@ -77,13 +88,17 @@ export async function POST(request: Request) {
 
   const gps = logement.latitude != null && logement.longitude != null
     ? `https://maps.google.com/?q=${logement.latitude},${logement.longitude}`
-    : null;
-  const location = gps
-    ? `Position GPS : ${gps}`
-    : `Adresse : ${logement.residence.name}, ${logement.residence.neighborhood} — ${logement.residence.address}`;
+    : gpsUrl;
+  const location = [
+    exactPosition ? `Position exacte : ${exactPosition} (${logement.name})` : `Position : ${logement.name}, ${logement.residence.name} (${logement.residence.neighborhood})`,
+    gps ? `GPS : ${gps}` : null,
+    `Adresse : ${logement.residence.address}`,
+  ].filter(Boolean).join(" — ");
 
+  const typeLabel = SOS_TYPE_LABELS[type] ?? "SOS";
   const contextParts = [
-    `URGENCE SOS déclenchée par ${user.name} (${logement.name}).`,
+    `${typeLabel} déclenché par ${user.name} (${logement.name}).`,
+    type === "DISCRET" ? "Alerte silencieuse — pas de son, la victime peut être sous contrainte." : null,
     homeMembers.length ? `Personnes à la maison : ${homeMembers.join(", ")}.` : "Aucun membre détecté à la maison.",
     staffNames.length ? `Personnel présent : ${staffNames.join(", ")}.` : null,
     body.message?.trim() ? `Contexte : ${body.message.trim()}` : null,
@@ -95,7 +110,7 @@ export async function POST(request: Request) {
   const recipients = [...new Set([...(await staffUserIdsOfResidence(logement.residenceId)), ...(await memberUserIdsOfLogement(logement.id))])];
   await notifyUsers({
     userIds: recipients.filter((id) => id !== user.id),
-    title: `SOS — ${logement.name}`,
+    title: `${typeLabel} — ${logement.name}`,
     body: context,
     type: "SOS",
   });

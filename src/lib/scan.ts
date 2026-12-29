@@ -5,9 +5,9 @@ import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, STAFF_TYPE_LA
 
 export type ScanResult = {
   status: "AUTHORIZED" | "DENIED" | "EXPIRED";
-  kind: "member" | "invitation" | "reservation" | "staff" | "cours" | "unknown";
+  kind: "member" | "invitation" | "reservation" | "staff" | "cours" | "commande" | "evenement" | "unknown";
   personName: string;
-  personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON
+  personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON | COMMANDE | EVENT
   memberTypeLabel?: string;
   logementName: string;
   residenceName: string;
@@ -507,6 +507,106 @@ export async function processScan(params: {
       kind: "unknown",
       status: "DENIED",
       reason: "QR Maison réservé aux membres du logement (scannez-le depuis l'app résident).",
+    };
+  }
+
+  // ── QR livreur marketplace (commande payée) ─────────────
+  if (parsed.kind === "commande") {
+    const commande = await db.commande.findUnique({
+      where: { deliveryQrToken: parsed.code },
+      include: {
+        boutique: { select: { name: true } },
+        logement: { include: { residence: true } },
+        lignes: true,
+      },
+    });
+    if (!commande || commande.residenceId !== residenceId) {
+      return { ...base, kind: "commande", personType: "COMMANDE", status: "DENIED", reason: "Commande inconnue dans cette résidence." };
+    }
+    if (commande.statut === "ANNULEE") {
+      return { ...base, kind: "commande", personType: "COMMANDE", status: "DENIED", personName: commande.boutique.name, logementName: commande.logement.name, residenceName: commande.logement.residence.name, neighborhood: commande.logement.residence.neighborhood, reason: "Commande annulée." };
+    }
+    if (commande.statut === "LIVREE") {
+      return { ...base, kind: "commande", personType: "COMMANDE", status: "EXPIRED", personName: commande.boutique.name, logementName: commande.logement.name, residenceName: commande.logement.residence.name, neighborhood: commande.logement.residence.neighborhood, reason: `Commande déjà livrée le ${commande.deliveredAt?.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) ?? "—"}.` };
+    }
+    if (["A_CONFIRMER", "PAYEE", "EN_PREPARATION", "PRETE"].includes(commande.statut)) {
+      // Premier scan à l'entrée → commande en livraison + notification résident
+      const itemsText = commande.lignes.map((l) => `${l.qty}× ${l.name}`).join(", ");
+      await db.commande.update({ where: { id: commande.id }, data: { statut: "EN_LIVRAISON" } });
+      await notifyUsers({
+        userIds: await memberUserIdsOfLogement(commande.logementId),
+        title: "Livraison en route",
+        body: `Le livreur de ${commande.boutique.name} vient d'être admis à la guérite pour ${commande.logement.name} (${itemsText}). Statut : en livraison.`,
+        type: "MARKETPLACE",
+        push: true,
+      });
+      return {
+        ...base,
+        kind: "commande",
+        personType: "COMMANDE",
+        status: "AUTHORIZED",
+        personName: `Livraison ${commande.boutique.name}`,
+        logementName: commande.logement.name,
+        residenceName: commande.logement.residence.name,
+        neighborhood: commande.logement.residence.neighborhood,
+        reason: `Livreur admis — ${itemsText}. Statut : en livraison vers ${commande.logement.name}.`,
+        scanId: commande.id,
+      };
+    }
+    // statut EN_LIVRAISON → confirmation de livraison à la villa
+    await db.commande.update({ where: { id: commande.id }, data: { statut: "LIVREE", deliveredAt: now } });
+    await notifyUsers({
+      userIds: await memberUserIdsOfLogement(commande.logementId),
+      title: "Commande livrée",
+      body: `${commande.boutique.name} : votre commande a été livrée à ${commande.logement.name}.`,
+      type: "MARKETPLACE",
+      push: true,
+    });
+    return {
+      ...base,
+      kind: "commande",
+      personType: "COMMANDE",
+      status: "AUTHORIZED",
+      personName: `Livraison ${commande.boutique.name}`,
+      logementName: commande.logement.name,
+      residenceName: commande.logement.residence.name,
+      neighborhood: commande.logement.residence.neighborhood,
+      reason: "Livraison confirmée à la villa. Statut : livrée.",
+      scanId: commande.id,
+    };
+  }
+
+  // ── QR d'entrée événement (EVR-…) ─────────────────────────
+  if (parsed.kind === "evenement") {
+    const inscription = await db.evenementInscription.findUnique({
+      where: { qrCode: parsed.code },
+      include: {
+        user: { select: { name: true } },
+        evenement: { include: { residence: { select: { name: true, neighborhood: true } } } },
+      },
+    });
+    if (!inscription || inscription.evenement.residenceId !== residenceId) {
+      return { ...base, kind: "evenement", personType: "EVENT", status: "DENIED", reason: "Inscription événement inconnue dans cette résidence." };
+    }
+    const ev = inscription.evenement;
+    if (ev.statut === "CANCELLED") {
+      return { ...base, kind: "evenement", personType: "EVENT", status: "DENIED", personName: inscription.user.name, logementName: ev.location, residenceName: ev.residence.name, neighborhood: ev.residence.neighborhood, reason: `« ${ev.title} » a été annulé.` };
+    }
+    if (inscription.attended) {
+      return { ...base, kind: "evenement", personType: "EVENT", status: "EXPIRED", personName: inscription.user.name, logementName: ev.location, residenceName: ev.residence.name, neighborhood: ev.residence.neighborhood, reason: `QR déjà scanné pour « ${ev.title} ».` };
+    }
+    await db.evenementInscription.update({ where: { id: inscription.id }, data: { attended: true } });
+    return {
+      ...base,
+      kind: "evenement",
+      personType: "EVENT",
+      status: "AUTHORIZED",
+      personName: inscription.user.name,
+      logementName: ev.location,
+      residenceName: ev.residence.name,
+      neighborhood: ev.residence.neighborhood,
+      reason: `Entrée validée pour « ${ev.title} » — ${ev.date} ${Math.floor(ev.startMin / 60)}h${String(ev.startMin % 60).padStart(2, "0")}.`,
+      scanId: inscription.id,
     };
   }
 

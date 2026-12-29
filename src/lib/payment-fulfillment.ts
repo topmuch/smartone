@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { verifyCheckout } from "@/lib/payments";
-import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
-import { FACTURE_TYPE_LABELS } from "@/lib/constants";
+import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
+import { FACTURE_TYPE_LABELS, COMMANDE_STATUT_LABELS } from "@/lib/constants";
+import { decrementStock } from "@/lib/marketplace";
 
 /**
  * Vérifie le statut réel d'un paiement auprès de l'opérateur (serveur → serveur)
@@ -17,7 +18,7 @@ export type FulfillmentOutcome = {
 };
 
 function redirectFor(intent: string | null, status: string, ref: string): string {
-  const base = intent === "CONCIERGERIE" ? "/app/concierge" : intent === "COURS_PACK" || intent === "COURS_RESERVATION" ? "/app/lessons" : "/app/invoices";
+  const base = intent === "CONCIERGERIE" ? "/app/concierge" : intent === "COURS_PACK" || intent === "COURS_RESERVATION" ? "/app/lessons" : intent === "MARKETPLACE" ? "/app/marketplace" : "/app/invoices";
   return `${base}?payment=${status}&ref=${encodeURIComponent(ref)}`;
 }
 
@@ -28,6 +29,7 @@ export async function fulfillPayment(paymentId: string): Promise<FulfillmentOutc
     include: {
       facture: { include: { logement: true } },
       demande: { include: { logement: true } },
+      commande: { include: { boutique: { select: { name: true } }, logement: { select: { name: true } }, lignes: true } },
     },
   });
   if (!payment) throw new Error("Paiement introuvable.");
@@ -147,6 +149,31 @@ export async function fulfillPayment(paymentId: string): Promise<FulfillmentOutc
           title: `Cours confirmé : ${reservation.prestataire.name}`,
           body: `Réservation confirmée le ${reservation.date}. Paiement ${moyen === "WAVE" ? "Wave" : "Orange Money"} reçu (${payment.reference}). Le QR d'accès visiteur du prof est dans Mes cours.`,
           type: "LESSON",
+        });
+      }
+      break;
+    }
+    case "MARKETPLACE": {
+      const commande = payment.commande;
+      if (commande && commande.statut === "A_CONFIRMER") {
+        await db.commande.update({
+          where: { id: commande.id },
+          data: { statut: "PAYEE", paymentRef: payment.reference, paidAt: new Date() },
+        });
+        await decrementStock(commande.id);
+        await notifyUsers({
+          userIds: await memberUserIdsOfLogement(commande.logementId),
+          title: "Commande payée",
+          body: `${commande.boutique.name} : ${commande.total.toLocaleString("fr-FR")} FCFA payés via ${moyen === "WAVE" ? "Wave" : "Orange Money"} (réf ${payment.reference}). Le QR livreur est prêt dans l'onglet Marketplace.`,
+          type: "MARKETPLACE",
+          push: true,
+        });
+        await notifyUsers({
+          userIds: await staffUserIdsOfResidence(commande.residenceId),
+          title: `Commande payée : ${commande.logement.name}`,
+          body: `${commande.boutique.name} — ${commande.lignes.map((l) => `${l.qty}× ${l.name}`).join(", ")} (${commande.total.toLocaleString("fr-FR")} FCFA, commission ${commande.commission.toLocaleString("fr-FR")} FCFA) pour ${commande.logement.name}. QR livreur : ${commande.deliveryQrToken}. Statut : ${COMMANDE_STATUT_LABELS.PAYEE}.`,
+          type: "MARKETPLACE",
+          push: true,
         });
       }
       break;

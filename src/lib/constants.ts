@@ -84,6 +84,9 @@ export const NOTIFICATION_TYPES = {
   SOS: "SOS",
   CLASSIFIED: "CLASSIFIED",
   STAFF: "STAFF",
+  MARKETPLACE: "MARKETPLACE",
+  COMMUNITY: "COMMUNITY",
+  MAISON: "MAISON",
 } as const;
 
 export const STAFF_TYPES = {
@@ -188,6 +191,168 @@ export const PENALTY_HOURS = 48;
 
 /** Préfixe de tous les QR codes SmartOne : SMART1|M:<id> / SMART1|H:<code> / SMART1|I:<code> */
 export const QR_PREFIX = "SMART1";
+
+// ─────────────────────────────────────────────────────────────
+// MODULE 8 — MAISON INTELLIGENTE
+// ─────────────────────────────────────────────────────────────
+
+export const MAISON_DEVICE_TYPES = {
+  PORTE: "PORTE",
+  PORTAIL: "PORTAIL",
+  ALARME: "ALARME",
+  CAMERA: "CAMERA",
+  CLIM: "CLIM",
+  EAU: "EAU",
+  LUMIERES: "LUMIERES",
+} as const;
+
+export const MAISON_DEVICE_LABELS: Record<string, string> = {
+  PORTE: "Porte principale",
+  PORTAIL: "Portail d'entrée",
+  ALARME: "Alarme",
+  CAMERA: "Caméra",
+  CLIM: "Climatisation",
+  EAU: "Vanne d'eau",
+  LUMIERES: "Éclairage",
+};
+
+export const MAISON_STATE_LABELS: Record<string, string> = {
+  VERROUILLEE: "Verrouillée",
+  OUVERTE: "Ouverte",
+  FERME: "Fermé",
+  OUVERT: "Ouvert",
+  ACTIVEE: "Activée",
+  DESACTIVEE: "Désactivée",
+  EN_LIGNE: "En ligne",
+  HORS_LIGNE: "Hors ligne",
+  ALLUMEE: "Allumée",
+  ETEINTE: "Éteinte",
+  OUVERTE_EAU: "Ouverte",
+  COUPEE: "Coupée",
+  ALLUMEES: "Allumées",
+  ETEINTES: "Éteintes",
+};
+
+export const MAISON_SOURCE_LABELS: Record<string, string> = {
+  APP: "Depuis l'app",
+  QR: "QR à la guérite",
+  MODE_ABSENT: "Mode Absent",
+  GARDIEN: "Gardien",
+};
+
+export const SOS_TYPES = {
+  SANTE: "SANTE",
+  DISCRET: "DISCRET",
+  AGRESSION: "AGRESSION",
+  INCENDIE: "INCENDIE",
+} as const;
+
+export const SOS_TYPE_LABELS: Record<string, string> = {
+  SANTE: "SOS Santé",
+  DISCRET: "SOS discret",
+  AGRESSION: "SOS agression",
+  INCENDIE: "SOS incendie",
+};
+
+// ─────────────────────────────────────────────────────────────
+// MODULE 10 — MARKETPLACE
+// ─────────────────────────────────────────────────────────────
+
+export const BOUTIQUE_CATEGORIES = {
+  SUPERETTE: "SUPERETTE",
+  BOULANGERIE: "BOULANGERIE",
+  BOUCHERIE: "BOUCHERIE",
+  POISSONNERIE: "POISSONNERIE",
+  PHARMACIE: "PHARMACIE",
+  AUTRE: "AUTRE",
+} as const;
+
+export const BOUTIQUE_CATEGORY_LABELS: Record<string, string> = {
+  SUPERETTE: "Supérette",
+  BOULANGERIE: "Boulangerie",
+  BOUCHERIE: "Boucherie",
+  POISSONNERIE: "Poissonnerie",
+  PHARMACIE: "Pharmacie",
+  AUTRE: "Autre",
+};
+
+export const COMMANDE_STATUTS = {
+  A_CONFIRMER: "A_CONFIRMER",
+  PAYEE: "PAYEE",
+  EN_PREPARATION: "EN_PREPARATION",
+  PRETE: "PRETE",
+  EN_LIVRAISON: "EN_LIVRAISON",
+  LIVREE: "LIVREE",
+  ANNULEE: "ANNULEE",
+} as const;
+
+export const COMMANDE_STATUT_LABELS: Record<string, string> = {
+  A_CONFIRMER: "À confirmer (paiement)",
+  PAYEE: "Payée",
+  EN_PREPARATION: "En préparation",
+  PRETE: "Prête",
+  EN_LIVRAISON: "En livraison",
+  LIVREE: "Livrée",
+  ANNULEE: "Annulée",
+};
+
+// ─────────────────────────────────────────────────────────────
+// MODULE 11 — COMMUNAUTÉ
+// ─────────────────────────────────────────────────────────────
+
+export const EVENEMENT_CATEGORIES = {
+  FETE: "FETE",
+  SPORT: "SPORT",
+  YOGA: "YOGA",
+  VIDE_GRENIER: "VIDE_GRENIER",
+  CULTURE: "CULTURE",
+  AUTRE: "AUTRE",
+} as const;
+
+export const EVENEMENT_CATEGORY_LABELS: Record<string, string> = {
+  FETE: "Fête",
+  SPORT: "Sport",
+  YOGA: "Yoga",
+  VIDE_GRENIER: "Vide-grenier",
+  CULTURE: "Culture",
+  AUTRE: "Autre",
+};
+
+export const GROUPE_THEMES = {
+  SPORT: "SPORT",
+  MAMANS: "MAMANS",
+  RUNNING: "RUNNING",
+  CULTURE: "CULTURE",
+  VOISINS: "VOISINS",
+  AUTRE: "AUTRE",
+} as const;
+
+export const GROUPE_THEME_LABELS: Record<string, string> = {
+  SPORT: "Sport",
+  MAMANS: "Mamans",
+  RUNNING: "Running",
+  CULTURE: "Culture",
+  VOISINS: "Voisins",
+  AUTRE: "Autre",
+};
+
+// ─────────────────────────────────────────────────────────────
+// MODULE 13 — GESTION LOCATIVE
+// ─────────────────────────────────────────────────────────────
+
+export const SEJOUR_STATUTS = {
+  A_VENIR: "A_VENIR",
+  EN_COURS: "EN_COURS",
+  TERMINE: "TERMINE",
+  ANNULE: "ANNULE",
+} as const;
+
+export const SEJOUR_STATUT_LABELS: Record<string, string> = {
+  A_VENIR: "À venir",
+  EN_COURS: "En cours",
+  TERMINE: "Terminé",
+  ANNULE: "Annulé",
+};
 
 /** QR livreur : valable 15 minutes, une seule utilisation. */
 export const DELIVERY_QR_MINUTES = 15;

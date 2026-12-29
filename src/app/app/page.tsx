@@ -5,19 +5,23 @@ import {
   BadgeCheck,
   BellRing,
   Building2,
+  CalendarDays,
   Camera,
   Clock,
   Crown,
   GraduationCap,
   Home,
+  KeyRound,
   LogOut,
   MapPin,
   Megaphone,
   MoonStar,
   Phone,
   ReceiptText,
+  ShieldCheck,
   ShoppingCart,
   QrCode,
+  Sparkles,
   Store,
   Users,
   UserRoundCheck,
@@ -27,6 +31,7 @@ import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { presenceOfMembers } from "@/lib/scan";
 import { runSweep } from "@/lib/sweep";
+import { morningSummaryFor } from "@/lib/assistant";
 import { pickDutyPharmacy } from "./duty-pharmacy";
 import { SosButton } from "./sos-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
@@ -45,12 +50,18 @@ const QUICK_ACTIONS = [
 ] as const;
 
 const MODULES = [
+  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: Home },
+  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store },
+  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays },
+  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, SOS V3, alertes", icon: ShieldCheck },
+  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound },
   { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2 },
-  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Store },
+  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: QrCode },
   { href: "/app/staff", label: "Mon personnel", desc: "Suivi QR entrée / sortie", icon: UserRoundCheck },
   { href: "/app/invoices", label: "Mes factures", desc: "Charges, eau, électricité", icon: ReceiptText },
   { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown },
   { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap },
+  { href: "/app/assistant", label: "Assistant IA", desc: "Chat + vocal FR/Wolof", icon: Sparkles },
 ] as const;
 
 export default async function AccueilPage() {
@@ -91,6 +102,7 @@ export default async function AccueilPage() {
   const awayCount = presence.filter((p) => p.status === "AWAY").length;
   const firstName = user.name.split(" ")[0] ?? user.name;
   const now = new Date();
+  const morningSummary = await morningSummaryFor(user.id).catch(() => null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -125,6 +137,22 @@ export default async function AccueilPage() {
           </div>
         </div>
       </section>
+
+      {/* Résumé du matin — Assistant IA */}
+      {morningSummary && (
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4" aria-label="Résumé du matin">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-emerald-900">Résumé du matin — Assistant IA</h2>
+            </div>
+            <Link href="/app/assistant" className="shrink-0 text-xs font-semibold text-emerald-700 underline underline-offset-2">
+              Discuter
+            </Link>
+          </div>
+          <p className="mt-2 text-sm text-stone-700">{morningSummary}</p>
+        </section>
+      )}
 
       {/* Mode Absent actif */}
       {logement.absenceActive && (
