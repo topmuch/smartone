@@ -67,6 +67,7 @@ export async function GET() {
     demoAccounts,
     liveTables: await liveTables(),
     probe: await probeRoutes(),
+    repair: await repairColumns(),
   });
 }
 
@@ -116,6 +117,56 @@ async function probeRoutes(): Promise<Record<string, string>> {
     out.coursReservation = "OK";
   } catch (e) {
     out.coursReservation = String(e).slice(0, 160);
+  }
+  return out;
+}
+
+/**
+ * Réparation rapportée : pour chaque colonne attendue (schéma.sql du build)
+ * absente de la base, tente l'ALTER TABLE ADD COLUMN et journalise le résultat.
+ * Additif et idempotent — identique à apply-schema phase 2 mais avec capture
+ * d'erreur par colonne pour identifier celle qui fait avorter la phase.
+ */
+async function repairColumns(): Promise<Record<string, string>> {
+  const sqlPath = process.env.SCHEMA_SQL_PATH || "/app/prisma/schema.sql";
+  if (!existsSync(sqlPath)) return { erreur: `schema.sql introuvable: ${sqlPath}` };
+  const { readFileSync } = await import("fs");
+  const sql = readFileSync(sqlPath, "utf8");
+
+  // Parse des blocs CREATE TABLE (même regex que apply-schema.mjs)
+  const out: Record<string, string> = {};
+  const re = /CREATE TABLE (?:IF NOT EXISTS )?"([^"]+)" \(([\s\S]*?)\);/g;
+  let m: RegExpExecArray | null;
+  const existingTables = new Set(
+    (
+      await db.$queryRawUnsafe<{ name: string }[]>(
+        `SELECT name FROM sqlite_master WHERE type='table'`
+      )
+    ).map((r) => r.name)
+  );
+  while ((m = re.exec(sql)) !== null) {
+    const table = m[1];
+    const body = m[2];
+    if (!table || !body) continue;
+    if (!existingTables.has(table)) continue; // la table sera (déjà) créée complète
+    const present = new Set(
+      (await db.$queryRawUnsafe<{ name: string }[]>(`PRAGMA table_info("${table}")`)).map((c) => c.name)
+    );
+    for (const raw of body.split("\n")) {
+      const line = raw.trim().replace(/,$/, "");
+      if (!line) continue;
+      const cm = line.match(/^"([^"]+)"\s+([A-Z]+.*)$/i);
+      if (!cm || !cm[1] || !cm[2]) continue;
+      const colName = cm[1];
+      const colDef = cm[2];
+      if (present.has(colName)) continue;
+      try {
+        await db.$queryRawUnsafe(`ALTER TABLE "${table}" ADD COLUMN "${colName}" ${colDef}`);
+        out[`${table}.${colName}`] = "AJOUTÉ";
+      } catch (e) {
+        out[`${table}.${colName}`] = `ÉCHEC: ${String(e).replace(/\n/g, " ").slice(0, 180)}`;
+      }
+    }
   }
   return out;
 }
