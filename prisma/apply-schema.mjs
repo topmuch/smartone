@@ -1,11 +1,21 @@
 // Applique le schéma SQL généré au build (prisma/schema.sql) sur la base existante.
-// Idempotent, additif et résilient, en 3 phases :
+// Idempotent, additif et résilient, en 4 phases : 1 tables, 2 colonnes, 2.5 réparation
+// des contraintes NOT NULL obsolètes, 3 index.
 //   1. CREATE TABLE IF NOT EXISTS (tables manquantes) — statement par statement :
 //      une table à jour ne peut plus faire échouer la création des suivantes.
 //   2. ALTER TABLE ADD COLUMN pour les colonnes manquantes des tables existantes
 //      (ex. User.passwordHash sur une base créée avant la connexion email).
 //      Colonnes NOT NULL sans défaut ignorées : SQLite ne permet pas de les
 //      ajouter sans réécrire la table (cas non concerné par l'évolution actuelle).
+//   2.5 Réparation des contraintes NOT NULL obsolètes : une colonne devenue
+//      nullable dans le schéma actuel mais NOT NULL dans une base créée par une
+//      ancienne version (ex. Payment.factureId, requis à l'origine puis nullable
+//      depuis les paiements CASH marketplace) échappe à la phase 2 — la colonne
+//      existe déjà — et fait échouer chaque INSERT avec null (Prisma P2011
+//      "Null constraint violation"). Réparation standard SQLite : nouvelle table
+//      avec la DDL du schéma courant, recopie des données, suppression de
+//      l'ancienne, renommage — dans une transaction par table. Les index de la
+//      table reconstruite sont recréés en phase 3.
 //   3. CREATE INDEX IF NOT EXISTS en dernier (best effort) — une index sur une
 //      table préexistante au vieux schéma ne doit JAMAIS interrompre la sync
 //      (c'était la cause de l'absence de passwordHash en production Docker).
@@ -138,6 +148,74 @@ try {
     }
   }
 
+  // Phase 2.5 : réparation des contraintes NOT NULL obsolètes.
+  // Compare, pour chaque colonne du schéma actuel, la nullabilité attendue
+  // (présence de "NOT NULL" dans la DDL générée) avec la nullabilité réelle
+  // de la base (PRAGMA table_info). Tout écart (nullable attendu vs NOT NULL
+  // réel) rend la table incompatible avec Prisma Client : chaque INSERT avec
+  // null échoue (P2011). La table est reconstruite avec la DDL actuelle et
+  // ses données recopiées — jamais abandonnées.
+  let repairedTables = 0;
+  let failedRepairs = 0;
+  const repairs = [];
+  try {
+    const ddlMap = {};
+    for (const st of tables) {
+      const m = st.match(/CREATE TABLE (?:IF NOT EXISTS )?"([^"]+)"/i);
+      if (m) ddlMap[m[1]] = st.replace(/CREATE TABLE IF NOT EXISTS /i, "CREATE TABLE ");
+    }
+    // node:sqlite active les clés étrangères par défaut : OFF pendant la
+    // reconstruction (DROP + RENAME), ON pour le contrôle final.
+    db.exec("PRAGMA foreign_keys = OFF");
+    for (const [table, cols] of Object.entries(spec)) {
+      if (!existing.has(table)) continue; // table neuve : déjà conforme
+      const ddl = ddlMap[table];
+      if (!ddl) continue; // pas de DDL exploitable — rien à réparer ici
+      const stale = [];
+      let info = [];
+      try {
+        info = db.prepare(`PRAGMA table_info("${table}")`).all();
+      } catch {
+        continue;
+      }
+      const actual = new Map(info.map((c) => [c.name, c.notnull === 1]));
+      for (const { name, def } of cols) {
+        const requiredInSchema = /NOT NULL/i.test(def);
+        if (!requiredInSchema && actual.get(name) === true) stale.push(name);
+      }
+      if (stale.length === 0) continue;
+      const repairName = `__repair_${table}`;
+      const colList = cols.map((c) => `"${c.name}"`).join(", ");
+      const repairDdl = ddl.replace(
+        new RegExp(`CREATE TABLE "${table}"`, "i"),
+        `CREATE TABLE "${repairName}"`
+      );
+      db.exec("BEGIN");
+      try {
+        db.exec(repairDdl);
+        db.exec(`INSERT INTO "${repairName}" (${colList}) SELECT ${colList} FROM "${table}"`);
+        db.exec(`DROP TABLE "${table}"`);
+        db.exec(`ALTER TABLE "${repairName}" RENAME TO "${table}"`);
+        db.exec("COMMIT");
+        repairedTables++;
+        repairs.push(table);
+        console.log(`[schema] Table réparée (NOT NULL obsolètes → nullable): ${table} (${stale.join(", ")})`);
+      } catch (e) {
+        try { db.exec("ROLLBACK"); } catch {}
+        failedRepairs++;
+        console.warn(`[schema] Réparation ignorée ${table} (${e.message.split("\n")[0]})`);
+      }
+    }
+    db.exec("PRAGMA foreign_keys = ON");
+    const fkViolations = db.prepare("PRAGMA foreign_key_check").all();
+    for (const v of fkViolations) {
+      console.warn(`[schema] Violation de clé étrangère détectée: ${v.table} → ${v.parent} (rowid ${v.rowid})`);
+    }
+  } catch (e) {
+    failedRepairs++;
+    console.warn(`[schema] Phase 2.5 ignorée (${e.message.split("\n")[0]})`);
+  }
+
   // Phase 3 : index en dernier — après l'ajout des colonnes, les index sur les
   // tables préexistantes deviennent créables. Best effort : un échec est
   // journalisé mais n'interrompt jamais la synchronisation.
@@ -156,8 +234,9 @@ try {
   db.close();
   console.log(
     `[schema] Schéma appliqué sur ${dbPath} — ${createdTables} table(s) créée(s), ` +
-      `${addedCols} colonne(s) ajoutée(s), ${createdIndexes} index (échecs non bloquants: ` +
-      `${failedTables} table(s), ${failedCols} colonne(s), ${failedIndexes} index)`
+      `${addedCols} colonne(s) ajoutée(s), ${repairedTables} table(s) réparée(s), ${createdIndexes} index ` +
+      `(échecs non bloquants: ${failedTables} table(s), ${failedCols} colonne(s), ` +
+      `${failedRepairs} réparation(s), ${failedIndexes} index)`
   );
 } catch (err) {
   console.error("[schema] Erreur:", err.message);
