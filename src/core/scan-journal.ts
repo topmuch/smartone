@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
-// CORE — Journal de scan unifié (les 3 produits)
-// Une seule table "scans" : élève, employé, résident, invité.
+// CORE — Journal de scan horodaté et scellé (Smart School + Smart Business).
+// Une seule table "scans" : élève, employé. Le produit cité conserve son journal
+// dédié (scan_legacy) — chaque produit reste étanche.
 // Append-only : chaque ligne scelle la précédente (chaîne de hash SHA-256).
 // Horodatage SERVEUR (serverTime) — jamais celui du téléphone.
 // ─────────────────────────────────────────────────────────────
@@ -98,56 +99,4 @@ export async function verifyScanChain(organisationId: string): Promise<{
     prev = row.payloadHash ?? "";
   }
   return { total: rows.length, intact: true, brokenAt: null };
-}
-
-/**
- * Pont vers le code existant : crée le Scan résidence (table legacy, inchangée)
- * ET sa ligne dans le journal unifié "scans". Les écrans de scan du produit
- * cité continuent de fonctionner sans modification, et le journal multi-produits
- * est alimenté dès maintenant.
- */
-export async function createScanJournaled(params: {
-  data: {
-    logementId: string;
-    userId?: string | null;
-    invitationId?: string | null;
-    personName: string;
-    personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN
-    direction: string;
-    result: string; // AUTHORIZED | DENIED | EXPIRED
-    scannedById?: string | null;
-    scannedByName?: string | null;
-  };
-}) {
-  const data = params.data;
-  const scan = await db.scan.create({ data });
-  const logement = await db.logement
-    .findUnique({ where: { id: data.logementId }, select: { residenceId: true } })
-    .catch(() => null);
-  if (logement) {
-    const sujetType = data.personType === "MEMBER" ? "RESIDENT" : "INVITE";
-    const sujetId =
-      data.userId || (data.invitationId ? `inv_${data.invitationId}` : `anon_${scan.id}`);
-    const result = data.result === "AUTHORIZED" ? "ACCEPTED" : "REFUSED";
-    const reason = data.result && data.result !== "AUTHORIZED" ? data.result : null;
-    try {
-      await appendScan({
-        organisationId: logement.residenceId,
-        uniteId: data.logementId,
-        direction: data.direction,
-        sujetType,
-        sujetId,
-        personName: data.personName,
-        scannerUserId: data.scannedById ?? null,
-        scannerName: data.scannedByName ?? null,
-        method: "QR_STATIQUE",
-        result,
-        reason,
-      });
-    } catch (e) {
-      // Le journal unifié ne doit JAMAIS bloquer le scan résidence réel.
-      console.error("[scan-journal] Écriture unifiée échouée:", e);
-    }
-  }
-  return scan;
 }

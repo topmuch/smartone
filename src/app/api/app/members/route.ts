@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { normalizePhone } from "@/lib/utils";
 import { MEMBER_TYPE_LABELS, MEMBER_TYPES } from "@/lib/constants";
+import { resolveOrCreateAccount } from "@/core/credentials";
 import { resolvePrimaryMembership } from "../access";
 
 const MEMBER_TYPE_VALUES: string[] = Object.values(MEMBER_TYPES);
@@ -41,19 +42,26 @@ export async function POST(request: Request) {
     return jsonError("Type de membre invalide.");
   }
 
-  let target = await db.user.findUnique({ where: { phone } });
+  // Identité : compte existant réutilisé, sinon création avec identifiants
+  // générés (email + mot de passe) que le résident principal transmet au membre.
+  const resolution = await resolveOrCreateAccount({
+    name,
+    phone,
+    isVerifiedOnCreate: false,
+  });
+  if (!resolution.ok) {
+    return jsonError(resolution.message, resolution.status);
+  }
+  const target = resolution.user;
+  if (resolution.created && civility) {
+    await db.user.update({ where: { id: target.id }, data: { civility } });
+  }
 
-  if (target) {
-    const existing = await db.logementMember.findUnique({
-      where: { userId_logementId: { userId: target.id, logementId: logement.id } },
-    });
-    if (existing) {
-      return jsonError(`${target.name} fait déjà partie de ce logement.`, 409);
-    }
-  } else {
-    target = await db.user.create({
-      data: { phone, name, civility, role: "RESIDENT", isVerified: false },
-    });
+  const existing = await db.logementMember.findUnique({
+    where: { userId_logementId: { userId: target.id, logementId: logement.id } },
+  });
+  if (existing) {
+    return jsonError(`${target.name} fait déjà partie de ce logement.`, 409);
   }
 
   const membership = await db.logementMember.create({
@@ -80,6 +88,9 @@ export async function POST(request: Request) {
       type: membership.type,
       isPrimary: membership.isPrimary,
     },
+    // Identifiants générés (nouveau compte sans mot de passe) — à transmettre
+    // au membre par WhatsApp. null si le compte existait déjà avec un mot de passe.
+    credentials: resolution.credentials,
   });
 }
 

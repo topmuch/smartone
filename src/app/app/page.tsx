@@ -27,16 +27,16 @@ import {
   UserRoundCheck,
   Wrench,
 } from "lucide-react";
-import { getAuthorizedUser } from "@/lib/auth";
+import { getAuthorizedUser, getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { presenceOfMembers } from "@/lib/scan";
 import { runSweep } from "@/lib/sweep";
 import { morningSummaryFor } from "@/lib/assistant";
+import { hasOtherProductContexts } from "@/core/contexts";
 import { pickDutyPharmacy } from "./duty-pharmacy";
 import { SosButton } from "./sos-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
-import { MesOrganisations } from "@/components/smartone/MesOrganisations";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -66,8 +66,15 @@ const MODULES = [
 ] as const;
 
 export default async function AccueilPage() {
+  // Contextes étanches : /app est l'espace RÉSIDENT (cité). Les autres rôles
+  // sont redirigés vers LEUR espace, jamais vers la page de connexion.
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) redirect("/login?next=/app");
+  if (sessionUser.role === "MANAGER") redirect("/manager");
+  if (sessionUser.role === "GUARD") redirect("/guard");
+  if (sessionUser.role === "SUPERADMIN") redirect("/superadmin");
   const user = await getAuthorizedUser(["RESIDENT"]);
-  if (!user) redirect("/login?next=/app");
+  if (!user) redirect("/organisations");
 
   // Planificateur : rappels réservations, relances factures, expiration annonces, alertes personnel
   void runSweep().catch(() => undefined);
@@ -85,6 +92,9 @@ export default async function AccueilPage() {
   }
   const { logement } = main;
   const residence = logement.residence;
+
+  // Lien de changement d'espace (école / commerce) si le compte est multi-produits.
+  const hasOtherSpaces = await hasOtherProductContexts(user.id);
 
   const [presence, unreadCount, announcements, pharmacies, reports] = await Promise.all([
     presenceOfMembers(logement.id),
@@ -143,8 +153,19 @@ export default async function AccueilPage() {
         </div>
       </section>
 
-      {/* Multi-produits : école, commerce (si rattaché) */}
-      <MesOrganisations />
+      {/* Multi-produits : discret changement d'espace si le compte a aussi une école / un commerce */}
+      {hasOtherSpaces && (
+        <Link
+          href="/organisations"
+          className="flex items-center justify-between rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 text-sm transition-colors hover:bg-blue-100/70"
+        >
+          <span className="flex min-w-0 items-center gap-2.5 font-medium text-blue-900">
+            <ArrowRight className="h-4 w-4 shrink-0 rotate-180" aria-hidden="true" />
+            Vous avez d&apos;autres espaces SmartOne (école, commerce)
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
+        </Link>
+      )}
 
       {/* Résumé du matin — Assistant IA */}
       {morningSummary && (

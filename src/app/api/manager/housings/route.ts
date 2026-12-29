@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { generateHouseCode } from "@/lib/qr";
 import { normalizePhone } from "@/lib/utils";
 import { generateReadablePassword, hashPassword, normalizeEmail } from "@/lib/passwords";
+import { resolveOrCreateAccount } from "@/core/credentials";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 
 const HOUSING_TYPES = ["VILLA", "APPARTEMENT"];
@@ -31,14 +32,16 @@ type OwnerInput = {
   civility?: string;
 };
 
-/** Crée ou rattache le compte du propriétaire et le lie au logement (accès principal). */
+/** Crée ou rattache le compte du propriétaire et le lie au logement (accès principal).
+ * Identité centralisée : resolveOrCreateAccount garantit un identifiant email +
+ * un mot de passe (générés si manquants), sans jamais écraser un mot de passe existant. */
 async function attachOwner(logementId: string, residenceId: string, owner: OwnerInput) {
   const ownerName = (owner.ownerName ?? "").trim();
-  const phone = normalizePhone((owner.ownerPhone ?? "").trim());
-  const email = owner.ownerEmail?.trim() ? normalizeEmail(owner.ownerEmail) : null;
-  const civility = owner.civility && CIVILITIES.includes(owner.civility) ? owner.civility : null;
+  const email = normalizeEmail(owner.ownerEmail ?? "");
+  const civility = owner.civility === "MME" || owner.civility === "MR" ? owner.civility : null;
 
   if (ownerName.length < 2) return { error: jsonError("Indiquez le nom et le prénom du propriétaire ou locataire.", 400) };
+  const phone = normalizePhone(owner.ownerPhone ?? "");
   if (phone.replace(/\D/g, "").length < 9) {
     return { error: jsonError("Numéro de téléphone du propriétaire invalide (ex. 77 123 45 67).", 400) };
   }
@@ -46,47 +49,25 @@ async function attachOwner(logementId: string, residenceId: string, owner: Owner
     return { error: jsonError("Adresse email du propriétaire invalide.", 400) };
   }
 
-  const password = generateReadablePassword();
-
-  let user = await db.user.findUnique({ where: { phone } });
-  let passwordSet = false;
-  if (!user) {
-    if (email) {
-      const emailTaken = await db.user.findUnique({ where: { email } });
-      if (emailTaken) return { error: jsonError("Cet email est déjà utilisé par un autre compte SmartOne.", 409) };
-    }
-    user = await db.user.create({
-      data: {
-        phone,
-        name: ownerName,
-        email,
-        civility,
-        passwordHash: await hashPassword(password),
-        role: "RESIDENT",
-        isVerified: true,
-      },
-    });
-    passwordSet = true;
-  } else {
-    // Compte existant (ex. créé par SMS) : on le complète et on lui donne les identifiants email.
-    if (email && user.email && user.email !== email) {
-      const emailTaken = await db.user.findUnique({ where: { email } });
-      if (emailTaken && emailTaken.id !== user.id) {
-        return { error: jsonError("Cet email est déjà utilisé par un autre compte SmartOne.", 409) };
-      }
-    }
-    const patch: { name?: string; civility?: string; email?: string; passwordHash?: string; isVerified: boolean } = {
-      isVerified: true,
-    };
-    if (email) patch.email = email;
-    if (civility) patch.civility = civility;
-    if (ownerName && ownerName !== user.name) patch.name = ownerName;
-    if (!user.passwordHash) {
-      patch.passwordHash = await hashPassword(password);
-      passwordSet = true;
-    }
-    user = await db.user.update({ where: { id: user.id }, data: patch });
+  const resolution = await resolveOrCreateAccount({
+    name: ownerName,
+    phone,
+    email,
+    updateName: true,
+  });
+  if (!resolution.ok) {
+    return { error: jsonError(resolution.message, resolution.status) };
   }
+  let user = resolution.user;
+  if (civility && user.civility !== civility) {
+    user = await db.user.update({ where: { id: user.id }, data: { civility } });
+  }
+  // Le login retourné au syndic : identifiant du compte après résolution.
+  const login = user.email ?? (resolution.credentials?.login ?? phone);
+  const credentials =
+    resolution.credentials ?
+      { login, password: resolution.credentials.password } :
+      null;
 
   const existingMembership = await db.logementMember.findUnique({
     where: { userId_logementId: { userId: user.id, logementId } },
@@ -99,9 +80,8 @@ async function attachOwner(logementId: string, residenceId: string, owner: Owner
     await db.logementMember.update({ where: { id: existingMembership.id }, data: { isPrimary: true, type: "RESIDENT" } });
   }
 
-  return { ok: true as const, user, password, passwordSet };
+  return { ok: true as const, user, password: credentials?.password ?? null, passwordSet: credentials !== null, login };
 }
-
 /** Message d'identifiants envoyé par WhatsApp (Twilio) si configuré. */
 function credentialsWhatsAppBody(params: {
   ownerName: string;
@@ -167,9 +147,9 @@ export async function POST(request: Request) {
   });
 
   // Identifiants transmis une seule fois au syndic pour partage WhatsApp / email.
-  const login = owner.email ?? owner.phone;
+  const login = attached.login;
   const whatsappSent =
-    attached.passwordSet && isWhatsAppConfigured()
+    attached.passwordSet && attached.password && isWhatsAppConfigured()
       ? (
           await sendWhatsApp(
             owner.phone,

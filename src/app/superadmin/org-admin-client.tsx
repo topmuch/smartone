@@ -2,18 +2,20 @@
 
 // ─────────────────────────────────────────────────────────────
 // SUPERADMIN — Console « Écoles » / « Boutiques » (composant partagé).
-// Flux : le superadmin crée l'organisation + les identifiants des responsables
-// (directeur/vigile pour une école, patron pour un commerce) ; chaque
-// responsable se connecte ensuite avec son numéro (code par SMS) et gère
-// le reste depuis la PWA (élèves, employés, cantine, paie…).
+// Flux : le superadmin crée l'organisation ; le système génère les
+// identifiants de connexion (email + mot de passe) de chaque responsable
+// (directeur/vigile pour une école, patron pour un commerce), partageables
+// par WhatsApp / email / copie. Chaque responsable gère ensuite le reste
+// depuis la PWA (élèves, employés, cantine, paie…).
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, GraduationCap, Loader2, Phone, Plus, Store } from "lucide-react";
+import { BadgeCheck, GraduationCap, Loader2, Plus, Store } from "lucide-react";
 import { toast } from "sonner";
 import { formatPhone } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { CredentialsList } from "@/components/smartone/CredentialsCard";
 import {
   Dialog,
   DialogContent,
@@ -27,7 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-type Responsable = { name: string; phone: string; role: string; roleLabel: string };
+type Responsable = { name: string; phone: string; email: string; role: string; roleLabel: string; existing: boolean; credentials: { login: string; password: string } | null };
 type OrgRow = {
   id: string;
   name: string;
@@ -80,10 +82,13 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
   const [boutiques, setBoutiques] = useState("");
   const [dirName, setDirName] = useState("");
   const [dirPhone, setDirPhone] = useState("");
+  const [dirEmail, setDirEmail] = useState("");
   const [vigileName, setVigileName] = useState("");
   const [vigilePhone, setVigilePhone] = useState("");
+  const [vigileEmail, setVigileEmail] = useState("");
   const [extraName, setExtraName] = useState("");
   const [extraPhone, setExtraPhone] = useState("");
+  const [extraEmail, setExtraEmail] = useState("");
   const [nonce, setNonce] = useState(0);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
@@ -112,10 +117,13 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
     setBoutiques("");
     setDirName("");
     setDirPhone("");
+    setDirEmail("");
     setVigileName("");
     setVigilePhone("");
+    setVigileEmail("");
     setExtraName("");
     setExtraPhone("");
+    setExtraEmail("");
   }
 
   const phoneOk = (p: string) => /^\+?\d{8,15}$/.test(p.replace(/[\s.-]/g, ""));
@@ -129,12 +137,12 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
     if (!isSchool && boutiques.trim().length === 0)
       return toast.error("Ajoutez au moins une boutique (une par ligne)");
 
-    const responsables: { phone: string; name: string; role: string }[] = [
-      { phone: dirPhone, name: dirName, role: isSchool ? "DIRECTEUR" : "PATRON" },
+    const responsables: { phone: string; name: string; role: string; email?: string }[] = [
+      { phone: dirPhone, name: dirName, role: isSchool ? "DIRECTEUR" : "PATRON", email: dirEmail.trim() || undefined },
     ];
-    if (isSchool) responsables.push({ phone: vigilePhone, name: vigileName, role: "GARDIEN" });
+    if (isSchool) responsables.push({ phone: vigilePhone, name: vigileName, role: "GARDIEN", email: vigileEmail.trim() || undefined });
     if (extraName.trim() && phoneOk(extraPhone)) {
-      responsables.push({ phone: extraPhone, name: extraName, role: isSchool ? "ENSEIGNANT" : "MANAGER" });
+      responsables.push({ phone: extraPhone, name: extraName, role: isSchool ? "ENSEIGNANT" : "MANAGER", email: extraEmail.trim() || undefined });
     }
 
     const body: Record<string, unknown> = { name: name.trim(), type: orgType };
@@ -147,11 +155,15 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
     body.responsables = responsables;
 
     setCreating(true);
-    const { ok, error } = await callApi("/api/core/organisations", "POST", body);
+    const { ok, error, data } = await callApi("/api/core/organisations", "POST", body);
     setCreating(false);
     if (!ok) return toast.error(error ?? "Création impossible");
     toast.success(isSchool ? "École créée" : "Commerce créé");
-    setCreated({ name: name.trim(), responsables: responsables.map((r) => ({ ...r, roleLabel: ROLE_LABELS[r.role] ?? r.role })) });
+    const createdMembres = ((data?.membres ?? []) as Responsable[]).map((m) => ({
+      ...m,
+      roleLabel: ROLE_LABELS[m.role] ?? m.role,
+    }));
+    setCreated({ name: name.trim(), responsables: createdMembres });
     setOpen(false);
     resetForm();
     reload();
@@ -176,8 +188,8 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
               <DialogTitle>{isSchool ? "Nouvelle école" : "Nouveau commerce"}</DialogTitle>
               <DialogDescription>
                 {isSchool
-                  ? "Le directeur et le vigile se connecteront avec leur numéro de téléphone (code reçu par SMS)."
-                  : "Le patron se connectera avec son numéro de téléphone (code reçu par SMS)."}
+                  ? "Le système génère les identifiants du directeur et du vigile (email + mot de passe) : partagez-les par WhatsApp ou email."
+                  : "Le système génère les identifiants du patron (email + mot de passe) : partagez-les par WhatsApp ou email."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -206,14 +218,18 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
 
               <div className="rounded-lg border bg-muted/40 p-3 space-y-3">
                 <p className="text-sm font-medium">{isSchool ? "Identifiants du directeur *" : "Identifiants du patron *"}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="dir-name">Nom</Label>
                     <Input id="dir-name" value={dirName} onChange={(e) => setDirName(e.target.value)} placeholder={isSchool ? "M. Diallo" : "Mme Fatou"} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="dir-phone">Téléphone (connexion par SMS)</Label>
+                    <Label htmlFor="dir-phone">Téléphone (WhatsApp)</Label>
                     <Input id="dir-phone" value={dirPhone} onChange={(e) => setDirPhone(e.target.value)} placeholder="+221 77 123 45 67" inputMode="tel" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dir-email">Email (optionnel)</Label>
+                    <Input id="dir-email" type="email" value={dirEmail} onChange={(e) => setDirEmail(e.target.value)} placeholder="généré si vide" />
                   </div>
                 </div>
               </div>
@@ -221,14 +237,18 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
               {isSchool && (
                 <div className="rounded-lg border bg-muted/40 p-3 space-y-3">
                   <p className="text-sm font-medium">Identifiants du vigile * (scanner entrée / sortie)</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="vig-name">Nom</Label>
                       <Input id="vig-name" value={vigileName} onChange={(e) => setVigileName(e.target.value)} placeholder="M. Ndiaye" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="vig-phone">Téléphone</Label>
+                      <Label htmlFor="vig-phone">Téléphone (WhatsApp)</Label>
                       <Input id="vig-phone" value={vigilePhone} onChange={(e) => setVigilePhone(e.target.value)} placeholder="+221 76 987 65 43" inputMode="tel" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="vig-email">Email (optionnel)</Label>
+                      <Input id="vig-email" type="email" value={vigileEmail} onChange={(e) => setVigileEmail(e.target.value)} placeholder="généré si vide" />
                     </div>
                   </div>
                 </div>
@@ -236,14 +256,18 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
 
               <div className="rounded-lg border bg-muted/40 p-3 space-y-3">
                 <p className="text-sm font-medium">{isSchool ? "Enseignant (optionnel)" : "Gérant / manager (optionnel)"}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="extra-name">Nom</Label>
                     <Input id="extra-name" value={extraName} onChange={(e) => setExtraName(e.target.value)} placeholder="Mme Sow" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="extra-phone">Téléphone</Label>
+                    <Label htmlFor="extra-phone">Téléphone (WhatsApp)</Label>
                     <Input id="extra-phone" value={extraPhone} onChange={(e) => setExtraPhone(e.target.value)} placeholder="+221 78 555 55 55" inputMode="tel" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="extra-email">Email (optionnel)</Label>
+                    <Input id="extra-email" type="email" value={extraEmail} onChange={(e) => setExtraEmail(e.target.value)} placeholder="généré si vide" />
                   </div>
                 </div>
               </div>
@@ -266,22 +290,19 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
               <BadgeCheck className="h-5 w-5 text-emerald-600" /> {created?.name}
             </DialogTitle>
             <DialogDescription>
-              Identifiants créés. Chaque responsable se connecte sur smartone.qrtags.pro avec son numéro : il reçoit un code par SMS, puis il gère le reste depuis son espace.
+              {isSchool ? "École créée." : "Commerce créé."} Transmettez les identifiants à chaque responsable par WhatsApp ou email — ils se connectent sur smartone.qrtags.pro avec cet email et ce mot de passe.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            {created?.responsables.map((r) => (
-              <div key={r.phone} className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <p className="font-medium">{r.name}</p>
-                  <p className="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Phone className="h-3 w-3" /> {formatPhone(r.phone)}
-                  </p>
-                </div>
-                <Badge variant="secondary">{r.roleLabel}</Badge>
-              </div>
-            ))}
-          </div>
+          <CredentialsList
+            entries={(created?.responsables ?? []).map((r) => ({
+              name: r.name,
+              roleLabel: r.roleLabel,
+              phone: r.phone,
+              email: r.email,
+              credentials: r.credentials,
+            }))}
+            space={isSchool ? `Smart School — ${created?.name ?? ""}` : `Smart Business — ${created?.name ?? ""}`}
+          />
         </DialogContent>
       </Dialog>
 

@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { ROLES } from "@/lib/constants";
 
 export const SESSION_COOKIE = "smartone_session";
 const SESSION_DAYS = 30;
@@ -78,16 +77,7 @@ export async function destroySession() {
   store.delete(SESSION_COOKIE);
 }
 
-/** Page d'accueil selon le rôle. */
-export function homeForRole(role: string) {
-  switch (role) {
-    case ROLES.GUARD:
-      return "/guard";
-    case ROLES.MANAGER:
-      return "/manager";
-    case ROLES.SUPERADMIN:
-      return "/superadmin";
-    default:
-      return "/app";
-  }
-}
+// NOTE — Routage post-connexion : homeForRole() (rôle global uniquement) a été
+// remplacé par resolveUserContexts()/homeFromContexts() (src/core/contexts.ts) :
+// un compte peut cumuler plusieurs espaces produits (cité + école + commerce),
+// la destination se calcule depuis ses contextes réels, jamais depuis le rôle seul.

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { QrDownloadButton, QrImage } from "@/components/smartone/QrImage";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -191,6 +192,11 @@ function AddMemberDialog() {
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<string>(MEMBER_TYPES.CONJOINT);
   const [loading, setLoading] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    credentials: { login: string; password: string };
+  } | null>(null);
 
   async function submit() {
     if (name.trim().length < 2) {
@@ -203,13 +209,17 @@ function AddMemberDialog() {
     }
     setLoading(true);
     try {
-      await callApi("/api/app/members", {
+      const data = await callApi("/api/app/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), phone: phone.trim(), type, civility }),
       });
       toast.success(`${name.trim()} a été ajouté au logement.`);
       setOpen(false);
+      const creds = (data.credentials ?? null) as { login: string; password: string } | null;
+      if (creds) {
+        setCredentials({ name: name.trim(), phone: phone.trim(), credentials: creds });
+      }
       setName("");
       setPhone("");
       setType(MEMBER_TYPES.CONJOINT);
@@ -222,6 +232,7 @@ function AddMemberDialog() {
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" className="gap-1.5">
@@ -292,6 +303,31 @@ function AddMemberDialog() {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    {/* Identifiants générés pour un nouveau compte — à transmettre par WhatsApp */}
+    <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Identifiants de {credentials?.name}</DialogTitle>
+          <DialogDescription>
+            Un compte a été créé pour ce membre. Transmettez-lui ces identifiants par WhatsApp : il
+            s&apos;en servira pour se connecter et récupérer son QR personnel.
+          </DialogDescription>
+        </DialogHeader>
+        {credentials && (
+          <CredentialsCard
+            entry={{
+              name: credentials.name,
+              roleLabel: "Membre du logement",
+              phone: credentials.phone,
+              credentials: credentials.credentials,
+            }}
+            space="Smart Cité — votre maison"
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 

@@ -33,20 +33,3 @@ export async function sendEmail({ to, subject, text, html }: MailInput): Promise
     return { ok: false, error: (e as Error).message };
   }
 }
-
-/** Envoie le code OTP par email si le compte a un email et que les notifications sont activées. */
-export async function sendOtpEmailIfEnabled(phone: string, code: string): Promise<boolean> {
-  const s = await getEmailSettings();
-  if (!s.notificationsEnabled) return false;
-  const user = await import("@/lib/db").then(({ db }) =>
-    db.user.findUnique({ where: { phone }, select: { email: true, name: true } })
-  );
-  if (!user?.email) return false;
-  const result = await sendEmail({
-    to: user.email,
-    subject: `SmartOne — votre code de connexion : ${code}`,
-    text: `Bonjour ${user.name},\n\nVotre code SmartOne est : ${code}\n\nCe code expire dans 10 minutes.\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet email.`,
-    html: `<p>Bonjour <b>${user.name}</b>,</p><p>Votre code SmartOne est :</p><p style="font-size:28px;font-weight:700;letter-spacing:6px;">${code}</p><p>Ce code expire dans 10 minutes.</p>`,
-  });
-  return result.ok;
-}

@@ -1,6 +1,7 @@
-// Test de la migration multi-organisations sur une base "ancienne version".
-// Crée une DB avec le schéma git HEAD + des données réalistes, puis compare
-// avant/après l'exécution de prisma/apply-schema.mjs.
+// Test de la migration de schéma sur une base "ancienne version" (contextes étanches).
+// Crée une DB avec le schéma git HEAD + des données réalistes, puis vérifie que
+// prisma/apply-schema.mjs ajoute les tables manquantes SANS dupliquer Smart Cité
+// dans organisations/unites/membres_organisation (plus de double vérité).
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync, unlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -55,28 +56,13 @@ const checks = [
   ["Residence conservée", count("Residence") === 1],
   ["Logement conservé", count("Logement") === 2],
   ["User conservé", count("User") === 5],
-  ["scan_legacy conservé", count("scan_legacy") === 3],
-  ["organisations = 1", count("organisations") === 1],
-  ["unites = 2", count("unites") === 2],
-  ["membres_organisation = 5 (mgr+grd+awa+mari, superadmin exclu)", count("membres_organisation") === 4],
-  ["scans unifiés = 3", count("scans") === 3],
+  ["scan_legacy conservé (journal cité intact)", count("scan_legacy") === 3],
+  // Contextes étanches : la cité n'est PAS dupliquée dans les tables multi-produits
+  ["aucune organisation CITE créée", count("organisations") === 0],
+  ["aucune unité LOGEMENT créée", count("unites") === 0],
+  ["aucun membre_organisation cité créé", count("membres_organisation") === 0],
+  ["journal unifié scans vide pour la cité", count("scans") === 0],
 ];
-const org = d2.prepare('SELECT id, name, type FROM "organisations"').get();
-checks.push(["organisation type CITE + même id", org.id === "res_1" && org.type === "CITE"]);
-const u2 = d2.prepare('SELECT id, type, details FROM "unites" WHERE id = ?').get("log_2");
-const details = JSON.parse(u2.details);
-checks.push(["unité log_2 avec lat/lng en JSON", u2.type === "LOGEMENT" && details.latitude === 14.74]);
-const roles = d2.prepare('SELECT role, COUNT(*) n FROM "membres_organisation" GROUP BY role ORDER BY role').all();
-console.log("Rôles migrés:", JSON.stringify(roles));
-const scs = d2.prepare(`SELECT id, sujetType, sujetId, result, reason, prevHash IS NOT NULL AND prevHash != '' AS linked FROM "scans" ORDER BY serverTime`).all();
-console.log("Scans unifiés:", JSON.stringify(scs, null, 1));
-const chainOk = (() => {
-  // vérifie que chaque prevHash = payloadHash du précédent
-  const rows = d2.prepare('SELECT payloadHash, prevHash FROM "scans" ORDER BY serverTime').all();
-  for (let i = 1; i < rows.length; i++) if (rows[i].prevHash !== rows[i - 1].payloadHash) return false;
-  return rows[0].payloadHash !== "" && rows[0].prevHash === "";
-})();
-checks.push(["chaîne de hash reconstructée", chainOk]);
 
 let fail = 0;
 for (const [label, ok] of checks) {

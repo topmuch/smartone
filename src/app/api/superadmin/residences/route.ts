@@ -203,15 +203,13 @@ export async function DELETE(request: Request) {
   // Sécurité : purge des comptes restants (résidents sans logement, comptes orphelins).
   const remainingUsers = await db.user.findMany({
     where: { residenceId: id },
-    select: { id: true, phone: true },
+    select: { id: true },
   });
   const staffUserIds = remainingUsers.map((u) => u.id);
-  const staffPhones = remainingUsers.map((u) => u.phone);
 
   await db.$transaction([
     db.notification.deleteMany({ where: { userId: { in: staffUserIds } } }),
     db.session.deleteMany({ where: { userId: { in: staffUserIds } } }),
-    db.otpCode.deleteMany({ where: { phone: { in: staffPhones } } }),
     db.user.deleteMany({ where: { residenceId: id } }),
     db.subscription.deleteMany({ where: { residenceId: id } }),
     db.announcement.deleteMany({ where: { residenceId: id } }),

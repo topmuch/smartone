@@ -1,13 +1,15 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Tuteurs (personnes autorisées à récupérer). DIRECTEUR uniquement.
 // POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?}
-//        → lien auto au compte PWA si le téléphone correspond à un User
+//        → compte créé au besoin avec identifiants générés (email + mot de
+//          passe à partager par WhatsApp) + appartenance PARENT de l'école
 //        → QR tuteur : « TUT-<tuteurId> »
 // DELETE ?orgId&id
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
+import { resolveOrCreateAccount } from "@/core/credentials";
 import { relationLabel } from "@/core/school";
 import { normalizePhone } from "@/lib/utils";
 
@@ -36,12 +38,29 @@ export async function POST(request: Request) {
   if (!eleve || eleve.organisationId !== orgId) return jsonError("Élève introuvable", 404);
 
   const phone = normalizePhone(phoneRaw);
-  const account = await db.user.findUnique({ where: { phone }, select: { id: true } });
+
+  // Identité : compte réutilisé ou créé avec identifiants générés, puis
+  // rattaché comme PARENT de l'école (espace /school/parent).
+  const resolution = await resolveOrCreateAccount({
+    name,
+    phone,
+    isVerifiedOnCreate: false,
+  });
+  if (!resolution.ok) {
+    return jsonError(resolution.message, resolution.status);
+  }
+  await db.membreOrganisation
+    .upsert({
+      where: { organisationId_userId: { organisationId: orgId, userId: resolution.user.id } },
+      create: { organisationId: orgId, userId: resolution.user.id, role: "PARENT" },
+      update: { status: "ACTIVE" },
+    })
+    .catch(() => undefined);
 
   const tuteur = await db.tuteur.create({
     data: {
       eleveId,
-      userId: account?.id ?? null,
+      userId: resolution.user.id,
       name,
       phone,
       relation: ["PERE", "MERE", "TUTEUR", "AUTRE"].includes(relation) ? relation : "TUTEUR",
@@ -60,9 +79,12 @@ export async function POST(request: Request) {
         relation: relationLabel(tuteur.relation),
         isPrimary: tuteur.isPrimary,
         peutRecuperer: tuteur.peutRecuperer,
-        hasAccount: Boolean(tuteur.userId),
+        hasAccount: true,
         qrCode: `TUT-${tuteur.id}`,
       },
+      // Identifiants générés (nouveau compte sans mot de passe) — à transmettre
+      // au parent par WhatsApp. null si le compte existait déjà avec un mot de passe.
+      credentials: resolution.credentials,
     },
     201
   );

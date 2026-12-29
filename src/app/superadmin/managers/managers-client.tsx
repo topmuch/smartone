@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { BadgeCheck, Building2, Phone, Plus, UserCog, UserMinus } from "lucide-react";
+import { BadgeCheck, Building2, KeyRound, Phone, Plus, UserCog, UserMinus } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateTime, formatPhone } from "@/lib/utils";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,6 +43,7 @@ export type ManagerRow = {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   isVerified: boolean;
   createdAt: string;
   residenceId: string | null;
@@ -74,9 +76,18 @@ export function ManagersClient({
   const [assignOpen, setAssignOpen] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [residenceId, setResidenceId] = useState("");
   const [assigning, setAssigning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    roleLabel: string;
+    email: string | null;
+    credentials: { login: string; password: string } | null;
+    residenceName: string;
+  } | null>(null);
 
   const grouped = useMemo(() => {
     const map = new Map<string, { label: string; managers: ManagerRow[] }>();
@@ -100,6 +111,7 @@ export function ManagersClient({
     const res = await callApi("/api/superadmin/managers", "POST", {
       name: trimmedName,
       phone: trimmedPhone,
+      email: email.trim() || undefined,
       residenceId,
     });
     setAssigning(false);
@@ -113,8 +125,21 @@ export function ManagersClient({
         ? `Syndic créé et rattaché à ${residenceLabel}.`
         : `Compte existant promu syndic de ${residenceLabel}. Il a été notifié.`
     );
+    const creds = (res.data?.credentials ?? null) as { login: string; password: string } | null;
+    const managerInfo = (res.data?.manager ?? null) as { name: string; phone: string; email: string | null } | null;
+    if (managerInfo) {
+      setCredentials({
+        name: managerInfo.name,
+        phone: managerInfo.phone,
+        email: managerInfo.email,
+        roleLabel: "Syndic",
+        credentials: creds,
+        residenceName: residenceLabel,
+      });
+    }
     setName("");
     setPhone("");
+    setEmail("");
     setResidenceId("");
     setAssignOpen(false);
     router.refresh();
@@ -155,8 +180,10 @@ export function ManagersClient({
             <DialogHeader>
               <DialogTitle>Nommer un syndic</DialogTitle>
               <DialogDescription>
-                Si le numéro existe déjà (résident ou gardien), le compte sera promu syndic de la
-                résidence choisie.
+                Si le numéro correspond à un compte existant (résident, directeur
+                d'école…), il est promu syndic de la résidence choisie et conserve
+                ses autres espaces. Les identifiants de connexion sont générés si
+                le compte n'en a pas encore.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -170,13 +197,23 @@ export function ManagersClient({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="manager-phone">Téléphone</Label>
+                <Label htmlFor="manager-phone">Téléphone (WhatsApp)</Label>
                 <Input
                   id="manager-phone"
                   inputMode="tel"
                   placeholder="Ex : 78 456 12 34"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="manager-email">Email de connexion (optionnel — généré si vide)</Label>
+                <Input
+                  id="manager-email"
+                  type="email"
+                  placeholder="Ex : awa@exemple.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
               <div className="space-y-2">
@@ -247,6 +284,7 @@ export function ManagersClient({
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Phone className="h-3 w-3" />
                         {formatPhone(m.phone)}
+                        {m.email ? <span className="truncate">· {m.email}</span> : null}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         Nommé le {formatDateTime(m.createdAt)}
@@ -298,6 +336,34 @@ export function ManagersClient({
           </Card>
         ))
       )}
+
+      {/* Identifiants générés — affichés une fois, partageables */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-emerald-700" /> Syndic nommé
+            </DialogTitle>
+            <DialogDescription>
+              {credentials?.credentials
+                ? `Transmettez ces identifiants à ${credentials.name} (syndic de ${credentials.residenceName}) par WhatsApp ou email.`
+                : `${credentials?.name} a déjà un mot de passe : son compte existant a simplement été promu syndic de ${credentials?.residenceName}.`}
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: credentials.roleLabel,
+                phone: credentials.phone,
+                email: credentials.email,
+                credentials: credentials.credentials,
+              }}
+              space={`Smart Cité — résidence ${credentials.residenceName}`}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { compare, hash } from "bcryptjs";
 
 /**
- * Mots de passe réels (bcrypt) pour la connexion email + mot de passe.
- * La connexion SMS par OTP reste disponible en parallèle.
+ * Mots de passe réels (bcrypt) — unique mode de connexion de la plateforme
+ * (email + mot de passe ; le code SMS OTP a été supprimé).
  */
 
 const BCRYPT_ROUNDS = 10;

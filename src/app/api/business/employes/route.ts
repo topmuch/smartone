@@ -1,13 +1,14 @@
 // ─────────────────────────────────────────────────────────────
 // Smart Business — Employés (profils de pointage + paie)
 // GET    : employés + affectations + état du jour — PATRON|MANAGER
-// POST   : création (compte OTP au besoin + QR rotatif) — PATRON|MANAGER
+// POST   : création (identifiants générés au besoin + QR rotatif) — PATRON|MANAGER
 // PATCH  : édition + réécriture des affectations — PATRON|MANAGER
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { newTotpSecret } from "@/core/totp";
+import { resolveOrCreateAccount } from "@/core/credentials";
 import { jourSemaineIso, presencesDuJour, SALARY_TYPES } from "@/core/business";
 import { normalizePhone } from "@/lib/utils";
 
@@ -122,7 +123,7 @@ export async function POST(request: Request) {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   const phoneRaw = typeof body?.phone === "string" ? body.phone : "";
   if (!name) return jsonError("Nom de l'employé requis", 400);
-  if (!phoneRaw) return jsonError("Téléphone requis (connexion OTP)", 400);
+  if (!phoneRaw) return jsonError("Téléphone requis (partage WhatsApp des identifiants)", 400);
   const phone = normalizePhone(phoneRaw);
   if (!/^\+\d{8,15}$/.test(phone)) return jsonError("Numéro de téléphone invalide", 400);
 
@@ -139,11 +140,11 @@ export async function POST(request: Request) {
   const check = await validateAffectations(orgId, body?.affectations);
   if ("error" in check) return jsonError(check.error, 400);
 
-  // Compte : créé au besoin (première connexion OTP), sinon réutilisé.
-  let account = await db.user.findUnique({ where: { phone } });
-  if (!account) {
-    account = await db.user.create({ data: { phone, name, role: "RESIDENT" } });
-  }
+  // Compte : créé au besoin avec identifiants générés (email + mot de passe à
+  // partager par WhatsApp), sinon réutilisé sans toucher au mot de passe existant.
+  const resolution = await resolveOrCreateAccount({ name, phone });
+  if (!resolution.ok) return jsonError(resolution.message, resolution.status);
+  const account = resolution.user;
 
   const membre = await db.membreOrganisation.findUnique({
     where: { organisationId_userId: { organisationId: orgId, userId: account.id } },
@@ -193,6 +194,9 @@ export async function POST(request: Request) {
         salaireBase: employe.salaireBase,
         tauxHeureSup: employe.tauxHeureSup,
       },
+      // Identifiants générés (nouveau compte sans mot de passe) — à transmettre
+      // à l'employé par WhatsApp. null si le compte existait déjà.
+      credentials: resolution.credentials,
     },
     201
   );

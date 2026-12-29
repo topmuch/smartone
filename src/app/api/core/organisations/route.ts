@@ -7,7 +7,9 @@
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { organisationsDuUser, type OrgType } from "@/core/org";
+import { organisationsDuUser, ROLE_LABELS, type OrgType } from "@/core/org";
+import { resolveOrCreateAccount, checkIdentityConflict, type GeneratedCredentials } from "@/core/credentials";
+import { normalizeEmail } from "@/lib/passwords";
 
 const ALPHANUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function randomChars(length: number) {
@@ -51,6 +53,31 @@ export async function POST(request: Request) {
   if (!["SCHOOL", "BUSINESS"].includes(type)) return jsonError("type invalide", 400);
 
   const config = JSON.stringify(body.config ?? {});
+  // Pré-validation des responsables SANS écriture : rôles valides, numéros
+  // normalisés, conflits numéro/email détectés AVANT de créer l'organisation
+  // (jamais d'organisation créée à moitié).
+  const preparedResponsables: { name: string; phone: string; email: string | null; role: string }[] = [];
+  for (const resp of body.responsables ?? []) {
+    if (!resp?.phone || !resp?.role) continue;
+    const allowed =
+      type === "SCHOOL"
+        ? ["DIRECTEUR", "ENSEIGNANT", "GARDIEN", "PARENT"]
+        : ["PATRON", "MANAGER", "EMPLOYE", "GARDIEN"];
+    if (!allowed.includes(resp.role)) {
+      return jsonError(`Rôle ${resp.role} invalide pour ce type d'organisation`, 400);
+    }
+    const phone = normalizePhone(resp.phone);
+    const email = resp.email ? normalizeEmail(String(resp.email)) : null;
+    if (resp.email && !email) {
+      return jsonError(`Adresse email invalide pour ${resp.name || "le responsable"}.`, 400);
+    }
+    const conflict = await checkIdentityConflict(phone, email);
+    if (conflict) {
+      return jsonError(conflict, 409);
+    }
+    preparedResponsables.push({ name: String(resp.name || phone), phone, email, role: resp.role });
+  }
+
   const organisation = await db.organisation.create({
     data: {
       name: String(body.name),
@@ -93,28 +120,33 @@ export async function POST(request: Request) {
     }
   }
 
-  // Responsables : compte créé au besoin (connexion OTP au premier lancement)
-  const membres: { phone: string; role: string }[] = [];
-  for (const resp of body.responsables ?? []) {
-    if (!resp?.phone || !resp?.role) continue;
-    const allowed =
-      type === "SCHOOL"
-        ? ["DIRECTEUR", "ENSEIGNANT", "GARDIEN", "PARENT"]
-        : ["PATRON", "MANAGER", "EMPLOYE", "GARDIEN"];
-    if (!allowed.includes(resp.role)) {
-      return jsonError(`Rôle ${resp.role} invalide pour ce type d'organisation`, 400);
-    }
-    const phone = normalizePhone(resp.phone);
-    let account = await db.user.findUnique({ where: { phone } });
-    if (!account) {
-      account = await db.user.create({
-        data: { phone, name: resp.name || phone, role: "RESIDENT" },
-      });
-    }
-    await db.membreOrganisation.create({
-      data: { organisationId: organisation.id, userId: account.id, role: resp.role },
+  // Responsables : compte avec identifiants générés (email + mot de passe
+  // partageables par WhatsApp/email). Un compte existant est réutilisé SANS
+  // jamais toucher à son rôle global ni à son mot de passe (contextes étanches).
+  const membres: { name: string; phone: string; email: string; role: string; existing: boolean; credentials: GeneratedCredentials | null }[] = [];
+  for (const resp of preparedResponsables) {
+    const resolution = await resolveOrCreateAccount({
+      name: resp.name,
+      phone: resp.phone,
+      email: resp.email,
     });
-    membres.push({ phone, role: resp.role });
+    if (!resolution.ok) {
+      return jsonError(resolution.message, resolution.status);
+    }
+    // Appartenance : créée, ou rôle mis à jour si la personne est déjà membre.
+    await db.membreOrganisation.upsert({
+      where: { organisationId_userId: { organisationId: organisation.id, userId: resolution.user.id } },
+      create: { organisationId: organisation.id, userId: resolution.user.id, role: resp.role },
+      update: { role: resp.role, status: "ACTIVE" },
+    });
+    membres.push({
+      name: resolution.user.name,
+      phone: resp.phone,
+      email: resolution.user.email ?? resp.email ?? "",
+      role: resp.role,
+      existing: !resolution.created,
+      credentials: resolution.credentials,
+    });
   }
 
   return jsonOk({

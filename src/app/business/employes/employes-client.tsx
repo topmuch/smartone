@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -113,6 +114,11 @@ export default function EmployesClient() {
   const [actif, setActif] = useState(true);
   const [affectations, setAffectations] = useState<AffectationDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    credentials: { login: string; password: string };
+  } | null>(null);
 
   // Formulaire boutique rapide
   const [boutiqueOpen, setBoutiqueOpen] = useState(false);
@@ -190,7 +196,7 @@ export default function EmployesClient() {
       return;
     }
     if (!editId && !phone.trim()) {
-      toast.error("Le téléphone est requis (l'employé se connectera par OTP)");
+      toast.error("Le téléphone est requis (partage des identifiants par WhatsApp)");
       return;
     }
     setSaving(true);
@@ -211,13 +217,19 @@ export default function EmployesClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        credentials?: { login: string; password: string } | null;
+      } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Enregistrement impossible");
         return;
       }
-      toast.success(editId ? "Employé mis à jour" : "Employé créé — il peut déjà se connecter avec son numéro");
+      toast.success(editId ? "Employé mis à jour" : "Employé créé");
       setDialogOpen(false);
+      if (!editId && json?.credentials) {
+        setCredentials({ name: nom.trim(), phone: phone.trim(), credentials: json.credentials });
+      }
       void load();
     } catch {
       toast.error("Erreur réseau");
@@ -441,7 +453,7 @@ export default function EmployesClient() {
             <DialogDescription>
               {editId
                 ? "Planning et conditions réécrits à l'enregistrement."
-                : "Un compte est créé avec ce numéro : la première connexion se fait par code OTP."}
+                : "Un compte est créé avec ce numéro : le système génère ses identifiants (email + mot de passe) à transmettre par WhatsApp."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -452,7 +464,7 @@ export default function EmployesClient() {
                   <Input id="emp-nom" value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Fatou Diop" />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="emp-phone">Téléphone (connexion OTP)</Label>
+                  <Label htmlFor="emp-phone">Téléphone (WhatsApp)</Label>
                   <Input id="emp-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="77 123 45 67" />
                 </div>
               </>
@@ -703,6 +715,30 @@ export default function EmployesClient() {
               Créer la boutique
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Identifiants générés pour un nouvel employé — à transmettre par WhatsApp */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Identifiants de {credentials?.name}</DialogTitle>
+            <DialogDescription>
+              Transmettez ces identifiants à l&apos;employé par WhatsApp : il se connecte sur
+              smartone.qrtags.pro avec cet email et ce mot de passe pour pointer en boutique.
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: "Employé",
+                phone: credentials.phone,
+                credentials: credentials.credentials,
+              }}
+              space={`Smart Business — ${orgs.find((o) => o.id === orgId)?.name ?? ""}`}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

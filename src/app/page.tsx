@@ -84,8 +84,8 @@ const roles = [
 
 const steps = [
   {
-    title: "Inscription par téléphone",
-    desc: "Numéro + code OTP. Rattachement à votre résidence et votre logement validé par le syndic.",
+    title: "Identifiants transmis par votre syndic",
+    desc: "Email + mot de passe reçus par WhatsApp. Rattachement à votre résidence et votre logement validé par le syndic.",
   },
   {
     title: "Invitez et laissez entrer",
@@ -338,7 +338,7 @@ export default function LandingPage() {
               Votre résidence mérite mieux qu&apos;un cahier
             </h2>
             <p className="mt-4 text-lg text-emerald-100/80">
-              Connectez-vous avec votre numéro de téléphone. Code de résidence fourni par votre syndic.
+              Connectez-vous avec vos identifiants. Code de résidence fourni par votre syndic.
             </p>
             <Link
               href="/login"

@@ -4,7 +4,7 @@ import { hashPassword, normalizeEmail, validatePasswordStrength, verifyPassword 
 
 /**
  * POST /api/auth/password — définir ou modifier son email et son mot de passe.
- * Nécessite une session active (SMS OTP ou mot de passe).
+ * Nécessite une session active.
  * Si un mot de passe existe déjà, l'ancien est obligatoire pour le changer.
  */
 export async function POST(request: Request) {

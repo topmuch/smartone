@@ -2,7 +2,6 @@ import { db } from "@/lib/db";
 import { parseQrPayload } from "@/lib/qr";
 import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence, memberUserIdsOfLogement } from "@/lib/notify";
 import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, STAFF_TYPE_LABELS } from "@/lib/constants";
-import { createScanJournaled } from "@/core/scan-journal";
 
 export type ScanResult = {
   status: "AUTHORIZED" | "DENIED" | "EXPIRED";
@@ -74,7 +73,7 @@ export async function processScan(params: {
     }
     const logement = membership.logement;
     if (logement.qrSuspended) {
-      const scanRefused = await createScanJournaled({
+      const scanRefused = await db.scan.create({
         data: {
           logementId: logement.id,
           userId: user.id,
@@ -99,7 +98,7 @@ export async function processScan(params: {
         scanId: scanRefused.id,
       };
     }
-    const scan = await createScanJournaled({
+    const scan = await db.scan.create({
       data: {
         logementId: logement.id,
         userId: user.id,
@@ -247,7 +246,7 @@ export async function processScan(params: {
       where: { id: invitation.id },
       data: { usedCount, status: usedCount >= invitation.maxUses ? "USED" : "ACTIVE" },
     });
-    const scan = await createScanJournaled({
+    const scan = await db.scan.create({
       data: {
         logementId: logement.id,
         invitationId: invitation.id,

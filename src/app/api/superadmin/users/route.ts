@@ -3,6 +3,8 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { normalizePhone } from "@/lib/utils";
 import { ROLES } from "@/lib/constants";
+import { generateReadablePassword, hashPassword } from "@/lib/passwords";
+import { generateUniqueIdentifier } from "@/core/credentials";
 
 const VALID_ROLES: string[] = [ROLES.RESIDENT, ROLES.GUARD, ROLES.MANAGER, ROLES.SUPERADMIN];
 
@@ -55,7 +57,11 @@ export async function GET() {
   return jsonOk({ users: payload });
 }
 
-/** Créer un utilisateur avec un rôle choisi (dont superadmin). */
+/**
+ * Créer un utilisateur avec un rôle choisi (dont superadmin).
+ * Identifiants de connexion générés (email fourni ou identifiant généré + mot de
+ * passe lisible) — retournés UNE fois pour être partagés par WhatsApp/email.
+ */
 export async function POST(request: Request) {
   const { error, user: admin } = await requireApiUser(["SUPERADMIN"]);
   if (error) return error;
@@ -89,6 +95,12 @@ export async function POST(request: Request) {
 
   const existing = await db.user.findUnique({ where: { phone } });
   if (existing) return jsonError("Un compte existe déjà avec ce numéro.", 409);
+  if (email) {
+    const emailTaken = await db.user.findUnique({ where: { email } });
+    if (emailTaken) {
+      return jsonError(`Cet email est déjà utilisé par le compte du numéro ${emailTaken.phone}.`, 409);
+    }
+  }
 
   let residenceId: string | null = null;
   if (role === ROLES.GUARD || role === ROLES.MANAGER) {
@@ -98,22 +110,30 @@ export async function POST(request: Request) {
     residenceId = residence.id;
   }
 
+  // Identifiants de connexion : email fourni ou identifiant généré + mot de passe lisible.
+  const login = email ?? (await generateUniqueIdentifier(name));
+  const password = generateReadablePassword();
   const created = await db.user.create({
-    data: { phone, name, email: email ?? null, role, residenceId, isVerified: true },
+    data: {
+      phone,
+      name,
+      email: login,
+      passwordHash: await hashPassword(password),
+      role,
+      residenceId,
+      isVerified: true,
+    },
   });
 
   const roleLabel = ROLE_LABELS[role] ?? role;
   await notifyUsers({
     userIds: [created.id],
     title: "Bienvenue chez SmartOne",
-    body:
-      role === ROLES.SUPERADMIN
-        ? "Votre compte super-administrateur est prêt. Connectez-vous avec votre numéro et le code reçu par SMS."
-        : `Votre compte ${roleLabel} est prêt. Connectez-vous avec votre numéro et le code reçu par SMS.`,
+    body: `Votre compte ${roleLabel} est prêt. Connectez-vous avec votre identifiant ${login} et le mot de passe transmis par l'administration.`,
     type: "INFO",
   });
 
-  return jsonOk({ ok: true, id: created.id }, 201);
+  return jsonOk({ ok: true, id: created.id, credentials: { login, password } }, 201);
 }
 
 /** Modifier un utilisateur : nom, email, rôle, résidence, vérification. */
@@ -123,6 +143,7 @@ export async function PATCH(request: Request) {
 
   let body: {
     userId?: string;
+    action?: string;
     name?: string;
     email?: string | null;
     role?: string;
@@ -138,6 +159,24 @@ export async function PATCH(request: Request) {
   if (!body.userId) return jsonError("Identifiant de l'utilisateur manquant.");
   const target = await db.user.findUnique({ where: { id: body.userId } });
   if (!target) return jsonError("Utilisateur introuvable.", 404);
+
+  // (Ré)génération des identifiants : nouveau mot de passe + identifiant si
+  // le compte n'en a pas. Retourné UNE fois, pour partage WhatsApp/email.
+  if (body.action === "reset_credentials") {
+    const login = target.email ?? (await generateUniqueIdentifier(target.name));
+    const password = generateReadablePassword();
+    await db.user.update({
+      where: { id: target.id },
+      data: { email: login, passwordHash: await hashPassword(password) },
+    });
+    await notifyUsers({
+      userIds: [target.id],
+      title: "Nouveaux identifiants de connexion",
+      body: "Votre mot de passe SmartOne a été réinitialisé par l'administration. Contactez-la pour le recevoir.",
+      type: "INFO",
+    });
+    return jsonOk({ ok: true, credentials: { login, password } });
+  }
 
   const data: Record<string, unknown> = {};
   if (body.name !== undefined) {
@@ -200,7 +239,6 @@ export async function DELETE(request: Request) {
   await db.$transaction([
     db.session.deleteMany({ where: { userId: id } }),
     db.notification.deleteMany({ where: { userId: id } }),
-    db.otpCode.deleteMany({ where: { phone: target.phone } }),
     db.user.delete({ where: { id } }),
   ]);
 

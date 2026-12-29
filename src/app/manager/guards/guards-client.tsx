@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BadgeCheck, Phone, Plus, PowerOff, Power, Shield, ShieldOff } from "lucide-react";
+import { BadgeCheck, KeyRound, Phone, Plus, PowerOff, Power, Shield, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
 import { formatPhone } from "@/lib/utils";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,6 +37,7 @@ export type GuardRow = {
   id: string;
   name: string;
   phone: string;
+  email?: string | null;
   isVerified: boolean;
   createdAt: string;
 };
@@ -44,15 +46,15 @@ async function callApi(
   url: string,
   method: "POST" | "PATCH",
   body?: unknown
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const json = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) return { ok: false, error: json.error ?? "Une erreur est survenue" };
-  return { ok: true };
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) return { ok: false, error: (json.error as string) ?? "Une erreur est survenue" };
+  return { ok: true, data: json };
 }
 
 export function GuardsClient({ guards }: { guards: GuardRow[] }) {
@@ -62,6 +64,11 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    credentials: { login: string; password: string } | null;
+  } | null>(null);
 
   async function addGuard() {
     const trimmedName = name.trim();
@@ -77,7 +84,12 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
       toast.error(res.error);
       return;
     }
-    toast.success(`Gardien « ${trimmedName} » ajouté. Il peut se connecter avec son numéro (code OTP).`);
+    const creds = (res.data?.credentials ?? null) as { login: string; password: string } | null;
+    if (creds) {
+      setCredentials({ name: trimmedName, phone: trimmedPhone, credentials: creds });
+    } else {
+      toast.success(`Gardien « ${trimmedName} » ajouté. Son compte existant a été converti (mot de passe conservé).`);
+    }
     setName("");
     setPhone("");
     setOpen(false);
@@ -116,8 +128,9 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
             <DialogHeader>
               <DialogTitle>Nouveau gardien</DialogTitle>
               <DialogDescription>
-                Le gardien se connectera avec son numéro et un code OTP, puis accédera au scanner
-                d&apos;accès de la résidence.
+                Le système génère les identifiants de connexion du gardien
+                (email + mot de passe) : transmettez-les par WhatsApp. Il accède
+                ensuite au scanner d&apos;accès de la résidence.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -131,7 +144,7 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="guard-phone">Téléphone</Label>
+                <Label htmlFor="guard-phone">Téléphone (WhatsApp)</Label>
                 <Input
                   id="guard-phone"
                   inputMode="tel"
@@ -245,6 +258,32 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
           )}
         </CardContent>
       </Card>
+
+      {/* Identifiants générés — affichés une fois, partageables */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-emerald-700" /> Gardien ajouté
+            </DialogTitle>
+            <DialogDescription>
+              Transmettez ces identifiants à {credentials?.name} par WhatsApp : il se connecte sur
+              smartone.qrtags.pro avec cet email et ce mot de passe.
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: "Gardien",
+                phone: credentials.phone,
+                credentials: credentials.credentials,
+              }}
+              space="Smart Cité — guérite"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

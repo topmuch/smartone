@@ -1,6 +1,7 @@
 // HUB MULTI-PRODUITS — « Mes organisations »
-// Page d'accueil des utilisateurs multi-produits (parent, directeur, patron, employé...)
-// qui n'ont pas forcément de logement cité. Un même téléphone = plusieurs produits.
+// Sélecteur d'espace après connexion (contextes étanches) : Smart Cité (résident
+// OU staff via residenceId), Smart School, Smart Business. Un même compte peut
+// cumuler plusieurs espaces — il choisit ici lequel il ouvre.
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { GraduationCap, Home, LogOut, Store, ArrowRight, type LucideIcon } from "lucide-react";
@@ -46,6 +47,11 @@ function accueilParRole(role: string, type: string): string | null {
     if (role === "EMPLOYE") return "/business/employe";
     return "/business";
   }
+  if (type === "CITE") {
+    if (role === "SYNDIC") return "/manager";
+    if (role === "GARDIEN") return "/guard";
+    return "/app";
+  }
   return null;
 }
 
@@ -60,25 +66,47 @@ export default async function OrganisationsPage() {
     take: 3,
   });
 
-  // Organisations multi-produits (rôle via membres_organisation)
-  const orgEntries = await organisationsDuUser(user.id);
+  // Organisations multi-produits (rôle via membres_organisation) — écoles et
+  // commerces uniquement : la cité vit sur Residence/LogementMember, jamais
+  // sur une organisation CITE (plus de double vérité).
+  const orgEntries = (await organisationsDuUser(user.id)).filter(
+    (o) => o.organisation.type === "SCHOOL" || o.organisation.type === "BUSINESS"
+  );
 
-  const citéMemberships = memberships
-    .filter((m) => !orgEntries.some((o) => o.organisation.id === m.logement.residenceId))
-    .map((m) => ({
-      membreId: `home-${m.logement.id}`,
-      role: "RESIDENT",
-      roleLabel: "Résident",
-      organisation: {
-        id: m.logement.residenceId,
-        name: m.logement.residence.name,
-        type: "CITE" as const,
-        logo: null as string | null,
-        neighborhood: m.logement.residence.neighborhood as string | null,
-      },
-    }));
+  const citéMemberships = memberships.map((m) => ({
+    membreId: `home-${m.logement.id}`,
+    role: "RESIDENT",
+    roleLabel: "Résident",
+    organisation: {
+      id: m.logement.residenceId,
+      name: m.logement.residence.name,
+      type: "CITE" as const,
+      logo: null as string | null,
+      neighborhood: m.logement.residence.neighborhood as string | null,
+    },
+  }));
 
-  const cards = [...orgEntries, ...citéMemberships];
+  // Staff cité (syndic / gardien) : carte via residenceId, même sans logement.
+  let staffCard: (typeof citéMemberships)[number] | null = null;
+  if ((user.role === "MANAGER" || user.role === "GUARD") && user.residenceId) {
+    const residence = await db.residence.findUnique({ where: { id: user.residenceId } });
+    if (residence) {
+      staffCard = {
+        membreId: `staff-${residence.id}`,
+        role: user.role === "MANAGER" ? "SYNDIC" : "GARDIEN",
+        roleLabel: user.role === "MANAGER" ? "Syndic" : "Gardien",
+        organisation: {
+          id: residence.id,
+          name: residence.name,
+          type: "CITE" as const,
+          logo: null as string | null,
+          neighborhood: residence.neighborhood as string | null,
+        },
+      };
+    }
+  }
+
+  const cards = [...orgEntries, ...citéMemberships, ...(staffCard ? [staffCard] : [])];
   const isSuperadmin = user.role === "SUPERADMIN";
 
   async function logout() {
@@ -123,7 +151,7 @@ export default async function OrganisationsPage() {
                 <CardContent className="flex items-center justify-between gap-3 p-5">
                   <div className="flex min-w-0 items-center gap-3">
                     {c.organisation.logo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
+                       
                       <img src={c.organisation.logo} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
                     ) : (
                       <Icon className="h-9 w-9 shrink-0" aria-hidden="true" />

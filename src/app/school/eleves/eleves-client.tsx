@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -198,6 +199,11 @@ export default function ElevesClient() {
   const [tuteurEleve, setTuteurEleve] = useState<EleveDto | null>(null);
   const [tuteurForm, setTuteurForm] = useState<TuteurForm>(emptyTuteur());
   const [tuteurSaving, setTuteurSaving] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    credentials: { login: string; password: string };
+  } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -374,7 +380,10 @@ export default function ElevesClient() {
           isPrimary: tuteurForm.isPrimary,
         }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        credentials?: { login: string; password: string } | null;
+      } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Ajout impossible");
         return;
@@ -382,6 +391,13 @@ export default function ElevesClient() {
       toast.success("Tuteur ajouté");
       setTuteurEleve(null);
       setTuteurForm(emptyTuteur());
+      if (json?.credentials) {
+        setCredentials({
+          name: tuteurForm.name.trim(),
+          phone: tuteurForm.phone.trim(),
+          credentials: json.credentials,
+        });
+      }
       void reload();
     } finally {
       setTuteurSaving(false);
@@ -1025,6 +1041,30 @@ export default function ElevesClient() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Identifiants générés pour un parent — à transmettre par WhatsApp */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Identifiants de {credentials?.name}</DialogTitle>
+            <DialogDescription>
+              Transmettez ces identifiants au parent par WhatsApp : il s&apos;en sert pour se
+              connecter et suivre la présence de son enfant depuis son espace Smart School.
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: "Parent",
+                phone: credentials.phone,
+                credentials: credentials.credentials,
+              }}
+              space={`Smart School — ${orgs.find((o) => o.organisation.id === orgId)?.organisation.name ?? ""}`}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

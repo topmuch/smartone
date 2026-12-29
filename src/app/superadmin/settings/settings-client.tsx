@@ -300,7 +300,7 @@ export function SettingsClient({
             <div>
               <p className="text-sm font-semibold">Notifications email</p>
               <p className="text-xs text-muted-foreground">
-                Envoie les codes OTP et les alertes importantes par email, en complément du SMS.
+                Envoie les identifiants créés et les alertes importantes par email, en complément du WhatsApp.
               </p>
             </div>
             <Switch checked={notificationsOn} onCheckedChange={setNotificationsOn} aria-label="Notifications email" />

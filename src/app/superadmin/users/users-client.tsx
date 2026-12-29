@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { BadgeCheck, Mail, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { BadgeCheck, KeyRound, Mail, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -69,7 +70,7 @@ async function callApi(
   url: string,
   method: "POST" | "PATCH" | "DELETE",
   body?: unknown
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -77,7 +78,7 @@ async function callApi(
   });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) return { ok: false, error: (json.error as string) ?? "Une erreur est survenue" };
-  return { ok: true };
+  return { ok: true, data: json };
 }
 
 export function UsersClient({
@@ -96,6 +97,13 @@ export function UsersClient({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: "", email: "", role: "", residenceId: "" });
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    email: string | null;
+    roleLabel: string;
+    credentials: { login: string; password: string };
+  } | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -136,10 +144,43 @@ export function UsersClient({
       toast.error(res.error);
       return;
     }
+    const creds = (res.data?.credentials ?? null) as { login: string; password: string } | null;
+    if (creds) {
+      setCredentials({
+        name,
+        phone,
+        email: form.email.trim() || creds.login,
+        roleLabel: ROLE_BADGES[form.role]?.label ?? form.role,
+        credentials: creds,
+      });
+    }
     toast.success(`Compte ${ROLE_BADGES[form.role]?.label ?? form.role} créé : ${name}`);
     setForm({ name: "", phone: "", email: "", role: "RESIDENT", residenceId: "" });
     setCreateOpen(false);
     router.refresh();
+  }
+
+  async function resetCredentials(u: UserRow) {
+    setBusyId(u.id);
+    const res = await callApi("/api/superadmin/users", "PATCH", {
+      userId: u.id,
+      action: "reset_credentials",
+    });
+    setBusyId(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const creds = (res.data?.credentials ?? null) as { login: string; password: string } | null;
+    if (creds) {
+      setCredentials({
+        name: u.name,
+        phone: u.phone,
+        email: creds.login,
+        roleLabel: ROLE_BADGES[u.role]?.label ?? u.role,
+        credentials: creds,
+      });
+    }
   }
 
   async function saveEdit() {
@@ -204,7 +245,9 @@ export function UsersClient({
             <DialogHeader>
               <DialogTitle>Nouvel utilisateur</DialogTitle>
               <DialogDescription>
-                L&apos;utilisateur se connecte avec son numéro et le code reçu par SMS (ou email).
+                Le système génère l'identifiant de connexion (email saisi ou
+                identifiant automatique) et un mot de passe : transmettez-les par
+                WhatsApp ou email.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -227,7 +270,7 @@ export function UsersClient({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="u-email">Email (optionnel — notifications &amp; OTP)</Label>
+                <Label htmlFor="u-email">Email de connexion (optionnel — généré si vide)</Label>
                 <Input
                   id="u-email"
                   type="email"
@@ -355,6 +398,16 @@ export function UsersClient({
                       variant="outline"
                       size="sm"
                       disabled={busyId === u.id}
+                      onClick={() => resetCredentials(u)}
+                      title="Générer de nouveaux identifiants de connexion"
+                    >
+                      <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                      Identifiants
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === u.id}
                       onClick={() => toggleVerify(u)}
                       className="text-emerald-700 hover:bg-emerald-50"
                     >
@@ -420,7 +473,7 @@ export function UsersClient({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Modifier l&apos;utilisateur</DialogTitle>
-            <DialogDescription>Le numéro de téléphone reste l&apos;identifiant de connexion.</DialogDescription>
+            <DialogDescription>L&apos;email est l&apos;identifiant de connexion.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
@@ -485,6 +538,33 @@ export function UsersClient({
               Enregistrer
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Identifiants générés / réinitialisés — affichés une fois */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-emerald-700" /> Identifiants de connexion
+            </DialogTitle>
+            <DialogDescription>
+              Transmettez ces identifiants à {credentials?.name} par WhatsApp ou email. Le mot de
+              passe ne sera plus affiché ensuite.
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: credentials.roleLabel,
+                phone: credentials.phone,
+                email: credentials.email,
+                credentials: credentials.credentials,
+              }}
+              space="SmartOne"
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

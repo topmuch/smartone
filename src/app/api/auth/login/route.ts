@@ -1,14 +1,15 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
-import { normalizePhone } from "@/lib/utils";
-import { createSession, homeForRole } from "@/lib/auth";
+import { createSession } from "@/lib/auth";
 import { syncParentAccess } from "@/core/school";
+import { resolveUserContexts, homeFromContexts } from "@/core/contexts";
 import { normalizeEmail, verifyPassword } from "@/lib/passwords";
 
 /**
- * Connexion par email + mot de passe (alternative à la connexion SMS OTP).
+ * Connexion par email + mot de passe (unique mode de connexion de la plateforme).
  * bcryptjs : comparaison du hash — aucun mot de passe en clair stocké.
  * Anti-force brute : 10 échecs maximum par email et par fenêtre de 15 minutes.
+ * Routage par contextes produits (cité / école / commerce) — jamais par rôle global seul.
  */
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -87,14 +88,19 @@ export async function POST(request: Request) {
   // Liaison parent : fiches tuteur créées par le directeur avant le compte du parent
   await syncParentAccess(user.id);
 
-  const membershipCount = await db.logementMember.count({ where: { userId: user.id } });
-  const orgCount = await db.membreOrganisation.count({ where: { userId: user.id, status: "ACTIVE" } });
-  const needsOnboarding = user.role === "RESIDENT" && membershipCount === 0 && orgCount === 0;
+  // Routage contextes étanches : cité (rôle) + écoles/commerces (appartenances).
+  const contexts = await resolveUserContexts({
+    id: user.id,
+    role: user.role,
+    residenceId: user.residenceId,
+  });
+  const next = homeFromContexts(contexts, user.role);
 
   return jsonOk({
     role: user.role,
     isNew: false,
-    needsOnboarding,
-    next: needsOnboarding ? "/onboarding" : homeForRole(user.role),
+    needsOnboarding: next === "/onboarding",
+    contexts: contexts.map((c) => ({ type: c.type, href: c.href, label: c.label })),
+    next,
   });
 }

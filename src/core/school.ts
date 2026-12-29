@@ -390,7 +390,7 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
 // ─────────────────────────────────────────────────────────────
 // LIAISON PARENT ↔ COMPTE (appelée à la connexion).
 // Les tuteurs sont créés par le directeur AVANT que le parent n'ait un compte.
-// À la première connexion du parent (OTP), on rattache donc les fiches tuteur
+// À la première connexion du parent, on rattache donc les fiches tuteur
 // dont le téléphone correspond, puis on crée l'adhésion PARENT dans les écoles
 // concernées : le parent voit l'école dans « Mes organisations » et le journal
 // de ses enfants dans la PWA.

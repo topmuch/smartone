@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { normalizePhone } from "@/lib/utils";
+import { resolveOrCreateAccount } from "@/core/credentials";
 
 /** Liste des gardiens de la résidence du syndic. */
 export async function GET() {
@@ -13,12 +14,16 @@ export async function GET() {
   const guards = await db.user.findMany({
     where: { role: "GUARD", residenceId },
     orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, phone: true, isVerified: true, createdAt: true },
+    select: { id: true, name: true, phone: true, email: true, isVerified: true, createdAt: true },
   });
   return jsonOk({ guards });
 }
 
-/** Créer un gardien (ou convertir un compte résident sans logement). */
+/**
+ * Créer un gardien (ou convertir un compte résident sans logement).
+ * Identifiants de connexion générés si le compte n'en a pas — retournés une
+ * fois pour être partagés par WhatsApp/email.
+ */
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
@@ -44,30 +49,42 @@ export async function POST(request: Request) {
     return jsonError("Numéro de téléphone invalide.");
   }
 
-  const existing = await db.user.findUnique({ where: { phone } });
-  if (existing) {
-    if (existing.role === "RESIDENT") {
-      const memberships = await db.logementMember.count({ where: { userId: existing.id } });
-      if (memberships > 0) {
-        return jsonError("Ce numéro est déjà utilisé par un résident actif.", 409);
-      }
-      // Compte résident sans logement : conversion en gardien
-      await db.user.update({
-        where: { id: existing.id },
-        data: { name, role: "GUARD", residenceId, isVerified: true },
-      });
-      return jsonOk({ ok: true, converted: true });
+  const resolution = await resolveOrCreateAccount({ name, phone, updateName: true });
+  if (!resolution.ok) {
+    return jsonError(resolution.message, resolution.status);
+  }
+  const account = resolution.user;
+
+  if (account.role === "SUPERADMIN" || account.role === "MANAGER") {
+    return jsonError("Téléphone déjà utilisé par un compte administrateur.", 409);
+  }
+  if (account.role === "GUARD" && account.residenceId === residenceId) {
+    return jsonError("Ce numéro est déjà celui d'un gardien de votre résidence.", 409);
+  }
+  if (account.role === "GUARD" && account.residenceId !== residenceId) {
+    return jsonError("Téléphone déjà utilisé par un gardien d'une autre résidence.", 409);
+  }
+  if (account.role === "RESIDENT") {
+    const memberships = await db.logementMember.count({ where: { userId: account.id } });
+    if (memberships > 0) {
+      return jsonError("Ce numéro est déjà utilisé par un résident actif.", 409);
     }
-    if (existing.role === "GUARD" && existing.residenceId === residenceId) {
-      return jsonError("Ce numéro est déjà celui d'un gardien de votre résidence.", 409);
-    }
-    return jsonError("Téléphone déjà utilisé par un autre compte SmartOne.", 409);
   }
 
-  const guard = await db.user.create({
-    data: { phone, name, role: "GUARD", residenceId, isVerified: true },
+  // Conversion / création : rôle cité gardien rattaché à la résidence.
+  const guard = await db.user.update({
+    where: { id: account.id },
+    data: { role: "GUARD", residenceId, isVerified: true },
   });
-  return jsonOk({ ok: true, id: guard.id }, 201);
+  return jsonOk(
+    {
+      ok: true,
+      id: guard.id,
+      converted: !resolution.created,
+      credentials: resolution.credentials,
+    },
+    201
+  );
 }
 
 /** Activer / désactiver un gardien (bascule isVerified). */

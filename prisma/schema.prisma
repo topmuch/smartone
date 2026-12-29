@@ -176,6 +176,9 @@ model Session {
   @@index([userId])
 }
 
+// DÉPRÉCIÉ — Connexion par code SMS (OTP) supprimée : la plateforme utilise
+// exclusivement email + mot de passe (User.email / User.passwordHash).
+// La table est conservée pour les bases existantes (aucune lecture/écriture).
 model OtpCode {
   id        String   @id @default(cuid())
   phone     String

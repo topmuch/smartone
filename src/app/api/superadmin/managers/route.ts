@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { normalizePhone } from "@/lib/utils";
+import { normalizeEmail } from "@/lib/passwords";
+import { resolveOrCreateAccount } from "@/core/credentials";
 
 /** Liste des syndics avec leur résidence. */
 export async function GET() {
@@ -15,6 +17,7 @@ export async function GET() {
       id: true,
       name: true,
       phone: true,
+      email: true,
       isVerified: true,
       createdAt: true,
       residence: { select: { id: true, name: true, neighborhood: true } },
@@ -23,12 +26,17 @@ export async function GET() {
   return jsonOk({ managers });
 }
 
-/** Nommer un syndic sur une résidence (création ou promotion d'un compte existant). */
+/**
+ * Nommer un syndic sur une résidence (création ou promotion explicite d'un compte
+ * existant). Le rôle global reste cité : un directeur d'école nommé syndic
+ * conserve son accès école (MembreOrganisation) ET accède à /manager — la
+ * connexion lui propose ses deux espaces (contextes étanches).
+ */
 export async function POST(request: Request) {
   const { error } = await requireApiUser(["SUPERADMIN"]);
   if (error) return error;
 
-  let body: { name?: string; phone?: string; residenceId?: string };
+  let body: { name?: string; phone?: string; email?: string; residenceId?: string };
   try {
     body = await request.json();
   } catch {
@@ -50,36 +58,47 @@ export async function POST(request: Request) {
   if (phone.replace(/\D/g, "").length < 9) {
     return jsonError("Numéro de téléphone invalide.");
   }
-
-  const existing = await db.user.findUnique({ where: { phone } });
-  if (existing) {
-    if (existing.role === "SUPERADMIN") {
-      return jsonError("Ce numéro appartient à un compte administrateur.", 409);
-    }
-    await db.user.update({
-      where: { id: existing.id },
-      data: { name, role: "MANAGER", residenceId, isVerified: true },
-    });
-    await notifyUsers({
-      userIds: [existing.id],
-      title: "Vous êtes maintenant syndic",
-      body: `Vous êtes nommé syndic de la résidence ${residence.name}. Connectez-vous pour gérer vos logements, résidents et gardiens.`,
-      type: "INFO",
-    });
-    return jsonOk({ ok: true, created: false });
+  const email = body.email?.trim() ? normalizeEmail(body.email.trim()) : null;
+  if (body.email?.trim() && !email) {
+    return jsonError("Adresse email invalide.");
   }
 
-  const manager = await db.user.create({
-    data: { phone, name, role: "MANAGER", residenceId, isVerified: true },
+  // Identité : compte existant réutilisé (jamais de fusion silencieuse en cas
+  // de conflit numéro/email), identifiants générés si le compte n'en a pas.
+  const resolution = await resolveOrCreateAccount({
+    name,
+    phone,
+    email,
+    updateName: true,
+  });
+  if (!resolution.ok) {
+    return jsonError(resolution.message, resolution.status);
+  }
+  if (resolution.user.role === "SUPERADMIN") {
+    return jsonError("Ce compte appartient à un administrateur de la plateforme.", 409);
+  }
+
+  // Promotion syndic (rôle cité) — explicite, notifiée, réversible (PATCH).
+  const manager = await db.user.update({
+    where: { id: resolution.user.id },
+    data: { role: "MANAGER", residenceId, isVerified: true },
   });
   await notifyUsers({
     userIds: [manager.id],
-    title: "Bienvenue chez SmartOne",
-    body: `Votre compte syndic de la résidence ${residence.name} est prêt. Connectez-vous avec votre numéro et le code reçu par SMS.`,
+    title: resolution.created ? "Bienvenue chez SmartOne" : "Vous êtes maintenant syndic",
+    body: `Vous êtes nommé syndic de la résidence ${residence.name}. Connectez-vous pour gérer vos logements, résidents et gardiens.`,
     type: "INFO",
   });
 
-  return jsonOk({ ok: true, created: true, id: manager.id }, 201);
+  return jsonOk(
+    {
+      ok: true,
+      created: resolution.created,
+      manager: { id: manager.id, name: manager.name, phone: manager.phone, email: manager.email },
+      credentials: resolution.credentials,
+    },
+    201
+  );
 }
 
 /** Retirer le rôle syndic : le compte redevient résident sans résidence. */
