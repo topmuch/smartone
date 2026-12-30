@@ -38,6 +38,7 @@ type PointageReponse =
       heureIso: string;
       boutique: { name: string };
       retardMinutes: number | null;
+      horsHoraire: boolean;
       alerts: string[];
     }
   | { status: "REFUSED"; reasonCode: string; reason: string };
@@ -299,7 +300,9 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
               </p>
               <p className="text-4xl font-bold text-stone-900">{result.heure}</p>
               <p className="text-sm text-stone-700">{result.boutique.name} · selfie + GPS enregistrés</p>
-              {result.retardMinutes != null && result.retardMinutes > 0 ? (
+              {result.horsHoraire ? (
+                <Badge className="border-red-300 bg-red-600 text-white">Arrivée hors horaire</Badge>
+              ) : result.retardMinutes != null && result.retardMinutes > 0 ? (
                 <Badge className="border-amber-300 bg-amber-500 text-white">Retard de {formatDuree(result.retardMinutes)}</Badge>
               ) : result.direction === "ENTRY" ? (
                 <Badge className="border-emerald-300 bg-emerald-100 text-emerald-800">À l&apos;heure</Badge>

@@ -12,7 +12,9 @@
 // Usage : node scripts/e2e-boutique-pointage.mjs [baseUrl]
 // ─────────────────────────────────────────────────────────────
 const BASE = process.argv[2] || "http://localhost:3000";
-const TAG = Date.now().toString(36).slice(-6);
+// TAG strictement numérique : un TAG base36 (« akxcjt ») peut ne contenir AUCUN
+// chiffre et rendrait le téléphone généré invalide (< 8 chiffres) → 400 en cascade.
+const TAG = String(Date.now()).slice(-6);
 let passed = 0;
 let failed = 0;
 
@@ -189,8 +191,20 @@ const pOk = await api(`/api/business/pointage?orgId=${orgId}`, {
   body: { uniteId: boutiqueId, selfie: SELFIE, gpsLat: 14.7419, gpsLng: -17.4667 },
 });
 const pOkJson = await pOk.json().catch(() => null);
-check("entrée acceptée : selfie + GPS dans le rayon", pOk.status === 200 && pOkJson?.status === "ACCEPTED" && pOkJson?.direction === "ENTRY", `à ${pOkJson?.heure}, retard ${pOkJson?.retardMinutes ?? 0} min`);
-check("retard calculé (affectation 8h)", typeof pOkJson?.retardMinutes === "number" && pOkJson.retardMinutes >= 0);
+check("entrée acceptée : selfie + GPS dans le rayon", pOk.status === 200 && pOkJson?.status === "ACCEPTED" && pOkJson?.direction === "ENTRY", `à ${pOkJson?.heure}, retard ${pOkJson?.retardMinutes ?? "aucun"}`);
+// Règles de retard (spécification) : ≤ 15 min de tolérance → aucun retard ;
+// 16–120 min → « Retard de XhXX » ; > 120 min → « Arrivée hors horaire » (retardMinutes = null, horsHoraire = true).
+const jourEntree = pOkJson?.heureIso?.slice(0, 10) ?? "";
+const ecartMin = jourEntree
+  ? Math.round((new Date(pOkJson.heureIso).getTime() - new Date(`${jourEntree}T08:00:00.000Z`).getTime()) / 60_000)
+  : null;
+const retardAttendu = ecartMin != null && ecartMin > 15 && ecartMin <= 120 ? ecartMin : null;
+const horsHoraireAttendu = ecartMin != null && ecartMin > 120;
+check(
+  "retard conforme aux règles (tolérance 15 min / hors horaire > 120 min)",
+  ecartMin != null && pOkJson?.retardMinutes === retardAttendu && pOkJson?.horsHoraire === horsHoraireAttendu,
+  `écart ${ecartMin} min → ${horsHoraireAttendu ? "hors horaire" : retardAttendu != null ? `retard ${retardAttendu} min` : "à l'heure (tolérance)"}`
+);
 
 const pOut = await api(`/api/business/pointage?orgId=${orgId}`, {
   method: "POST",
@@ -223,8 +237,10 @@ const exportCsv = await api(`/api/business/export?orgId=${orgId}&du=${today}&au=
 const csvBuf = Buffer.from(await exportCsv.arrayBuffer());
 const bomOk = csvBuf.subarray(0, 3).toString("hex") === "efbbbf"; // BOM UTF-8 (res.text() le retire, on lit les octets)
 const csvText = csvBuf.toString("utf8");
-check("export CSV (Excel) : BOM UTF-8 + entête + lignes", exportCsv.status === 200 && exportCsv.headers.get("content-type").includes("csv") && bomOk && csvText.includes("Employé") && csvText.split("\r\n").length >= 5, `${csvBuf.length} octets`);
-check("CSV contient l'employé et les refus", csvText.includes(`Employe ${TAG}`) && csvText.includes("Refusé (HORS_ZONE)"));
+// Une ligne = une JOURNÉE d'un employé (entrée + sortie regroupées) + une ligne par refus :
+// ici 4 scans → 1 session + 2 refus + entête = 4 lignes.
+check("export CSV (Excel) : BOM UTF-8 + entête + lignes", exportCsv.status === 200 && exportCsv.headers.get("content-type").includes("csv") && bomOk && csvText.includes("Employé") && csvText.split("\r\n").length >= 4, `${csvBuf.length} octets`);
+check("CSV contient l'employé et les refus", csvText.includes(`EMPLOYE ${TAG}`) && csvText.includes("Refusé (HORS_ZONE)"));
 
 const exportPdf = await api(`/api/business/export?orgId=${orgId}&du=${today}&au=${today}&format=pdf`, { jar: patronJar });
 const pdfBytes = Buffer.from(await exportPdf.arrayBuffer());

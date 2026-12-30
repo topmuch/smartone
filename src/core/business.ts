@@ -197,6 +197,8 @@ export type PointageSucces = {
   heureIso: string;
   boutique: { name: string };
   retardMinutes: number | null;
+  /** Entrée à plus de 120 min de l'horaire : « Arrivée hors horaire » (rouge), pas un retard. */
+  horsHoraire: boolean;
   alerts: string[];
 };
 
@@ -415,6 +417,7 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
     heureIso: now.toISOString(),
     boutique: { name: input.unite.name },
     retardMinutes,
+    horsHoraire,
     alerts,
   };
 }
