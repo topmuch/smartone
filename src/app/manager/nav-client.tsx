@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Building2,
@@ -13,7 +12,6 @@ import {
   GraduationCap,
   Home,
   LayoutDashboard,
-  LogOut,
   Megaphone,
   ReceiptText,
   Shield,
@@ -23,8 +21,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { ThemeToggle } from "@/components/smartone/ThemeToggle";
-import { Button } from "@/components/ui/button";
 
 const NAV_ITEMS = [
   { href: "/manager", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
@@ -42,37 +40,6 @@ const NAV_ITEMS = [
   { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
 ] as const;
-
-function LogoutButton({ className }: { className?: string }) {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-
-  async function logout() {
-    setLoading(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.replace("/login");
-      router.refresh();
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <Button
-      variant="ghost"
-      onClick={logout}
-      disabled={loading}
-      className={cn(
-        "w-full justify-start gap-2 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        className
-      )}
-    >
-      <LogOut className="h-4 w-4" />
-      {loading ? "Déconnexion…" : "Se déconnecter"}
-    </Button>
-  );
-}
 
 function isActive(pathname: string, href: string, exact: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
@@ -106,6 +73,7 @@ export function ManagerShell({
               </span>
             )}
             <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
         <nav aria-label="Navigation syndic" className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

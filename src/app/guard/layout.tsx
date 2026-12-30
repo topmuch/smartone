@@ -4,6 +4,7 @@ import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { Card, CardContent } from "@/components/ui/card";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { GuardNav } from "./guard-nav";
 
 export const metadata = {
@@ -28,19 +29,25 @@ export default async function GuardLayout({ children }: Readonly<{ children: Rea
         <div className="mx-auto w-full max-w-2xl px-4 pb-2.5 pt-3">
           <div className="flex items-center justify-between gap-3">
             <SmartOneLogo dark className="[&_svg]:size-8" />
-            {residence ? (
-              <div className="flex min-w-0 flex-col items-end gap-0.5">
-                <span className="inline-flex max-w-[52vw] items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-semibold text-emerald-100">
-                  <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{residence.name}</span>
+            <div className="flex items-center gap-1.5">
+              {residence ? (
+                <div className="flex min-w-0 flex-col items-end gap-0.5">
+                  <span className="inline-flex max-w-[52vw] items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-semibold text-emerald-100">
+                    <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{residence.name}</span>
+                  </span>
+                  <span className="max-w-[52vw] truncate text-[11px] font-medium text-emerald-100/60">{user.name}</span>
+                </div>
+              ) : (
+                <span className="rounded-full bg-amber-400/15 px-2.5 py-1 text-xs font-semibold text-amber-300">
+                  Sans résidence
                 </span>
-                <span className="max-w-[52vw] truncate text-[11px] font-medium text-emerald-100/60">{user.name}</span>
-              </div>
-            ) : (
-              <span className="rounded-full bg-amber-400/15 px-2.5 py-1 text-xs font-semibold text-amber-300">
-                Sans résidence
-              </span>
-            )}
+              )}
+              <LogoutIconButton
+                label="Se déconnecter de la guérite"
+                className="text-emerald-100/80 hover:bg-white/10 hover:text-white"
+              />
+            </div>
           </div>
         </div>
         {residence ? <GuardNav /> : null}

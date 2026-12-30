@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatDate, formatTime } from "@/lib/utils";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 
 type BoutiqueResolve = {
   orgId: string;
@@ -283,6 +284,10 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
               <h1 className="truncate text-base font-extrabold leading-tight">Pointage — {boutique?.uniteName}</h1>
               <p className="truncate text-xs text-muted-foreground">{formatDate(result.status === "ACCEPTED" ? result.heureIso : new Date().toISOString())}</p>
             </div>
+            <LogoutIconButton
+              label="Se déconnecter"
+              className="text-stone-400 hover:bg-red-50 hover:text-red-600"
+            />
           </div>
         </header>
         <main className="mx-auto max-w-md space-y-4 px-4 pt-6">
@@ -345,6 +350,10 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
             <h1 className="truncate text-base font-extrabold leading-tight">Pointage Smart Business</h1>
             <p className="truncate text-xs text-muted-foreground">Boutique reconnue via le QR scanné</p>
           </div>
+          <LogoutIconButton
+            label="Se déconnecter"
+            className="text-stone-400 hover:bg-red-50 hover:text-red-600"
+          />
         </div>
       </header>
 

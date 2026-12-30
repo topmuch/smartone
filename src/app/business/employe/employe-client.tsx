@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { QrImage } from "@/components/smartone/QrImage";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { cn, formatDate, formatTime } from "@/lib/utils";
 import { useBusinessOrg } from "../use-orgs";
 
@@ -459,6 +460,10 @@ export default function EmployeClient() {
               </SelectContent>
             </Select>
           ) : null}
+          <LogoutIconButton
+            label="Se déconnecter de l'espace pointage"
+            className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
+          />
         </div>
       </header>
 

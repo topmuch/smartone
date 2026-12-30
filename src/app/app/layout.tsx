@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import PushRegistrar from "@/components/smartone/PushRegistrar";
 import NotificationsBell from "./notifications-bell";
 import BottomNav from "./bottom-nav";
@@ -36,7 +37,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </span>
             </div>
           </div>
-          <NotificationsBell />
+          <div className="flex items-center gap-1">
+            <NotificationsBell />
+            <LogoutIconButton
+              label="Se déconnecter"
+              className="text-emerald-100/80 hover:bg-white/10 hover:text-white"
+            />
+          </div>
         </div>
       </header>
 

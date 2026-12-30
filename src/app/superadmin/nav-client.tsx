@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
-import { Building2, ConciergeBell, CreditCard, GraduationCap, LogOut, Settings, Store, UserCog, Users } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Building2, ConciergeBell, CreditCard, GraduationCap, Settings, Store, UserCog, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
-import { Button } from "@/components/ui/button";
+import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 
 const NAV_ITEMS = [
   { href: "/superadmin", label: "Résidences", icon: Building2, exact: true },
@@ -31,19 +30,6 @@ export function SuperAdminShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [loggingOut, setLoggingOut] = useState(false);
-
-  async function logout() {
-    setLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.replace("/login");
-      router.refresh();
-    } finally {
-      setLoggingOut(false);
-    }
-  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -53,9 +39,12 @@ export function SuperAdminShell({
           <Link href="/" aria-label="SmartOne — accueil">
             <SmartOneLogo dark className="scale-90 origin-left" />
           </Link>
-          <span className="rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
-            Administration
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
+              Administration
+            </span>
+            <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+          </div>
         </div>
         <nav aria-label="Navigation administration" className="flex gap-1 px-3 pb-3">
           {NAV_ITEMS.map((item) => {
@@ -118,15 +107,7 @@ export function SuperAdminShell({
         </nav>
         <div className="space-y-2 border-t border-sidebar-border px-3 py-4">
           <p className="truncate px-3 text-xs text-sidebar-foreground/50">Connecté : {adminName}</p>
-          <Button
-            variant="ghost"
-            onClick={logout}
-            disabled={loggingOut}
-            className="w-full justify-start gap-2 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <LogOut className="h-4 w-4" />
-            {loggingOut ? "Déconnexion…" : "Se déconnecter"}
-          </Button>
+          <LogoutButton />
         </div>
       </aside>
 

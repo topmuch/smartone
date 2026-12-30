@@ -40,6 +40,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, initials } from "@/lib/utils";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import {
   AudioRecorder,
   fetchSchoolOrgs,
@@ -444,22 +445,28 @@ export default function ParentClient({ userName }: { userName: string }) {
           </h1>
           <p className="mt-1 text-sm capitalize text-muted-foreground">{todayLabel}</p>
         </div>
-        {orgs.length > 1 ? (
-          <Select value={orgId} onValueChange={(v) => { setOrgId(v); storeOrgId(v); }}>
-            <SelectTrigger className="h-11 w-[210px]" aria-label="Choisir l'école">
-              <SelectValue placeholder="École" />
-            </SelectTrigger>
-            <SelectContent>
-              {orgs.map((o) => (
-                <SelectItem key={o.organisation.id} value={o.organisation.id}>
-                  {o.organisation.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <p className="text-sm font-medium text-stone-600">{orgs[0]?.organisation.name ?? ""}</p>
-        )}
+        <div className="flex items-center gap-2">
+          {orgs.length > 1 ? (
+            <Select value={orgId} onValueChange={(v) => { setOrgId(v); storeOrgId(v); }}>
+              <SelectTrigger className="h-11 w-[210px]" aria-label="Choisir l'école">
+                <SelectValue placeholder="École" />
+              </SelectTrigger>
+              <SelectContent>
+                {orgs.map((o) => (
+                  <SelectItem key={o.organisation.id} value={o.organisation.id}>
+                    {o.organisation.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <p className="text-sm font-medium text-stone-600">{orgs[0]?.organisation.name ?? ""}</p>
+          )}
+          <LogoutIconButton
+            label="Se déconnecter de l'espace parent"
+            className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
+          />
+        </div>
       </div>
 
       {/* Sélecteur de période du tableau de présence */}

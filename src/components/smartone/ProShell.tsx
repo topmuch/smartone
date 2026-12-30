@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   GraduationCap,
   Home,
   LayoutDashboard,
-  LogOut,
   ReceiptText,
   ScanLine,
   Store,
@@ -17,8 +15,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
+import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { ThemeToggle } from "@/components/smartone/ThemeToggle";
-import { Button } from "@/components/ui/button";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
@@ -54,37 +52,6 @@ function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-function LogoutButton({ className }: { className?: string }) {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-
-  async function logout() {
-    setLoading(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.replace("/login");
-      router.refresh();
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <Button
-      variant="ghost"
-      onClick={logout}
-      disabled={loading}
-      className={cn(
-        "w-full justify-start gap-2 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        className
-      )}
-    >
-      <LogOut className="h-4 w-4" />
-      {loading ? "Déconnexion…" : "Se déconnecter"}
-    </Button>
-  );
-}
-
 /**
  * Coquille des espaces pro (Smart School, Smart Business) — même ergonomie que
  * le dashboard syndic : sidebar émeraude fixe à gauche sur desktop, barre
@@ -117,6 +84,7 @@ export function ProShell({
               {conf.badge}
             </span>
             <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
         <nav aria-label={`Navigation ${conf.label}`} className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

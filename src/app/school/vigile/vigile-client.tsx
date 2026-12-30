@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, initials } from "@/lib/utils";
+import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import {
   cameraErrorText,
   fetchSchoolOrgs,
@@ -394,31 +395,37 @@ export default function VigileClient() {
               : `École : ${orgName || "—"}`}
           </p>
         </div>
-        {orgs.length > 1 ? (
-          <Select
-            value={orgId}
-            onValueChange={(v) => {
-              if (pendingRef.current) {
-                toast.error("Terminez d'abord la sortie en attente.");
-                return;
-              }
-              setOrgId(v);
-              storeOrgId(v);
-              setOrgName(orgs.find((o) => o.organisation.id === v)?.organisation.name ?? "");
-            }}
-          >
-            <SelectTrigger className="h-11 w-[200px]" aria-label="Choisir l'école">
-              <SelectValue placeholder="École" />
-            </SelectTrigger>
-            <SelectContent>
-              {orgs.map((o) => (
-                <SelectItem key={o.organisation.id} value={o.organisation.id}>
-                  {o.organisation.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {orgs.length > 1 ? (
+            <Select
+              value={orgId}
+              onValueChange={(v) => {
+                if (pendingRef.current) {
+                  toast.error("Terminez d'abord la sortie en attente.");
+                  return;
+                }
+                setOrgId(v);
+                storeOrgId(v);
+                setOrgName(orgs.find((o) => o.organisation.id === v)?.organisation.name ?? "");
+              }}
+            >
+              <SelectTrigger className="h-11 w-[200px]" aria-label="Choisir l'école">
+                <SelectValue placeholder="École" />
+              </SelectTrigger>
+              <SelectContent>
+                {orgs.map((o) => (
+                  <SelectItem key={o.organisation.id} value={o.organisation.id}>
+                    {o.organisation.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <LogoutIconButton
+            label="Se déconnecter du poste de vigile"
+            className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
+          />
+        </div>
       </div>
 
       {/* Mode de scan : standard (entrée/sortie), cantine, bus */}
