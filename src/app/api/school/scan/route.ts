@@ -12,6 +12,7 @@ import { notifyUsers } from "@/lib/notify";
 import { requireMembre, notifyOrgMembers } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
 import {
+  closeAlerteOnArrivee,
   dakarDateStr,
   formatHHhMM,
   jourStateForEleves,
@@ -314,12 +315,14 @@ export async function POST(request: Request) {
       method,
       result: "ACCEPTED",
     });
+    // Une alerte « enfant non arrivé » ouverte aujourd'hui ? L'entrée la lève.
+    const alerteLevee = await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
     return jsonOk(
       ok({
         status: "ACCEPTED",
         eleve: eleveDto(eleve),
         jour: { entreeAt: now.toISOString(), sortieAt: jourState?.sortieAt?.toISOString() ?? null },
-        alerts: [],
+        alerts: alerteLevee ? ["Arrivée enregistrée — l'alerte « non arrivé » du jour est levée"] : [],
       })
     );
   }

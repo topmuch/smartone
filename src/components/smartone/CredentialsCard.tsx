@@ -6,7 +6,7 @@
 // Le mot de passe n'est jamais re-affiché ensuite (seul le hash est stocké).
 // ─────────────────────────────────────────────────────────────
 import { useState } from "react";
-import { Check, Copy, KeyRound, Mail, MessageCircle, User } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, Mail, MessageCircle, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export type CredentialsEntry = {
@@ -39,6 +39,34 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
       {copied ? "Copié" : label}
     </Button>
+  );
+}
+
+/** Bloc identifiants avec bascule afficher / masquer (le mot de passe se masque à l'écran). */
+function CredentialsBlock({ credentials }: { credentials: { login: string; password: string } }) {
+  const [visible, setVisible] = useState(true);
+  return (
+    <div className="space-y-1.5 rounded-md bg-muted/50 p-2.5 font-mono text-sm">
+      <p className="flex flex-wrap items-center gap-2">
+        <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="break-all">{credentials.login}</span>
+      </p>
+      <p className="flex flex-wrap items-center gap-2">
+        <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="break-all">{visible ? credentials.password : "••••••••••"}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7 gap-1 px-2 font-sans text-xs"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+        >
+          {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          {visible ? "Masquer" : "Afficher"}
+        </Button>
+      </p>
+    </div>
   );
 }
 
@@ -82,16 +110,7 @@ export function CredentialsCard({
       </div>
 
       {entry.credentials ? (
-        <div className="space-y-1.5 rounded-md bg-muted/50 p-2.5 font-mono text-sm">
-          <p className="flex flex-wrap items-center gap-2">
-            <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="break-all">{entry.credentials.login}</span>
-          </p>
-          <p className="flex flex-wrap items-center gap-2">
-            <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="break-all">{entry.credentials.password}</span>
-          </p>
-        </div>
+        <CredentialsBlock credentials={entry.credentials} />
       ) : (
         <p className="text-sm text-muted-foreground">
           Compte existant — identifiant&nbsp;: <span className="font-mono">{entry.email}</span>.

@@ -434,24 +434,99 @@ export async function getPublicEleveData(code: string): Promise<PublicEleveData 
 }
 
 // ─────────────────────────────────────────────────────────────
-// Sweep école — alerte « élève non arrivé » à l'heure configurée
-// Clé SweepState : school-nonarrive-<orgId>, vérifiée minute par minute.
+// Sweep école — alerte « élève non arrivé » (absence non justifiée)
+// Déclenchement : passé un délai de tolérance après le début des cours
+// (configurable, défaut 15 min) et sans justificatif parent, une alerte est
+// créée (persistée dans alertes_non_arrive) ET notifiée aux parents + direction.
+// Le parent la confirme en un clic depuis sa PWA (malade / en route / urgence),
+// la direction suit son statut, et l'alerte se lève automatiquement quand
+// l'entrée de l'élève est scannée.
+// Clé SweepState : school-nonarrive-<orgId> (création gated 1×/jour).
 // ─────────────────────────────────────────────────────────────
+
+/** Motifs de confirmation parent (un clic depuis la PWA). */
+export const MOTIFS_NON_ARRIVE = {
+  MALADE: "Enfant malade",
+  EN_ROUTE: "En route / Retard",
+  URGENCE: "Urgence : l'enfant a quitté la maison",
+} as const;
+
+export type MotifNonArrive = keyof typeof MOTIFS_NON_ARRIVE;
+
+export function motifNonArriveLabel(motif: string | null | undefined): string {
+  if (motif && motif in MOTIFS_NON_ARRIVE) return MOTIFS_NON_ARRIVE[motif as MotifNonArrive];
+  return motif ?? "";
+}
+
+/** Délai de tolérance (minutes après le début des cours) — défaut 15, borné 0-120. */
+export function toleranceNonArrive(cfg: ReturnType<typeof parseOrgConfig>): number {
+  const v = cfg.alertes?.nonArriveToleranceMin;
+  if (typeof v !== "number" || !Number.isFinite(v)) return 15;
+  return Math.max(0, Math.min(120, Math.round(v)));
+}
+
+/** Notifie tuteurs (avec compte) + direction d'un événement sur un élève. */
+async function notifyAlerteParties(
+  organisationId: string,
+  eleveId: string,
+  title: string,
+  body: string
+): Promise<void> {
+  const tuteurs = await db.tuteur.findMany({
+    where: { eleveId, userId: { not: null } },
+    select: { userId: true },
+  });
+  const directeurIds = await membreUserIdsOfOrg(organisationId, ["DIRECTEUR"]);
+  const userIds = [...new Set([...tuteurs.map((t) => t.userId as string), ...directeurIds])];
+  if (userIds.length === 0) return;
+  await notifyUsers({ userIds, title, body, type: "CHILD_HOME", push: true });
+}
+
+/**
+ * Lève l'alerte « non arrivé » du jour d'un élève (arrivée scannée).
+ * Appelé par la route de scan à chaque ENTRY acceptée ; retourne true si une
+ * alerte ouverte a été fermée (message à afficher au vigile).
+ */
+export async function closeAlerteOnArrivee(
+  organisationId: string,
+  eleveId: string,
+  date: string = dakarDateStr()
+): Promise<boolean> {
+  const alerte = await db.alerteNonArrive.findUnique({
+    where: { eleveId_date: { eleveId, date } },
+  });
+  if (!alerte || alerte.statut !== "OUVERTE") return false;
+  await db.alerteNonArrive.update({
+    where: { id: alerte.id },
+    data: { statut: "ARRIVEE", resolvedAt: new Date() },
+  });
+  const eleve = await db.eleve.findUnique({
+    where: { id: eleveId },
+    select: { firstName: true, lastName: true, organisation: { select: { name: true } } },
+  });
+  await notifyAlerteParties(
+    organisationId,
+    eleveId,
+    `${eleve?.firstName ?? "L'élève"} est arrivé à l'école`,
+    `${eleve?.organisation.name ?? "L'école"} — entrée scannée à ${formatHHhMM(new Date())} : l'alerte « non arrivé » du jour est levée.`
+  ).catch(() => undefined);
+  return true;
+}
 
 export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
   try {
     const orgs = await db.organisation.findMany({ where: { type: "SCHOOL", status: "ACTIVE" }, select: { id: true, name: true, config: true } });
     for (const org of orgs) {
       const cfg = parseOrgConfig(org.config);
-      // Heure limite d'alerte : configurée (alertes.nonArrive*) → sinon ouverture du
-      // jour (horairesEcole) + 30 min → sinon ancienne config globale → 8h30.
+      // Heure limite d'alerte : configurée explicitement (alertes.nonArrive*) →
+      // sinon début des cours du jour + délai de tolérance (défaut 15 min).
       let alertMin: number;
       if (typeof cfg.alertes?.nonArriveHour === "number") {
         alertMin = cfg.alertes.nonArriveHour * 60 + (cfg.alertes.nonArriveMinute ?? 30);
       } else {
         const jourCfg = cfg.horairesEcole?.jours?.[String(dakarDayOfWeek(now))];
         const ouverture = parseHHMM(jourCfg?.ouverture) ?? (cfg.horaires?.debutClasseHour ?? 8) * 60;
-        alertMin = ouverture + 30;
+        alertMin = ouverture + toleranceNonArrive(cfg);
       }
       const { hour, minute } = dakarHourMinute(now);
       if (hour * 60 + minute < alertMin) continue;
@@ -459,56 +534,91 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
       const today = dakarDateStr(now);
       const stateKey = `school-nonarrive-${org.id}`;
       const state = await db.sweepState.findUnique({ where: { key: stateKey } });
-      if (state && dakarDateStr(state.lastRun) === today) continue;
-      // Marque d'abord le run (évite les exécutions concurrentes / doublons).
-      await db.sweepState.upsert({
-        where: { key: stateKey },
-        create: { key: stateKey, lastRun: now },
-        update: { lastRun: now },
-      });
+      const alreadyRunToday = Boolean(state && dakarDateStr(state.lastRun) === today);
 
-      const eleves = await db.eleve.findMany({
-        where: { organisationId: org.id, statut: "ACTIF" },
-        select: { id: true, firstName: true, lastName: true },
-      });
-      if (eleves.length === 0) continue;
+      // ── Création des alertes (une seule fois par jour, à l'heure limite) ──
+      if (!alreadyRunToday) {
+        // Marque d'abord le run (évite les exécutions concurrentes / doublons).
+        await db.sweepState.upsert({
+          where: { key: stateKey },
+          create: { key: stateKey, lastRun: now },
+          update: { lastRun: now },
+        });
 
-      const jour = await jourStateForEleves(
-        org.id,
-        eleves.map((e) => e.id),
-        today
-      );
-      const missing = eleves.filter((e) => {
-        const j = jour.get(e.id);
-        if (!j) return false;
-        return !j.entreeAt && !j.declareAbsence;
-      });
-      if (missing.length === 0) continue;
+        const eleves = await db.eleve.findMany({
+          where: { organisationId: org.id, statut: "ACTIF" },
+          select: { id: true, firstName: true, lastName: true },
+        });
+        if (eleves.length > 0) {
+          const jour = await jourStateForEleves(
+            org.id,
+            eleves.map((e) => e.id),
+            today
+          );
+          const missing = eleves.filter((e) => {
+            const j = jour.get(e.id);
+            if (!j) return false;
+            return !j.entreeAt && !j.declareAbsence;
+          });
 
-      const directeurIds = await membreUserIdsOfOrg(org.id, ["DIRECTEUR"]);
-      // Tuteurs avec compte PWA (notif in-app + push)
-      const tuteurs = await db.tuteur.findMany({
-        where: { eleveId: { in: missing.map((m) => m.id) }, userId: { not: null } },
-        select: { userId: true, eleveId: true },
-      });
-      const accountIdsByEleve = new Map<string, string[]>();
-      for (const t of tuteurs) {
-        if (!t.userId) continue;
-        const list = accountIdsByEleve.get(t.eleveId) ?? [];
-        list.push(t.userId);
-        accountIdsByEleve.set(t.eleveId, list);
+          const nowLabel = formatHHhMM(now);
+          for (const m of missing) {
+            // Alerte persistée (idempotente : unique eleveId+date) puis notification.
+            await db.alerteNonArrive
+              .upsert({
+                where: { eleveId_date: { eleveId: m.id, date: today } },
+                create: { organisationId: org.id, eleveId: m.id, date: today, statut: "OUVERTE" },
+                update: {}, // déjà ouverte (ou déjà traitée) : aucune régression de statut
+              })
+              .catch(() => undefined);
+            await notifyUsers({
+              userIds: await membreUserIdsOfOrg(org.id, ["DIRECTEUR"]),
+              title: `${m.firstName} n'est pas encore arrivé à l'école`,
+              body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} et aucune absence déclarée. L'alerte est visible dans votre tableau de bord ; les parents peuvent la confirmer en un clic depuis leur espace.`,
+              type: "CHILD_HOME",
+              push: true,
+            });
+            const tuteursCompte = await db.tuteur.findMany({
+              where: { eleveId: m.id, userId: { not: null } },
+              select: { userId: true },
+            });
+            if (tuteursCompte.length > 0) {
+              await notifyUsers({
+                userIds: tuteursCompte.map((t) => t.userId as string),
+                title: `${m.firstName} n'est pas encore arrivé à l'école`,
+                body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} et aucune absence déclarée. Confirmez la situation en un clic depuis votre espace parent : « Enfant malade », « En route / Retard » ou « Urgence : l'enfant a quitté la maison ».`,
+                type: "CHILD_HOME",
+                push: true,
+              });
+            }
+          }
+        }
       }
 
-      const nowLabel = formatHHhMM(now);
-      for (const m of missing) {
-        const parentIds = accountIdsByEleve.get(m.id) ?? [];
-        await notifyUsers({
-          userIds: [...parentIds, ...directeurIds],
-          title: `${m.firstName} n'est pas encore arrivé à l'école`,
-          body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} et aucune absence déclarée. Contactez l'école si nécessaire.`,
-          type: "CHILD_HOME",
-          push: true,
-        });
+      // ── Passe de fermeture (à chaque sweep, coût minime) : une alerte
+      // ouverte se lève quand l'élève est scanné à l'entrée ou quand une
+      // déclaration d'absence parent est enregistrée après le déclenchement. ──
+      const ouvertes = await db.alerteNonArrive.findMany({
+        where: { organisationId: org.id, date: today, statut: "OUVERTE" },
+        select: { id: true, eleveId: true },
+      });
+      if (ouvertes.length > 0) {
+        const jour = await jourStateForEleves(org.id, ouvertes.map((a) => a.eleveId), today);
+        for (const a of ouvertes) {
+          const j = jour.get(a.eleveId);
+          if (!j) continue;
+          if (j.entreeAt) {
+            await db.alerteNonArrive.update({
+              where: { id: a.id },
+              data: { statut: "ARRIVEE", resolvedAt: j.entreeAt },
+            });
+          } else if (j.declareAbsence) {
+            await db.alerteNonArrive.update({
+              where: { id: a.id },
+              data: { statut: "JUSTIFIEE", resolvedAt: new Date() },
+            });
+          }
+        }
       }
     }
   } catch (e) {

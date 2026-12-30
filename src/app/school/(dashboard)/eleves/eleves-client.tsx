@@ -9,6 +9,7 @@ import {
   BookOpen,
   Camera,
   GraduationCap,
+  KeyRound,
   Loader2,
   Pencil,
   Plus,
@@ -71,6 +72,8 @@ type TuteurDto = {
   isPrimary: boolean;
   peutRecuperer: boolean;
   hasAccount: boolean;
+  /** Identifiant de connexion (email) du compte PWA du parent — null si pas de compte. */
+  login: string | null;
   qrCode: string;
 };
 
@@ -207,6 +210,10 @@ export default function ElevesClient() {
     phone: string;
     credentials: { login: string; password: string };
   } | null>(null);
+
+  // Réinitialisation des identifiants d'un parent existant
+  const [resetTuteur, setResetTuteur] = useState<TuteurDto | null>(null);
+  const [resetSaving, setResetSaving] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -433,6 +440,38 @@ export default function ElevesClient() {
     }
     toast.success("Tuteur retiré");
     void reload();
+  }
+
+  /** Réinitialise les identifiants du parent : nouveau mot de passe lisible, sessions invalidées. */
+  async function resetCredentialsTuteur() {
+    if (!orgId || !resetTuteur || resetSaving) return;
+    setResetSaving(true);
+    try {
+      const res = await fetch("/api/school/tuteurs/credentials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action: "reset" }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        credentials?: { login: string; password: string };
+        space?: string;
+      } | null;
+      if (!res.ok || !json?.credentials) {
+        toast.error(json?.error ?? "Réinitialisation impossible");
+        return;
+      }
+      setCredentials({
+        name: resetTuteur.name,
+        phone: resetTuteur.phone,
+        credentials: json.credentials,
+      });
+      toast.success("Nouveaux identifiants générés — partagez-les au parent");
+      setResetTuteur(null);
+      void reload();
+    } finally {
+      setResetSaving(false);
+    }
   }
 
   function openClasses() {
@@ -717,7 +756,24 @@ export default function ElevesClient() {
                                 {t.phone} · {RELATIONS.find((r) => r.value === t.relation)?.label ?? t.relation}
                                 {t.hasAccount ? " · compte PWA" : ""}
                               </p>
+                              {t.login ? (
+                                <p className="truncate font-mono text-[11px] text-emerald-800" title="Identifiant de connexion du parent">
+                                  {t.login}
+                                </p>
+                              ) : null}
                             </div>
+                            {t.hasAccount ? (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 text-emerald-700"
+                                aria-label={`Gérer les identifiants de ${t.name}`}
+                                title="Réinitialiser les identifiants du parent (à repartager par WhatsApp ou email)"
+                                onClick={() => setResetTuteur(t)}
+                              >
+                                <KeyRound className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
                             <Button
                               size="icon"
                               variant="ghost"
@@ -1088,7 +1144,7 @@ export default function ElevesClient() {
           <DialogHeader>
             <DialogTitle>Identifiants de {credentials?.name}</DialogTitle>
             <DialogDescription>
-              Transmettez ces identifiants au parent par WhatsApp : il s&apos;en sert pour se
+              Transmettez ces identifiants au parent par WhatsApp ou email : il s&apos;en sert pour se
               connecter et suivre la présence de son enfant depuis son espace Smart School.
             </DialogDescription>
           </DialogHeader>
@@ -1103,6 +1159,33 @@ export default function ElevesClient() {
               space={`Smart School — ${orgs.find((o) => o.organisation.id === orgId)?.organisation.name ?? ""}`}
             />
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Réinitialisation des identifiants d'un parent existant */}
+      <Dialog open={resetTuteur !== null} onOpenChange={(v) => !v && setResetTuteur(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Réinitialiser les identifiants de {resetTuteur?.name}</DialogTitle>
+            <DialogDescription>
+              Un nouveau mot de passe lisible sera généré (l&apos;identifiant de connexion est conservé)
+              et les sessions en cours seront déconnectées. Les nouveaux identifiants s&apos;afficheront
+              prêts à être partagés par WhatsApp ou email.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetTuteur(null)}>
+              Annuler
+            </Button>
+            <Button
+              onClick={() => void resetCredentialsTuteur()}
+              disabled={resetSaving}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {resetSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <KeyRound className="size-4" aria-hidden="true" />}
+              Générer de nouveaux identifiants
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

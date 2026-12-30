@@ -4,12 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   CalendarX2,
+  Car,
+  CheckCircle2,
   Loader2,
   Mic,
   MicOff,
   School,
+  Siren,
   Square,
+  Thermometer,
   Volume2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,6 +79,22 @@ type MessageVocal = {
   reponses: { id: string; senderName: string; isMine: boolean; durationSec: number; fileUrl: string; createdAt: string }[];
 };
 
+type AlerteNonArriveDto = {
+  id: string;
+  eleveId: string;
+  firstName: string;
+  lastName: string;
+  classeName: string;
+  organisationId: string;
+  organisationName: string;
+  statut: "OUVERTE" | "JUSTIFIEE" | "ARRIVEE";
+  motif: string | null;
+  motifLabel: string | null;
+  note: string | null;
+  triggeredAt: string;
+  resolvedAt: string | null;
+};
+
 function etatDuJourLabel(enfant: EnfantDto): string {
   const t = enfant.today;
   if (t.declareAbsence) return "Absence déclarée";
@@ -95,6 +116,11 @@ export default function ParentClient({ userName }: { userName: string }) {
 
   const [messages, setMessages] = useState<MessageVocal[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
+
+  // Alertes « enfant non arrivé » : confirmation en un clic
+  const [alertes, setAlertes] = useState<AlerteNonArriveDto[]>([]);
+  const [alerteNotes, setAlerteNotes] = useState<Record<string, string>>({});
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   // Absence
   const [absenceOpen, setAbsenceOpen] = useState(false);
@@ -160,10 +186,24 @@ export default function ParentClient({ userName }: { userName: string }) {
     }
   }, [orgId]);
 
+  const loadAlertes = useCallback(async () => {
+    if (!orgId) return;
+    try {
+      const res = await fetch(`/api/parent/alertes?orgId=${orgId}`);
+      if (res.ok) {
+        const json = (await res.json()) as { alertes: AlerteNonArriveDto[] };
+        setAlertes(json.alertes);
+      }
+    } catch {
+      // best-effort : la carte d'alerte n'est pas bloquante
+    }
+  }, [orgId]);
+
   useEffect(() => {
     void loadJournal();
     void loadMessages();
-  }, [loadJournal, loadMessages]);
+    void loadAlertes();
+  }, [loadJournal, loadMessages, loadAlertes]);
 
   async function declarerAbsence() {
     if (!orgId || !absenceEnfant) return;
@@ -189,6 +229,29 @@ export default function ParentClient({ userName }: { userName: string }) {
       void loadJournal();
     } finally {
       setAbsenceSaving(false);
+    }
+  }
+
+  async function confirmerAlerte(alerte: AlerteNonArriveDto, motif: "MALADE" | "EN_ROUTE" | "URGENCE") {
+    if (!orgId || confirmingId) return;
+    setConfirmingId(`${alerte.id}:${motif}`);
+    try {
+      const res = await fetch("/api/parent/alertes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alerteId: alerte.id, motif, note: (alerteNotes[alerte.id] ?? "").trim() }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Confirmation impossible");
+        return;
+      }
+      toast.success(`École informée : ${motif === "MALADE" ? "enfant malade" : motif === "EN_ROUTE" ? "en route / retard" : "urgence — l'enfant a quitté la maison"}`);
+      setAlerteNotes((prev) => ({ ...prev, [alerte.id]: "" }));
+      void loadAlertes();
+      void loadJournal();
+    } finally {
+      setConfirmingId(null);
     }
   }
 
@@ -329,6 +392,93 @@ export default function ParentClient({ userName }: { userName: string }) {
           </button>
         ))}
       </div>
+
+      {/* Alertes « enfant non arrivé » — confirmation en un clic */}
+      {alertes.length > 0 && (
+        <div className="space-y-3">
+          {alertes
+            .filter((a) => a.statut === "OUVERTE")
+            .map((a) => (
+              <Card key={a.id} className="border-red-300 bg-red-50">
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-red-900">
+                        Alerte : {a.firstName} {a.lastName} n&apos;est pas arrivé à l&apos;école
+                      </p>
+                      <p className="mt-0.5 text-xs text-red-800">
+                        {a.classeName} · déclenchée à {formatHeureDakar(a.triggeredAt)} — aucune entrée scannée ce
+                        matin et aucune absence déclarée. Merci de confirmer la situation en un clic :
+                      </p>
+                    </div>
+                  </div>
+                  <Input
+                    value={alerteNotes[a.id] ?? ""}
+                    onChange={(e) => setAlerteNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                    placeholder="Précision (optionnelle) : rendez-vous médical, transport en retard…"
+                    className="h-10 border-red-200 bg-white"
+                    aria-label={`Précision pour ${a.firstName}`}
+                  />
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <Button
+                      className="h-12 flex-col justify-center gap-0.5 bg-amber-500 px-1 text-white hover:bg-amber-600"
+                      disabled={confirmingId !== null}
+                      onClick={() => void confirmerAlerte(a, "MALADE")}
+                    >
+                      {confirmingId === `${a.id}:MALADE` ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Thermometer className="size-4" aria-hidden="true" />
+                      )}
+                      <span className="whitespace-normal text-center text-xs leading-tight">Enfant malade</span>
+                    </Button>
+                    <Button
+                      className="h-12 flex-col justify-center gap-0.5 bg-sky-600 px-1 text-white hover:bg-sky-700"
+                      disabled={confirmingId !== null}
+                      onClick={() => void confirmerAlerte(a, "EN_ROUTE")}
+                    >
+                      {confirmingId === `${a.id}:EN_ROUTE` ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Car className="size-4" aria-hidden="true" />
+                      )}
+                      <span className="whitespace-normal text-center text-xs leading-tight">En route / Retard</span>
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      className="h-12 flex-col justify-center gap-0.5 px-1"
+                      disabled={confirmingId !== null}
+                      onClick={() => void confirmerAlerte(a, "URGENCE")}
+                    >
+                      {confirmingId === `${a.id}:URGENCE` ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Siren className="size-4" aria-hidden="true" />
+                      )}
+                      <span className="whitespace-normal text-center text-[11px] leading-tight">Urgence : l&apos;enfant a quitté la maison</span>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          {alertes
+            .filter((a) => a.statut !== "OUVERTE")
+            .map((a) => (
+              <div
+                key={a.id}
+                className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
+              >
+                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span>
+                  {a.statut === "JUSTIFIEE"
+                    ? `Confirmation transmise à l'école pour ${a.firstName} : « ${a.motifLabel ?? "motif précisé"} »${a.note ? ` — ${a.note}` : ""}.`
+                    : `${a.firstName} ${a.lastName} est arrivé à l'école — alerte levée.`}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
 
       {/* État du jour de chaque enfant */}
       {loading ? (

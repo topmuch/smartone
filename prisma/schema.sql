@@ -935,6 +935,28 @@ CREATE TABLE IF NOT EXISTS "declarations_absence" (
 );
 
 -- CreateTable
+CREATE TABLE IF NOT EXISTS "alertes_non_arrive" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "eleveId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "statut" TEXT NOT NULL DEFAULT 'OUVERTE',
+    "motif" TEXT,
+    "note" TEXT,
+    "triggeredAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "resolvedAt" DATETIME,
+    "resolvedByUserId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "alertes_non_arrive_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "alertes_non_arrive_eleveId_date_key" ON "alertes_non_arrive"("eleveId", "date");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "alertes_non_arrive_organisationId_date_statut_idx" ON "alertes_non_arrive"("organisationId", "date", "statut");
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "abonnements_cantine" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eleveId" TEXT NOT NULL,

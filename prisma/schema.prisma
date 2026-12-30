@@ -1232,6 +1232,7 @@ model Eleve {
   createdAt       DateTime       @default(now())
   tuteurs         Tuteur[]
   absences        DeclarationAbsence[]
+  alertesNonArrive AlerteNonArrive[]
   cantine         AbonnementCantine[]
   bus             AffectationBus[]
 
@@ -1270,6 +1271,29 @@ model DeclarationAbsence {
 
   @@unique([eleveId, date])
   @@map("declarations_absence")
+}
+
+// Alerte « enfant non arrivé » (absence non justifiée) — créée automatiquement
+// par le sweep à l'heure limite (début des cours + tolérance), confirmée en un
+// clic par le parent depuis sa PWA (malade / en route / urgence), levée
+// automatiquement quand l'entrée de l'élève est scannée.
+model AlerteNonArrive {
+  id               String    @id @default(cuid())
+  organisationId   String
+  eleveId          String
+  eleve            Eleve     @relation(fields: [eleveId], references: [id])
+  date             String    // YYYY-MM-DD (heure Dakar)
+  statut           String    @default("OUVERTE") // OUVERTE | JUSTIFIEE | ARRIVEE
+  motif            String?   // MALADE | EN_ROUTE | URGENCE (confirmation parent)
+  note             String?   // précision libre du parent
+  triggeredAt      DateTime  @default(now())
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+  createdAt        DateTime  @default(now())
+
+  @@unique([eleveId, date])
+  @@index([organisationId, date, statut])
+  @@map("alertes_non_arrive")
 }
 
 model AbonnementCantine {

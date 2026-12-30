@@ -8,6 +8,8 @@ import {
   BadgeCheck,
   BookOpen,
   CalendarClock,
+  Car,
+  CheckCircle2,
   FileDown,
   Link2Off,
   LogOut,
@@ -17,7 +19,9 @@ import {
   ScanLine,
   ShieldCheck,
   ShieldX,
+  Siren,
   Square,
+  Thermometer,
   UserX,
   Users,
 } from "lucide-react";
@@ -96,11 +100,35 @@ type HorairesData = {
   horaires: {
     jours: HoraireJourDto[];
     delaiBasculeMin: number;
+    toleranceMin: number;
+    /** true → heure fixe configurée ; false → alerte à début des cours + tolérance. */
+    alerteFixe: boolean;
     alerteHour: number;
     alerteMinute: number;
     contactPhone: string | null;
   };
   classes: { id: string; name: string; horaires: { ouverture: string; fermeture: string } | null }[];
+};
+
+type AlerteNonArriveDto = {
+  id: string;
+  eleveId: string;
+  firstName: string;
+  lastName: string;
+  photoUrl: string | null;
+  classeName: string;
+  statut: "OUVERTE" | "JUSTIFIEE" | "ARRIVEE";
+  motif: string | null;
+  motifLabel: string | null;
+  note: string | null;
+  triggeredAt: string;
+  resolvedAt: string | null;
+};
+
+const STATUT_ALERTE_LABELS: Record<AlerteNonArriveDto["statut"], string> = {
+  OUVERTE: "Absence non justifiée",
+  JUSTIFIEE: "Justifiée par le parent",
+  ARRIVEE: "Alerte levée — arrivé",
 };
 
 const STATUT_LABELS: Record<string, string> = { ABSENT: "Absent", PRESENT: "Présent", SORTI: "Sorti" };
@@ -223,14 +251,38 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     }
   }, []);
 
-  // Temps réel : polling 10 s
+  // Alertes « enfant non arrivé » — rafraîchies avec le polling du dashboard
+  const [alertesData, setAlertesData] = useState<{
+    compteurs: { ouvertes: number; justifiees: number; arrivees: number };
+    alertes: AlerteNonArriveDto[];
+  } | null>(null);
+  const loadAlertes = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/school/alertes?orgId=${id}`);
+      if (res.ok) {
+        const json = (await res.json()) as {
+          compteurs: { ouvertes: number; justifiees: number; arrivees: number };
+          alertes: AlerteNonArriveDto[];
+        };
+        setAlertesData(json);
+      }
+    } catch {
+      // Silencieux : le panneau alertes n'est pas bloquant.
+    }
+  }, []);
+
+  // Temps réel : polling 10 s (dashboard + alertes « enfant non arrivé »)
   useEffect(() => {
     if (!orgId) return;
     setLoading(true);
     void loadDashboard(orgId);
-    const timer = setInterval(() => void loadDashboard(orgId), 10_000);
+    void loadAlertes(orgId);
+    const timer = setInterval(() => {
+      void loadDashboard(orgId);
+      void loadAlertes(orgId);
+    }, 10_000);
     return () => clearInterval(timer);
-  }, [orgId, loadDashboard]);
+  }, [orgId, loadDashboard, loadAlertes]);
 
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
@@ -335,8 +387,9 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           orgId,
           jours,
           delaiBasculeMin: horairesData.horaires.delaiBasculeMin,
-          alerteHour: horairesData.horaires.alerteHour,
-          alerteMinute: horairesData.horaires.alerteMinute,
+          toleranceMin: horairesData.horaires.toleranceMin,
+          alerteHour: horairesData.horaires.alerteFixe ? horairesData.horaires.alerteHour : null,
+          alerteMinute: horairesData.horaires.alerteFixe ? horairesData.horaires.alerteMinute : null,
           contactPhone: horairesData.horaires.contactPhone ?? "",
           classeHoraires,
         }),
@@ -481,7 +534,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
       </div>
 
       {/* Compteurs — cartes statistiques type syndic */}
-      <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-stone-100 text-stone-700" />
         <StatCard
           label="Présents"
@@ -498,6 +551,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           valueClass="text-red-700 dark:text-red-400"
         />
         <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-amber-100 text-amber-700" />
+        <StatCard
+          label="Alertes non-arrivée"
+          value={alertesData?.compteurs.ouvertes ?? 0}
+          icon={Siren}
+          accent="bg-red-100 text-red-700"
+          valueClass={cn("dark:text-red-400", (alertesData?.compteurs.ouvertes ?? 0) === 0 && "text-stone-600 dark:text-stone-400")}
+        />
       </section>
 
       <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
@@ -521,10 +581,17 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
 
       {/* Onglets */}
       <Tabs defaultValue="temps">
-        <TabsList className={cn("grid w-full grid-cols-3", isDirecteur ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
+        <TabsList className={cn("grid w-full grid-cols-3", isDirecteur ? "sm:grid-cols-6" : "sm:grid-cols-5")}>
           <TabsTrigger value="temps" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
             Temps réel
+          </TabsTrigger>
+          <TabsTrigger value="alertes" className="gap-1.5">
+            <Siren className="size-4" aria-hidden="true" />
+            Alertes
+            {(alertesData?.compteurs.ouvertes ?? 0) > 0 ? (
+              <Badge className="ml-1 h-5 border-red-200 bg-red-100 px-1.5 text-red-800">{alertesData!.compteurs.ouvertes}</Badge>
+            ) : null}
           </TabsTrigger>
           <TabsTrigger value="journal" className="gap-1.5">
             <BookOpen className="size-4" aria-hidden="true" />
@@ -596,6 +663,88 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 </CardContent>
               </Card>
             ))
+          )}
+        </TabsContent>
+
+        {/* Alertes « enfant non arrivé » */}
+        <TabsContent value="alertes" className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge className="gap-1 border-red-200 bg-red-100 text-red-800">
+              <Siren className="size-3.5" aria-hidden="true" />
+              {alertesData?.compteurs.ouvertes ?? 0} non justifiée{(alertesData?.compteurs.ouvertes ?? 0) === 1 ? "" : "s"}
+            </Badge>
+            <Badge className="gap-1 border-amber-200 bg-amber-100 text-amber-800">
+              <Thermometer className="size-3.5" aria-hidden="true" />
+              {alertesData?.compteurs.justifiees ?? 0} justifiée{(alertesData?.compteurs.justifiees ?? 0) === 1 ? "" : "s"}
+            </Badge>
+            <Badge className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800">
+              <CheckCircle2 className="size-3.5" aria-hidden="true" />
+              {alertesData?.compteurs.arrivees ?? 0} arrivé{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "e"}{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "s"}
+            </Badge>
+          </div>
+
+          {!alertesData || alertesData.alertes.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center text-sm text-muted-foreground">
+                Aucune alerte aujourd&apos;hui. Une alerte « enfant non arrivé » est déclenchée
+                automatiquement quand aucun scan d&apos;entrée n&apos;a été enregistré après le début des
+                cours + délai de tolérance (configurable dans l&apos;onglet Horaires) et qu&apos;aucune
+                absence n&apos;a été déclarée par les parents.
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Alertes « enfant non arrivé » du jour</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y divide-stone-100">
+                  {alertesData.alertes.map((a) => (
+                    <li key={a.id} className="flex items-center gap-3 py-3">
+                      <PhotoAvatar photoUrl={a.photoUrl} name={`${a.firstName} ${a.lastName}`} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {a.firstName} {a.lastName}
+                          <span className="ml-1.5 text-xs font-medium text-muted-foreground">{a.classeName}</span>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Déclenchée à {formatHeureDakar(a.triggeredAt)}
+                          {a.statut === "JUSTIFIEE"
+                            ? ` · confirmée à ${a.resolvedAt ? formatHeureDakar(a.resolvedAt) : "—"}`
+                            : a.statut === "ARRIVEE" && a.resolvedAt
+                              ? ` · levée à ${formatHeureDakar(a.resolvedAt)}`
+                              : ""}
+                        </p>
+                        {a.statut === "JUSTIFIEE" && (a.motifLabel || a.note) ? (
+                          <p className="mt-0.5 text-xs font-medium text-amber-800">
+                            « {a.motifLabel ?? "motif précisé"} »{a.note ? ` — ${a.note}` : ""}
+                          </p>
+                        ) : null}
+                      </div>
+                      <Badge
+                        className={cn(
+                          "shrink-0 gap-1",
+                          a.statut === "OUVERTE"
+                            ? "border-red-200 bg-red-100 text-red-800"
+                            : a.statut === "JUSTIFIEE"
+                              ? "border-amber-200 bg-amber-100 text-amber-800"
+                              : "border-emerald-200 bg-emerald-100 text-emerald-800"
+                        )}
+                      >
+                        {a.statut === "OUVERTE" ? (
+                          <Siren className="size-3.5" aria-hidden="true" />
+                        ) : a.statut === "JUSTIFIEE" ? (
+                          <Thermometer className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                        )}
+                        {STATUT_ALERTE_LABELS[a.statut]}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
           )}
         </TabsContent>
 
@@ -961,28 +1110,65 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                         </p>
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="alerte-absence">Heure limite d&apos;alerte absence</Label>
-                        <Input
-                          id="alerte-absence"
-                          type="time"
-                          value={`${String(horairesData.horaires.alerteHour).padStart(2, "0")}:${String(horairesData.horaires.alerteMinute).padStart(2, "0")}`}
-                          onChange={(e) => {
-                            const [h, m] = e.target.value.split(":");
+                        <Label htmlFor="alerte-absence">
+                          {horairesData.horaires.alerteFixe ? "Heure fixe d'alerte absence" : "Alerte absence : début des cours + tolérance"}
+                        </Label>
+                        {horairesData.horaires.alerteFixe ? (
+                          <Input
+                            id="alerte-absence"
+                            type="time"
+                            value={`${String(horairesData.horaires.alerteHour).padStart(2, "0")}:${String(horairesData.horaires.alerteMinute).padStart(2, "0")}`}
+                            onChange={(e) => {
+                              const [h, m] = e.target.value.split(":");
+                              setHorairesData({
+                                ...horairesData,
+                                horaires: {
+                                  ...horairesData.horaires,
+                                  alerteHour: h === undefined ? 8 : Number(h),
+                                  alerteMinute: m === undefined ? 30 : Number(m),
+                                },
+                              });
+                            }}
+                            className="h-11"
+                          />
+                        ) : (
+                          <Input
+                            id="tolerance-absence"
+                            type="number"
+                            min={0}
+                            max={120}
+                            value={horairesData.horaires.toleranceMin}
+                            onChange={(e) =>
+                              setHorairesData({
+                                ...horairesData,
+                                horaires: { ...horairesData.horaires, toleranceMin: Number(e.target.value) || 0 },
+                              })
+                            }
+                            className="h-11"
+                            aria-label="Tolérance d'alerte absence en minutes"
+                          />
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {horairesData.horaires.alerteFixe
+                            ? "Au-delà de cette heure fixe sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée aux parents."
+                            : `Passé ce délai de tolérance (minutes après le début des cours du jour, ex. 15 à 20) sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée automatiquement aux parents et à la direction.`}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 gap-1 text-emerald-700"
+                          onClick={() =>
                             setHorairesData({
                               ...horairesData,
-                              horaires: {
-                                ...horairesData.horaires,
-                                alerteHour: h === undefined ? 8 : Number(h),
-                                alerteMinute: m === undefined ? 30 : Number(m),
-                              },
-                            });
-                          }}
-                          className="h-11"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          Au-delà de cette heure sans scan d&apos;arrivée, les parents reçoivent automatiquement
-                          une notification d&apos;absence.
-                        </p>
+                              horaires: { ...horairesData.horaires, alerteFixe: !horairesData.horaires.alerteFixe },
+                            })
+                          }
+                        >
+                          {horairesData.horaires.alerteFixe
+                            ? "Suivre le début des cours + tolérance"
+                            : "Définir une heure fixe"}
+                        </Button>
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="contact-phone">Téléphone de l&apos;école (affiché sur le QR)</Label>

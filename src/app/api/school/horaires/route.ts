@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Emplois du temps (DIRECTEUR uniquement).
 // GET   ?orgId → horaires jour par jour (7 jours), délai de bascule du QR,
-//        heure limite d'alerte absence, téléphone public de l'école,
+//        tolérance d'alerte absence (min après le début des cours), heure limite
+//        d'alerte absence, téléphone public de l'école,
 //        + horaires spécifiques par classe.
 // PATCH {orgId, jours?, delaiBasculeMin?, alerteHour?, alerteMinute?,
-//        contactPhone?, classeHoraires?: [{classeId, ouverture, fermeture}]}
+//        toleranceMin?, contactPhone?, classeHoraires?: [{classeId, ouverture, fermeture}]}
 // → fusion dans Organisation.config (JSON) et Unite.details (classes).
 // Ces horaires pilotent : le mode du QR public (/e/<code>), l'heure limite
 // de détection automatique des absences et l'affichage « horaires du jour ».
@@ -12,7 +13,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre, parseOrgConfig } from "@/core/org";
-import { parseClasseDetails, parseHHMM } from "@/core/school";
+import { parseClasseDetails, parseHHMM, toleranceNonArrive } from "@/core/school";
 
 const JOURS = [
   { day: 1, label: "Lundi" },
@@ -62,6 +63,8 @@ export async function GET(request: Request) {
         };
       }),
       delaiBasculeMin: cfg.horairesEcole?.delaiBasculeMin ?? 30,
+      toleranceMin: toleranceNonArrive(cfg),
+      alerteFixe: cfg.alertes?.nonArriveHour !== undefined,
       alerteHour: cfg.alertes?.nonArriveHour ?? 8,
       alerteMinute: cfg.alertes?.nonArriveMinute ?? 30,
       contactPhone: cfg.contact?.phone ?? null,
@@ -122,8 +125,18 @@ export async function PATCH(request: Request) {
     nextConfig.horairesEcole = { ...((nextConfig.horairesEcole as object) ?? cfg.horairesEcole ?? {}), delaiBasculeMin: delai };
   }
 
-  // ── Heure limite d'alerte absence (notification automatique aux parents) ──
-  if (typeof body?.alerteHour === "number" || typeof body?.alerteMinute === "number") {
+  // ── Tolérance d'alerte absence (minutes après le début des cours, défaut 15) ──
+  if (typeof body?.toleranceMin === "number") {
+    const tolerance = Math.max(0, Math.min(120, Math.round(body.toleranceMin)));
+    nextConfig.alertes = { ...(cfg.alertes ?? {}), nonArriveToleranceMin: tolerance };
+  }
+
+  // ── Heure limite d'alerte absence (prioritaire sur la tolérance si définie ;
+  //    alerteHour: null → revient au mode « début des cours + tolérance ») ──
+  if (body?.alerteHour === null) {
+    const { nonArriveHour: _h, nonArriveMinute: _m, ...rest } = cfg.alertes ?? {};
+    nextConfig.alertes = rest;
+  } else if (typeof body?.alerteHour === "number" || typeof body?.alerteMinute === "number") {
     const hour = typeof body.alerteHour === "number" ? Math.max(0, Math.min(23, Math.round(body.alerteHour))) : (cfg.alertes?.nonArriveHour ?? 8);
     const minute = typeof body.alerteMinute === "number" ? Math.max(0, Math.min(59, Math.round(body.alerteMinute))) : (cfg.alertes?.nonArriveMinute ?? 30);
     nextConfig.alertes = { ...(cfg.alertes ?? {}), nonArriveHour: hour, nonArriveMinute: minute };

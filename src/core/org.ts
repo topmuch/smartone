@@ -58,8 +58,9 @@ export type OrgConfig = {
     jours?: Record<string, HoraireJour>;
   };
   alertes?: {
-    nonArriveHour?: number; // école : heure d'alerte « enfant non arrivé » (défaut 8h30)
+    nonArriveHour?: number; // école : heure d'alerte « enfant non arrivé » (prioritaire si définie)
     nonArriveMinute?: number;
+    nonArriveToleranceMin?: number; // école : délai de tolérance après le début des cours (défaut 15)
     absenceMinute?: number; // business : minutes après l'ouverture pour l'alerte absence (défaut 15)
   };
   features?: string[];

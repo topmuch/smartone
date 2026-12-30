@@ -52,7 +52,10 @@ export async function GET(request: Request) {
     include: {
       classe: { select: { name: true } },
       annee: { select: { label: true } },
-      tuteurs: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+      tuteurs: {
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        include: { user: { select: { email: true } } },
+      },
     },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
   });
@@ -88,6 +91,7 @@ export async function GET(request: Request) {
           isPrimary: t.isPrimary,
           peutRecuperer: t.peutRecuperer,
           hasAccount: Boolean(t.userId),
+          login: t.user?.email ?? null,
           qrCode: `TUT-${t.id}`,
         })),
         jour: {
