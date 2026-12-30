@@ -1227,6 +1227,7 @@ model Eleve {
   birthDate       String?
   carteCode       String         @unique
   statut          String         @default("ACTIF") // ACTIF | SORTI
+  carteActive     Boolean        @default(true) // QR actif : blocage / réactivation à tout moment
   notes           String?
   createdAt       DateTime       @default(now())
   tuteurs         Tuteur[]

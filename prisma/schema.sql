@@ -898,6 +898,7 @@ CREATE TABLE IF NOT EXISTS "eleves" (
     "birthDate" TEXT,
     "carteCode" TEXT NOT NULL,
     "statut" TEXT NOT NULL DEFAULT 'ACTIF',
+    "carteActive" BOOLEAN NOT NULL DEFAULT 1,
     "notes" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "eleves_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,

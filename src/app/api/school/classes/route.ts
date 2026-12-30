@@ -7,7 +7,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
-import { parseClasseDetails } from "@/core/school";
+import { parseClasseDetails, parseHHMM } from "@/core/school";
 
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser([]);
@@ -83,13 +83,27 @@ export async function PATCH(request: Request) {
   if (typeof body?.name === "string" && body.name.trim()) data.name = body.name.trim();
   if (body?.details && typeof body.details === "object") {
     const current = parseClasseDetails(classe.details);
-    const incoming = body.details as { niveau?: unknown; sortieMode?: unknown };
+    const incoming = body.details as { niveau?: unknown; sortieMode?: unknown; horaires?: unknown };
+    // Horaires spécifiques : préservés sauf s'ils sont explicitement fournis
+    // (null → suppression de l'override ; {ouverture, fermeture} → override).
+    let horaires = current.horaires ?? null;
+    if ("horaires" in incoming) {
+      const h = incoming.horaires as { ouverture?: unknown; fermeture?: unknown } | null;
+      if (h && typeof h === "object") {
+        const ouverture = typeof h.ouverture === "string" && parseHHMM(h.ouverture) !== null ? h.ouverture : null;
+        const fermeture = typeof h.fermeture === "string" && parseHHMM(h.fermeture) !== null ? h.fermeture : null;
+        horaires = ouverture && fermeture ? { ouverture, fermeture } : null;
+      } else {
+        horaires = null;
+      }
+    }
     const merged = {
       niveau: typeof incoming.niveau === "string" ? incoming.niveau : (current.niveau ?? null),
       sortieMode:
         incoming.sortieMode === "AUTONOME" || incoming.sortieMode === "TUTEUR_REQUIS"
           ? incoming.sortieMode
           : (current.sortieMode ?? "TUTEUR_REQUIS"),
+      horaires,
     };
     data.details = JSON.stringify(merged);
   }

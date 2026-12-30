@@ -37,12 +37,25 @@ export const OWNER_ROLES: Record<OrgType, string[]> = {
   BUSINESS: ["PATRON", "MANAGER"],
 };
 
+export type HoraireJour = {
+  ouvert?: boolean; // false → journée fermée (QR bascule en mode secours toute la journée)
+  ouverture?: string; // "HH:MM"
+  fermeture?: string; // "HH:MM"
+};
+
 export type OrgConfig = {
   theme?: { primary?: string; accent?: string; name?: string };
+  /** Contact public affiché sur la carte QR (téléphone de l'école / boutique). */
+  contact?: { phone?: string; email?: string };
   horaires?: {
     ouvertureHour?: number; // boutique : heure d'ouverture attendue
-    debutClasseHour?: number; // école : début des cours
+    debutClasseHour?: number; // école : début des cours (legacy, remplacé par horairesEcole)
     finClasseHour?: number;
+  };
+  /** École — emplois du temps jour par jour (clé = jour ISO "1"=lundi … "7"=dimanche). */
+  horairesEcole?: {
+    delaiBasculeMin?: number; // minutes après la fermeture avant bascule du QR en mode secours (défaut 30)
+    jours?: Record<string, HoraireJour>;
   };
   alertes?: {
     nonArriveHour?: number; // école : heure d'alerte « enfant non arrivé » (défaut 8h30)

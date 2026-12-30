@@ -1,7 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL PARENT — Journal de présence de MES enfants (Tuteur.userId = session).
-// GET ?orgId? → pour chaque enfant : état du jour + 30 derniers jours
+// GET ?orgId?&periode=jour|semaine|mois|annee&date=YYYY-MM-DD?
+// → pour chaque enfant : état du jour + historique de la période
 // [{date, entreeAt, sortieAt, declareAbsence, motif}]
+// Défaut (sans periode) : 30 derniers jours (rétro-compatibilité).
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
@@ -9,10 +11,45 @@ import { dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, type JourEle
 
 const JOURS_HISTORIQUE = 30;
 
+function addDays(dateStr: string, days: number): string {
+  return new Date(new Date(`${dateStr}T00:00:00.000Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
+}
+function isoDayOfWeek(dateStr: string): number {
+  const d = new Date(`${dateStr}T00:00:00.000Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+/** Bornes de la période demandée (ancre = date Dakar du jour par défaut). */
+function periodeBounds(periode: string, anchor: string): { du: string; au: string; max: number } {
+  if (periode === "jour") return { du: anchor, au: anchor, max: 1 };
+  if (periode === "semaine") {
+    const monday = addDays(anchor, -(isoDayOfWeek(anchor) - 1));
+    return { du: monday, au: addDays(monday, 6), max: 7 };
+  }
+  if (periode === "mois") {
+    const last = new Date(Date.UTC(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)), 0)).getUTCDate();
+    return {
+      du: `${anchor.slice(0, 4)}-${anchor.slice(5, 7)}-01`,
+      au: `${anchor.slice(0, 4)}-${anchor.slice(5, 7)}-${String(last).padStart(2, "0")}`,
+      max: 31,
+    };
+  }
+  if (periode === "annee") {
+    const y = anchor.slice(0, 4);
+    return { du: `${y}-01-01`, au: `${y}-12-31`, max: 366 };
+  }
+  return { du: addDays(anchor, -(JOURS_HISTORIQUE - 1)), au: anchor, max: JOURS_HISTORIQUE };
+}
+
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
-  const orgIdFilter = new URL(request.url).searchParams.get("orgId");
+  const url = new URL(request.url);
+  const orgIdFilter = url.searchParams.get("orgId");
+  const today = dakarDateStr();
+  const periode = url.searchParams.get("periode") ?? "";
+  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("date") ?? "") ? (url.searchParams.get("date") as string) : today;
+  const { du, au, max } = periodeBounds(periode, anchor);
 
   const liens = await db.tuteur.findMany({
     where: { userId: user.id },
@@ -34,11 +71,6 @@ export async function GET(request: Request) {
 
   if (childIds.length === 0) return jsonOk({ enfants: [] });
 
-  const today = dakarDateStr();
-  const fromDate = new Date(new Date(`${today}T00:00:00.000Z`).getTime() - (JOURS_HISTORIQUE - 1) * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-
   const [scans, absences] = await Promise.all([
     db.scans.findMany({
       where: {
@@ -46,13 +78,13 @@ export async function GET(request: Request) {
         sujetId: { in: childIds },
         direction: { in: ["ENTRY", "EXIT"] },
         result: "ACCEPTED",
-        serverTime: { gte: dayBounds(fromDate).start, lt: dayBounds(today).end },
+        serverTime: { gte: dayBounds(du).start, lt: dayBounds(au).end },
       },
       select: { sujetId: true, direction: true, serverTime: true, organisationId: true },
       orderBy: { serverTime: "asc" },
     }),
     db.declarationAbsence.findMany({
-      where: { eleveId: { in: childIds }, date: { gte: fromDate, lte: today } },
+      where: { eleveId: { in: childIds }, date: { gte: du, lte: au } },
       select: { eleveId: true, date: true, motif: true },
     }),
   ]);
@@ -123,9 +155,9 @@ export async function GET(request: Request) {
         declareAbsence: jToday.declareAbsence,
         motifAbsence: jToday.motifAbsence,
       },
-      jours: jours.slice(0, JOURS_HISTORIQUE),
+      jours: jours.slice(0, max),
     };
   });
 
-  return jsonOk({ enfants: enfantsDto });
+  return jsonOk({ periode: { du, au, libelle: periode || "30j" }, enfants: enfantsDto });
 }

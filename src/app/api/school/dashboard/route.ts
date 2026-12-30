@@ -6,6 +6,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
+import { runSweep } from "@/lib/sweep";
 import { verifyScanChain } from "@/core/scan-journal";
 import { dakarDateStr, jourStateForEleves, statutDuJour } from "@/core/school";
 
@@ -29,6 +30,11 @@ export async function GET(request: Request) {
   if (err) return err;
 
   const today = dakarDateStr();
+  // Détection automatique des absences : le planificateur « lazy » tourne sur
+  // les chargements clés — une école sans résidence (Smart Cité) doit aussi
+  // déclencher l'alerte « élève non arrivé » (throttlé 1 exécution/minute).
+  await runSweep().catch(() => undefined);
+
   const [classes, eleves, integrity] = await Promise.all([
     db.unite.findMany({
       where: { organisationId: orgId, type: "CLASSE", active: true },

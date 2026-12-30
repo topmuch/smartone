@@ -75,6 +75,7 @@ export async function GET(request: Request) {
         photoUrl: e.photoUrl,
         carteCode: e.carteCode,
         statut: e.statut,
+        carteActive: e.carteActive,
         classeId: e.classeId,
         classeName: e.classe.name,
         anneeLabel: e.annee?.label ?? null,
@@ -203,6 +204,7 @@ export async function PATCH(request: Request) {
   const photo = validPhoto(body?.photoUrl);
   if (photo !== undefined && photo !== null) data.photoUrl = photo;
   if (body?.statut === "ACTIF" || body?.statut === "SORTI") data.statut = body.statut;
+  if (typeof body?.carteActive === "boolean") data.carteActive = body.carteActive;
   if (typeof body?.classeId === "string" && body.classeId !== eleve.classeId) {
     const classe = await db.unite.findUnique({ where: { id: body.classeId } });
     if (!classe || classe.organisationId !== orgId || classe.type !== "CLASSE") {
@@ -213,7 +215,7 @@ export async function PATCH(request: Request) {
   if (Object.keys(data).length === 0) return jsonError("Aucun champ à mettre à jour", 400);
 
   const updated = await db.eleve.update({ where: { id }, data });
-  return jsonOk({ eleve: { id: updated.id, statut: updated.statut, classeId: updated.classeId } });
+  return jsonOk({ eleve: { id: updated.id, statut: updated.statut, carteActive: updated.carteActive, classeId: updated.classeId } });
 }
 
 export async function DELETE(request: Request) {

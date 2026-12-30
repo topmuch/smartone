@@ -95,6 +95,16 @@ export async function POST(request: Request) {
     if (!tuteur || tuteur.eleve.organisationId !== orgId) {
       return jsonError("Tuteur introuvable dans cette école", 404);
     }
+    if (!tuteur.eleve.carteActive || tuteur.eleve.statut !== "ACTIF") {
+      return jsonOk(
+        ok({
+          status: "REFUSED",
+          reason: "Carte de l'élève désactivée par la direction",
+          eleve: eleveDto(tuteur.eleve),
+          alerts: [],
+        })
+      );
+    }
     const eleveId = typeof body?.eleveId === "string" ? body.eleveId : tuteur.eleveId;
     if (eleveId !== tuteur.eleveId) {
       return jsonOk(
@@ -239,6 +249,32 @@ export async function POST(request: Request) {
     });
     return jsonOk(
       ok({ status: "REFUSED", reason: "Élève sorti de l'école", eleve: eleveDto(eleve), alerts: [] })
+    );
+  }
+  if (!eleve.carteActive) {
+    const reason = "Carte QR désactivée par la direction";
+    await appendScan({
+      organisationId: orgId,
+      uniteId: eleve.classeId,
+      direction,
+      sujetType: "ELEVE",
+      sujetId: eleve.id,
+      personName: `${eleve.firstName} ${eleve.lastName}`,
+      scannerUserId: user.id,
+      scannerName: user.name,
+      method,
+      result: "REFUSED",
+      reason,
+    });
+    // Les directeurs sont avertis de chaque tentative sur une carte bloquée.
+    await notifyOrgMembers(orgId, {
+      roles: ["DIRECTEUR"],
+      title: "Scan refusé — carte désactivée",
+      body: `${eleve.firstName} ${eleve.lastName} (${eleve.classe.name}) : tentative de scan à ${formatHHhMM(new Date())} sur une carte désactivée.`,
+      type: "WARNING",
+    }).catch(() => undefined);
+    return jsonOk(
+      ok({ status: "REFUSED", reason, eleve: eleveDto(eleve), alerts: ["La direction a été notifiée"] })
     );
   }
 

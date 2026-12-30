@@ -130,11 +130,13 @@ export default function ParentClient({ userName }: { userName: string }) {
     };
   }, [router]);
 
+  const [periode, setPeriode] = useState<"jour" | "semaine" | "mois" | "annee">("semaine");
+
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/parent/journal?orgId=${orgId}`);
+      const res = await fetch(`/api/parent/journal?orgId=${orgId}&periode=${periode}`);
       if (res.ok) {
         const json = (await res.json()) as { enfants: EnfantDto[] };
         setEnfants(json.enfants);
@@ -142,7 +144,7 @@ export default function ParentClient({ userName }: { userName: string }) {
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, periode]);
 
   const loadMessages = useCallback(async () => {
     if (!orgId) return;
@@ -305,6 +307,29 @@ export default function ParentClient({ userName }: { userName: string }) {
         )}
       </div>
 
+      {/* Sélecteur de période du tableau de présence */}
+      <div className="flex items-center gap-1 rounded-xl border bg-white p-1" role="group" aria-label="Période du tableau de présence">
+        {([
+          { value: "jour", label: "Jour" },
+          { value: "semaine", label: "Semaine" },
+          { value: "mois", label: "Mois" },
+          { value: "annee", label: "Année" },
+        ] as const).map((p) => (
+          <button
+            key={p.value}
+            type="button"
+            onClick={() => setPeriode(p.value)}
+            className={cn(
+              "h-9 flex-1 rounded-lg text-sm font-semibold transition-colors",
+              periode === p.value ? "bg-emerald-600 text-white" : "text-stone-600 hover:bg-stone-100"
+            )}
+            aria-pressed={periode === p.value}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       {/* État du jour de chaque enfant */}
       {loading ? (
         <div className="space-y-3">
@@ -371,7 +396,15 @@ export default function ParentClient({ userName }: { userName: string }) {
               </div>
 
               <details className="rounded-xl border p-3">
-                <summary className="cursor-pointer text-sm font-semibold">Journal des 30 derniers jours</summary>
+                <summary className="cursor-pointer text-sm font-semibold">
+                  {periode === "jour"
+                    ? "Tableau de présence du jour"
+                    : periode === "semaine"
+                      ? "Tableau de présence de la semaine"
+                      : periode === "mois"
+                        ? "Tableau de présence du mois"
+                        : "Tableau de présence de l'année"}
+                </summary>
                 {enfant.jours.length === 0 ? (
                   <p className="mt-2 text-xs text-muted-foreground">Aucun passage enregistré sur la période.</p>
                 ) : (

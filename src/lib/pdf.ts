@@ -9,7 +9,7 @@ export type PdfLine =
   | { type: "subtitle"; text: string }
   | { type: "text"; text: string; bold?: boolean; size?: number; color?: [number, number, number] }
   | { type: "kv"; label: string; value: string }
-  | { type: "table"; headers: string[]; widths: number[]; rows: string[][] }
+  | { type: "table"; headers: string[]; widths: number[]; rows: string[][]; rowColors?: ([number, number, number] | null)[] }
   | { type: "rule" }
   | { type: "space"; h?: number };
 
@@ -118,7 +118,7 @@ class PdfBuilder {
     this.y -= h;
   }
 
-  table(headers: string[], widths: number[], rows: string[][], fontSize = 9.5) {
+  table(headers: string[], widths: number[], rows: string[][], fontSize = 9.5, rowColors?: ([number, number, number] | null)[]) {
     const totalW = widths.reduce((a, b) => a + b, 0);
     const scale = (PAGE_W - 2 * MARGIN) / totalW;
     const ws = widths.map((w) => w * scale);
@@ -141,7 +141,13 @@ class PdfBuilder {
 
     rows.forEach((row, r) => {
       this.ensureSpace(rowH);
-      if (r % 2 === 1) {
+      const color = rowColors?.[r] ?? null;
+      if (color) {
+        // Fond rouge pâle pour la ligne entière (ex. élèves absents)
+        this.current.push(
+          `1 0.94 0.94 rg ${MARGIN} ${(this.y - rowH + 4).toFixed(2)} ${(PAGE_W - 2 * MARGIN).toFixed(2)} ${rowH} re f`
+        );
+      } else if (r % 2 === 1) {
         this.current.push(
           `0.97 0.97 0.97 rg ${MARGIN} ${(this.y - rowH + 4).toFixed(2)} ${(PAGE_W - 2 * MARGIN).toFixed(2)} ${rowH} re f`
         );
@@ -149,8 +155,9 @@ class PdfBuilder {
       let cx = MARGIN + 4;
       row.forEach((cell, i) => {
         const w = ws[i] ?? 100;
+        const c = color ?? [0.15, 0.15, 0.15];
         this.current.push(
-          `BT /F1 ${fontSize} Tf 0.15 0.15 0.15 rg 1 0 0 1 ${cx.toFixed(2)} ${(this.y - 2).toFixed(2)} Tm (${pdfEscape(truncateForWidth(cell, w - 8, fontSize))}) Tj ET`
+          `BT /${color ? "F2" : "F1"} ${fontSize} Tf ${c[0]} ${c[1]} ${c[2]} rg 1 0 0 1 ${cx.toFixed(2)} ${(this.y - 2).toFixed(2)} Tm (${pdfEscape(truncateForWidth(cell, w - 8, fontSize))}) Tj ET`
         );
         cx += w;
       });
@@ -226,7 +233,7 @@ export function buildPdf(content: PdfLine[], footer?: string): Buffer {
         b.kv(line.label, line.value);
         break;
       case "table":
-        b.table(line.headers, line.widths, line.rows);
+        b.table(line.headers, line.widths, line.rows, 9.5, line.rowColors);
         break;
       case "rule":
         b.rule();

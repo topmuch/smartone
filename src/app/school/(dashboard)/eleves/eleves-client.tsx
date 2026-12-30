@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  Ban,
   BookOpen,
   Camera,
   GraduationCap,
@@ -12,6 +13,7 @@ import {
   Pencil,
   Plus,
   QrCode,
+  RotateCcw,
   Search,
   Trash2,
   UserPlus,
@@ -81,6 +83,7 @@ type EleveDto = {
   photoUrl: string | null;
   carteCode: string;
   statut: string;
+  carteActive: boolean;
   classeId: string;
   classeName: string;
   anneeLabel: string | null;
@@ -335,6 +338,23 @@ export default function ElevesClient() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function toggleCarte(eleve: EleveDto) {
+    if (!orgId) return;
+    const bloquer = eleve.carteActive;
+    const res = await fetch("/api/school/eleves", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, id: eleve.id, carteActive: !bloquer }),
+    });
+    const json = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) {
+      toast.error(json?.error ?? "Opération impossible");
+      return;
+    }
+    toast.success(bloquer ? `Carte ${eleve.carteCode} bloquée — scans refusés` : `Carte ${eleve.carteCode} réactivée`);
+    void reload();
   }
 
   async function confirmerSortie() {
@@ -594,6 +614,9 @@ export default function ElevesClient() {
                         {e.statut === "SORTI" ? (
                           <Badge className="border-stone-200 bg-stone-100 text-stone-600">Sorti</Badge>
                         ) : null}
+                        {e.statut === "ACTIF" && !e.carteActive ? (
+                          <Badge className="border-red-200 bg-red-100 text-red-700">Carte bloquée</Badge>
+                        ) : null}
                         {e.jour.statut === "PRESENT" ? (
                           <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Présent</Badge>
                         ) : null}
@@ -630,6 +653,26 @@ export default function ElevesClient() {
                         <Pencil className="size-4" aria-hidden="true" />
                         Modifier
                       </Button>
+                      {e.statut === "ACTIF" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className={cn("h-9", e.carteActive ? "text-amber-700 hover:bg-amber-50" : "text-emerald-700 hover:bg-emerald-50")}
+                          onClick={() => void toggleCarte(e)}
+                        >
+                          {e.carteActive ? (
+                            <>
+                              <Ban className="size-4" aria-hidden="true" />
+                              Bloquer la carte
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="size-4" aria-hidden="true" />
+                              Réactiver la carte
+                            </>
+                          )}
+                        </Button>
+                      ) : null}
                       {e.statut === "ACTIF" ? (
                         <Button size="sm" variant="outline" className="h-9 text-red-700 hover:bg-red-50" onClick={() => setSortirEleve(e)}>
                           <Trash2 className="size-4" aria-hidden="true" />

@@ -1,14 +1,15 @@
 // ─────────────────────────────────────────────────────────────
 // PUBLIC — Carte caméléon élève /e/<carteCode> (SANS authentification).
 // Pendant les heures de classe : fiche école (prénom, classe, état du jour).
-// Hors horaires : fiche de secours (tuteurs avec WhatsApp/Appel, zone,
-// dernier état connu). Aucune donnée sensible : jamais le nom complet ni
-// l'adresse du domicile.
+// Hors horaires (+ délai configuré) : fiche de secours (tuteurs, WhatsApp
+// prérempli, position volontaire). Carte désactivée : fiche neutre.
+// Aucune donnée sensible : jamais le nom complet ni l'adresse du domicile.
 // ─────────────────────────────────────────────────────────────
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Clock, MapPin, MessageCircle, Phone, ShieldCheck } from "lucide-react";
+import { Clock, MapPin, Phone, ShieldAlert, ShieldCheck } from "lucide-react";
 import { getPublicEleveData } from "@/core/school";
+import SecoursActions from "./secours-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -58,9 +59,33 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
               ) : null}
             </div>
           </div>
+          {data.org.phone ? (
+            <a
+              href={`tel:${data.org.phone}`}
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/15 text-sm font-bold text-white transition-colors hover:bg-white/25"
+            >
+              <Phone className="size-4" aria-hidden="true" />
+              Appeler l&apos;école — {data.org.phone}
+            </a>
+          ) : null}
         </div>
 
-        {data.mode === "ECOLE" ? (
+        {data.mode === "DESACTIVE" ? (
+          /* ── CARTE DÉSACTIVÉE PAR LA DIRECTION ── */
+          <section className="mt-4 space-y-4" aria-label="Carte désactivée">
+            <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
+              <p className="flex items-center justify-center gap-2 text-lg font-bold text-stone-800">
+                <ShieldAlert className="size-5 text-amber-600" aria-hidden="true" />
+                Carte désactivée
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-stone-600">
+                Cette carte QR a été désactivée par la direction de {data.org.name}. Aucune information
+                n&apos;est affichée. Si vous avez trouvé cette carte, contactez directement l&apos;école
+                {data.org.phone ? ` au ${data.org.phone}` : ""}.
+              </p>
+            </div>
+          </section>
+        ) : data.mode === "ECOLE" && data.eleve ? (
           /* ── PENDANT LES COURS : fiche école ── */
           <section className="mt-4 space-y-4" aria-label="Fiche école">
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
@@ -78,9 +103,17 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
                 État du jour
               </p>
               <p className="mt-2 text-xl font-semibold text-emerald-800">{data.jourLabel}</p>
-              <p className="mt-1 text-xs text-stone-500">
-                Informations en temps réel fournies par l&apos;école (horodatage serveur).
-              </p>
+              {data.horaires ? (
+                <p className="mt-2 text-xs text-stone-500">
+                  Horaires du jour : {data.horaires.ouverture} – {data.horaires.fermeture}
+                  {data.horaires.source === "CLASSE" ? " (horaires de la classe)" : ""} · fiche de secours
+                  activée après {data.horaires.bascule}.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-stone-500">
+                  Informations en temps réel fournies par l&apos;école (horodatage serveur).
+                </p>
+              )}
             </div>
           </section>
         ) : (
@@ -88,8 +121,8 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
           <section className="mt-4 space-y-4" aria-label="Fiche de secours">
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">Élève de cette école</p>
-              <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
-              <p className="mt-1 text-sm text-stone-600">{data.eleve.classeName}</p>
+              <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve?.firstName}</p>
+              <p className="mt-1 text-sm text-stone-600">{data.eleve?.classeName}</p>
               <p className="mt-2 rounded-lg bg-stone-50 py-2 text-sm font-semibold text-stone-700">
                 Dernier état connu : {data.jourLabel}
               </p>
@@ -102,41 +135,7 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
               </p>
             ) : null}
 
-            <div className="space-y-3">
-              <p className="text-center text-sm font-bold text-stone-700">Personnes autorisées à récupérer l&apos;enfant</p>
-              {data.tuteurs.length === 0 ? (
-                <p className="rounded-xl border bg-white p-4 text-center text-sm text-stone-600">
-                  Aucun contact de secours enregistré. Veuillez remettre l&apos;enfant à l&apos;école {data.org.name}
-                  {data.org.neighborhood ? ` (${data.org.neighborhood})` : ""}.
-                </p>
-              ) : (
-                data.tuteurs.map((t) => (
-                  <div key={t.phone} className="rounded-2xl border bg-white p-4 shadow-sm">
-                    <p className="text-base font-bold text-stone-900">{t.name}</p>
-                    <p className="text-sm text-stone-500">{t.relation} de l&apos;élève</p>
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                      <a
-                        href={`https://wa.me/${t.phone.replace(/\D/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
-                      >
-                        <MessageCircle className="size-4" aria-hidden="true" />
-                        WhatsApp
-                      </a>
-                      <a
-                        href={`tel:${t.phone}`}
-                        className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-stone-50"
-                        style={{ borderColor: primary, color: primary }}
-                      >
-                        <Phone className="size-4" aria-hidden="true" />
-                        Appeler
-                      </a>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+            <SecoursActions tuteurs={data.tuteurs} primary={primary} />
           </section>
         )}
 

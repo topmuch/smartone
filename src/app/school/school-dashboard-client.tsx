@@ -7,10 +7,13 @@ import { toast } from "sonner";
 import {
   BadgeCheck,
   BookOpen,
+  CalendarClock,
+  FileDown,
   Link2Off,
   LogOut,
   Mic,
   PauseCircle,
+  Save,
   ScanLine,
   ShieldCheck,
   ShieldX,
@@ -24,6 +27,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -84,6 +88,19 @@ type MessageVocal = {
   listenedCount: number;
   createdAt: string;
   reponses: { id: string; senderName: string; durationSec: number; fileUrl: string; createdAt: string }[];
+};
+
+type HoraireJourDto = { day: number; label: string; ouvert: boolean; ouverture: string; fermeture: string };
+
+type HorairesData = {
+  horaires: {
+    jours: HoraireJourDto[];
+    delaiBasculeMin: number;
+    alerteHour: number;
+    alerteMinute: number;
+    contactPhone: string | null;
+  };
+  classes: { id: string; name: string; horaires: { ouverture: string; fermeture: string } | null }[];
 };
 
 const STATUT_LABELS: Record<string, string> = { ABSENT: "Absent", PRESENT: "Présent", SORTI: "Sorti" };
@@ -165,6 +182,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
   const recorderRef = useRef<AudioRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Emplois du temps (directeur) + rapports PDF
+  const [horairesData, setHorairesData] = useState<HorairesData | null>(null);
+  const [horairesSaving, setHorairesSaving] = useState(false);
+  const [classeHorairesState, setClasseHorairesState] = useState<Record<string, { enabled: boolean; ouverture: string; fermeture: string }>>({});
+  const [rapportPeriode, setRapportPeriode] = useState<"jour" | "semaine" | "mois" | "annee">("semaine");
+  const [rapportDate, setRapportDate] = useState("");
+  const [rapportClasse, setRapportClasse] = useState("ALL");
+
   // Sécurité écran : rôles DIRECTEUR / ENSEIGNANT d'une école, sinon retour accueil.
   useEffect(() => {
     let alive = true;
@@ -237,12 +262,104 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     }
   }, [orgId]);
 
+  const loadHoraires = useCallback(async () => {
+    if (!orgId) return;
+    try {
+      const res = await fetch(`/api/school/horaires?orgId=${orgId}`);
+      if (res.ok) {
+        const json = (await res.json()) as HorairesData;
+        setHorairesData(json);
+        const st: Record<string, { enabled: boolean; ouverture: string; fermeture: string }> = {};
+        for (const c of json.classes) {
+          st[c.id] = c.horaires
+            ? { enabled: true, ouverture: c.horaires.ouverture, fermeture: c.horaires.fermeture }
+            : { enabled: false, ouverture: "08:00", fermeture: "17:00" };
+        }
+        setClasseHorairesState(st);
+      }
+    } catch {
+      // Silencieux.
+    }
+  }, [orgId]);
+
   const allEleves = useMemo(() => {
     if (!data) return [];
     return data.classes.flatMap((c) => c.eleves.map((e) => ({ ...e, classeName: c.classeName })));
   }, [data]);
 
   const currentOrg = orgs.find((o) => o.organisation.id === orgId);
+  const isDirecteur = currentOrg?.role !== "ENSEIGNANT";
+
+  useEffect(() => {
+    if (orgId && isDirecteur) void loadHoraires();
+  }, [orgId, isDirecteur, loadHoraires]);
+
+  function updateJour(day: number, patch: Partial<HoraireJourDto>) {
+    setHorairesData((prev) =>
+      prev
+        ? {
+            ...prev,
+            horaires: {
+              ...prev.horaires,
+              jours: prev.horaires.jours.map((j) => (j.day === day ? { ...j, ...patch } : j)),
+            },
+          }
+        : prev
+    );
+  }
+
+  async function saveHoraires() {
+    if (!orgId || !horairesData) return;
+    for (const j of horairesData.horaires.jours) {
+      if (j.ouvert && (!/^\d{2}:\d{2}$/.test(j.ouverture) || !/^\d{2}:\d{2}$/.test(j.fermeture))) {
+        toast.error(`Horaires invalides pour le ${j.label}.`);
+        return;
+      }
+    }
+    setHorairesSaving(true);
+    try {
+      const jours: Record<string, { ouvert: boolean; ouverture?: string; fermeture?: string }> = {};
+      for (const j of horairesData.horaires.jours) {
+        jours[String(j.day)] = j.ouvert ? { ouvert: true, ouverture: j.ouverture, fermeture: j.fermeture } : { ouvert: false };
+      }
+      const classeHoraires = horairesData.classes.map((c) => {
+        const st = classeHorairesState[c.id];
+        return st?.enabled
+          ? { classeId: c.id, ouverture: st.ouverture, fermeture: st.fermeture }
+          : { classeId: c.id, ouverture: null, fermeture: null };
+      });
+      const res = await fetch("/api/school/horaires", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orgId,
+          jours,
+          delaiBasculeMin: horairesData.horaires.delaiBasculeMin,
+          alerteHour: horairesData.horaires.alerteHour,
+          alerteMinute: horairesData.horaires.alerteMinute,
+          contactPhone: horairesData.horaires.contactPhone ?? "",
+          classeHoraires,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Enregistrement impossible");
+        return;
+      }
+      toast.success("Emplois du temps enregistrés");
+      void loadHoraires();
+    } finally {
+      setHorairesSaving(false);
+    }
+  }
+
+  function downloadRapport() {
+    if (!orgId) return;
+    const params = new URLSearchParams({ orgId, periode: rapportPeriode });
+    if (rapportDate) params.set("date", rapportDate);
+    if (rapportClasse !== "ALL") params.set("classeId", rapportClasse);
+    window.open(`/api/school/rapports/pdf?${params.toString()}`, "_blank");
+  }
 
   // ── Messagerie vocale : enregistrement natif ──
   function stopTimer() {
@@ -404,7 +521,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
 
       {/* Onglets */}
       <Tabs defaultValue="temps">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className={cn("grid w-full grid-cols-3", isDirecteur ? "sm:grid-cols-5" : "sm:grid-cols-4")}>
           <TabsTrigger value="temps" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
             Temps réel
@@ -413,10 +530,20 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <BookOpen className="size-4" aria-hidden="true" />
             Journal
           </TabsTrigger>
+          <TabsTrigger value="rapports" className="gap-1.5">
+            <FileDown className="size-4" aria-hidden="true" />
+            Rapports
+          </TabsTrigger>
           <TabsTrigger value="messagerie" className="gap-1.5">
             <Mic className="size-4" aria-hidden="true" />
             Messagerie
           </TabsTrigger>
+          {isDirecteur ? (
+            <TabsTrigger value="horaires" className="gap-1.5">
+              <CalendarClock className="size-4" aria-hidden="true" />
+              Horaires
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         {/* Temps réel par classe */}
@@ -695,6 +822,266 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* Rapports de présence PDF */}
+        <TabsContent value="rapports" className="mt-4 space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Rapports de présence PDF</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Rapport journalier, hebdomadaire, mensuel ou annuel : liste des élèves présents et absents
+                (les absents apparaissent en rouge), heures d&apos;arrivée et de sortie, statistiques de présence
+                par classe.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Période</Label>
+                  <Select value={rapportPeriode} onValueChange={(v) => setRapportPeriode(v as typeof rapportPeriode)}>
+                    <SelectTrigger className="h-11" aria-label="Période du rapport">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="jour">Journalier</SelectItem>
+                      <SelectItem value="semaine">Hebdomadaire</SelectItem>
+                      <SelectItem value="mois">Mensuel</SelectItem>
+                      <SelectItem value="annee">Annuel</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rapport-date">Date de référence</Label>
+                  <Input
+                    id="rapport-date"
+                    type="date"
+                    value={rapportDate}
+                    onChange={(e) => setRapportDate(e.target.value)}
+                    className="h-11"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Classe</Label>
+                  <Select value={rapportClasse} onValueChange={setRapportClasse}>
+                    <SelectTrigger className="h-11" aria-label="Classe du rapport">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Toutes les classes</SelectItem>
+                      {data?.classes.map((c) => (
+                        <SelectItem key={c.classeId} value={c.classeId}>
+                          {c.classeName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <Button
+                type="button"
+                className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                onClick={downloadRapport}
+              >
+                <FileDown className="size-4" aria-hidden="true" />
+                Télécharger le rapport PDF
+              </Button>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Emplois du temps (directeur) */}
+        {isDirecteur ? (
+          <TabsContent value="horaires" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Horaires de fonctionnement de l&apos;école</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Ces horaires pilotent le mode du QR élève (fiche école pendant les cours, fiche de secours
+                  avec contacts des parents après la fermeture et le délai configuré) ainsi que l&apos;heure
+                  limite de détection automatique des absences.
+                </p>
+                {horairesData ? (
+                  <>
+                    <ul className="divide-y divide-stone-100">
+                      {horairesData.horaires.jours.map((j) => (
+                        <li key={j.day} className="flex flex-wrap items-center gap-3 py-2.5">
+                          <span className="w-24 text-sm font-semibold">{j.label}</span>
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={j.ouvert}
+                              onCheckedChange={(v) => updateJour(j.day, { ouvert: v })}
+                              aria-label={`${j.label} ouvert`}
+                            />
+                            <span className="w-14 text-xs text-muted-foreground">{j.ouvert ? "Ouvert" : "Fermé"}</span>
+                          </div>
+                          {j.ouvert ? (
+                            <div className="flex items-center gap-2">
+                              <Input
+                                type="time"
+                                value={j.ouverture}
+                                onChange={(e) => updateJour(j.day, { ouverture: e.target.value })}
+                                className="h-10 w-[130px]"
+                                aria-label={`Ouverture ${j.label}`}
+                              />
+                              <span className="text-xs text-muted-foreground">→</span>
+                              <Input
+                                type="time"
+                                value={j.fermeture}
+                                onChange={(e) => updateJour(j.day, { fermeture: e.target.value })}
+                                className="h-10 w-[130px]"
+                                aria-label={`Fermeture ${j.label}`}
+                              />
+                            </div>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="delai-bascule">Délai de bascule du QR (minutes)</Label>
+                        <Input
+                          id="delai-bascule"
+                          type="number"
+                          min={0}
+                          max={720}
+                          value={horairesData.horaires.delaiBasculeMin}
+                          onChange={(e) =>
+                            setHorairesData({
+                              ...horairesData,
+                              horaires: { ...horairesData.horaires, delaiBasculeMin: Number(e.target.value) || 0 },
+                            })
+                          }
+                          className="h-11"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Après la fermeture, la carte affiche encore la fiche école pendant ce délai, puis
+                          bascule en fiche de secours.
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="alerte-absence">Heure limite d&apos;alerte absence</Label>
+                        <Input
+                          id="alerte-absence"
+                          type="time"
+                          value={`${String(horairesData.horaires.alerteHour).padStart(2, "0")}:${String(horairesData.horaires.alerteMinute).padStart(2, "0")}`}
+                          onChange={(e) => {
+                            const [h, m] = e.target.value.split(":");
+                            setHorairesData({
+                              ...horairesData,
+                              horaires: {
+                                ...horairesData.horaires,
+                                alerteHour: h === undefined ? 8 : Number(h),
+                                alerteMinute: m === undefined ? 30 : Number(m),
+                              },
+                            });
+                          }}
+                          className="h-11"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Au-delà de cette heure sans scan d&apos;arrivée, les parents reçoivent automatiquement
+                          une notification d&apos;absence.
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="contact-phone">Téléphone de l&apos;école (affiché sur le QR)</Label>
+                        <Input
+                          id="contact-phone"
+                          value={horairesData.horaires.contactPhone ?? ""}
+                          onChange={(e) =>
+                            setHorairesData({
+                              ...horairesData,
+                              horaires: { ...horairesData.horaires, contactPhone: e.target.value },
+                            })
+                          }
+                          placeholder="77 000 00 00"
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                      disabled={horairesSaving}
+                      onClick={() => void saveHoraires()}
+                    >
+                      <Save className="size-4" aria-hidden="true" />
+                      {horairesSaving ? "Enregistrement…" : "Enregistrer les horaires"}
+                    </Button>
+                  </>
+                ) : (
+                  <div className="h-24 animate-pulse rounded-xl bg-stone-100" />
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Horaires spécifiques par classe (optionnel)</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Exemple : une classe de maternelle qui finit plus tôt. Ses horaires remplacent ceux de
+                  l&apos;école pour le QR de ses élèves.
+                </p>
+                {horairesData ? (
+                  horairesData.classes.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Aucune classe créée — créez vos classes depuis l&apos;écran Élèves.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-stone-100">
+                      {horairesData.classes.map((c) => {
+                        const st = classeHorairesState[c.id] ?? { enabled: false, ouverture: "08:00", fermeture: "17:00" };
+                        return (
+                          <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                            <span className="w-32 text-sm font-semibold">{c.name}</span>
+                            <div className="flex items-center gap-2">
+                              <Switch
+                                checked={st.enabled}
+                                onCheckedChange={(v) =>
+                                  setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, enabled: v } })
+                                }
+                                aria-label={`Horaires spécifiques ${c.name}`}
+                              />
+                              <span className="text-xs text-muted-foreground">Horaires spécifiques</span>
+                            </div>
+                            {st.enabled ? (
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  type="time"
+                                  value={st.ouverture}
+                                  onChange={(e) =>
+                                    setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, ouverture: e.target.value } })
+                                  }
+                                  className="h-10 w-[130px]"
+                                  aria-label={`Ouverture ${c.name}`}
+                                />
+                                <span className="text-xs text-muted-foreground">→</span>
+                                <Input
+                                  type="time"
+                                  value={st.fermeture}
+                                  onChange={(e) =>
+                                    setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, fermeture: e.target.value } })
+                                  }
+                                  className="h-10 w-[130px]"
+                                  aria-label={`Fermeture ${c.name}`}
+                                />
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">suit les horaires de l&apos;école</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )
+                ) : null}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        ) : null}
       </Tabs>
 
       {!integrity?.intact && integrity ? (
