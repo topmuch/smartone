@@ -4,13 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Camera,
   ClipboardList,
   Clock,
   DoorClosed,
   DoorOpen,
+  Download,
+  FileText,
   Loader2,
   LogIn,
   LogOut,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   ShieldAlert,
@@ -30,7 +34,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn, formatTime, timeAgo } from "@/lib/utils";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { cn, formatDate, formatTime, timeAgo } from "@/lib/utils";
 import { useBusinessOrg } from "./use-orgs";
 
 type BoutiqueJour = {
@@ -81,10 +92,21 @@ type JournalScan = {
   personName: string;
   uniteName: string | null;
   geoOk: boolean | null;
+  gpsLat: number | null;
+  gpsLng: number | null;
   retardMinutes: number | null;
   hasSelfie: boolean;
   scannerName: string | null;
 };
+
+/** Presets de période du journal : aujourd'hui, 7 derniers jours, mois courant. */
+function periodePreset(kind: "jour" | "semaine" | "mois"): { du: string; au: string } {
+  const today = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  if (kind === "jour") return { du: iso(today), au: iso(today) };
+  if (kind === "semaine") return { du: iso(new Date(today.getTime() - 6 * 86_400_000)), au: iso(today) };
+  return { du: iso(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))), au: iso(today) };
+}
 
 const STATUT_EMPLOYE: Record<EmployeJour["statut"], { label: string; className: string }> = {
   PRESENT: { label: "Présent", className: "bg-emerald-100 text-emerald-800 border-emerald-200" },
@@ -134,8 +156,11 @@ export default function DashboardClient() {
   const [journalLoading, setJournalLoading] = useState(false);
   const [filtreUnite, setFiltreUnite] = useState<string>("all");
   const [filtreEmploye, setFiltreEmploye] = useState<string>("all");
-  const [du, setDu] = useState(() => new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10));
-  const [au, setAu] = useState(() => new Date().toISOString().slice(0, 10));
+  const [du, setDu] = useState(() => periodePreset("semaine").du);
+  const [au, setAu] = useState(() => periodePreset("semaine").au);
+  // Selfies consultés (lazy : photo par photo via /api/business/journal/selfie)
+  const [selfies, setSelfies] = useState<Record<string, string | null>>({});
+  const [selfieOuvert, setSelfieOuvert] = useState<{ scanId: string; nom: string } | null>(null);
   const refreshJournalRef = useRef<() => void>(() => undefined);
 
   const loadDashboard = useCallback(async () => {
@@ -180,6 +205,30 @@ export default function DashboardClient() {
     if (tab === "journal") void loadJournal();
   }, [loadJournal, tab]);
 
+  /** Charge le selfie d'un pointage à la demande (photo par photo, jamais dans la liste). */
+  const chargerSelfie = useCallback(
+    async (scanId: string) => {
+      if (!orgId || selfies[scanId] !== undefined) return;
+      setSelfies((prev) => ({ ...prev, [scanId]: null }));
+      try {
+        const res = await fetch(`/api/business/journal/selfie?orgId=${orgId}&scanId=${scanId}`);
+        const json = (await res.json().catch(() => null)) as { selfieUrl?: string } | null;
+        setSelfies((prev) => ({ ...prev, [scanId]: res.ok && json?.selfieUrl ? json.selfieUrl : null }));
+      } catch {
+        setSelfies((prev) => ({ ...prev, [scanId]: null }));
+      }
+    },
+    [orgId, selfies]
+  );
+
+  async function copierLienExport(format: "csv" | "pdf") {
+    if (!orgId) return;
+    const params = new URLSearchParams({ orgId, du, au, format });
+    if (filtreUnite !== "all") params.set("uniteId", filtreUnite);
+    if (filtreEmploye !== "all") params.set("employeId", filtreEmploye);
+    window.open(`/api/business/export?${params.toString()}`, "_blank");
+  }
+
   if (orgsLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center bg-background p-6">
@@ -206,6 +255,14 @@ export default function DashboardClient() {
   }
 
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? "";
+
+  // Agrégats de la période affichée (comptés sur les lignes chargées du journal).
+  const agregats = {
+    entrees: journal.filter((s) => s.result === "ACCEPTED" && s.direction === "ENTRY").length,
+    sorties: journal.filter((s) => s.result === "ACCEPTED" && s.direction === "EXIT").length,
+    refus: journal.filter((s) => s.result === "REFUSED").length,
+    retards: journal.filter((s) => s.result === "ACCEPTED" && s.direction === "ENTRY" && (s.retardMinutes ?? 0) > 0).length,
+  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-6">
@@ -422,44 +479,90 @@ export default function DashboardClient() {
             ) : null}
 
             <Card className="py-3">
-              <CardContent className="grid grid-cols-2 gap-2 px-4 sm:grid-cols-4">
-                <Select value={filtreUnite} onValueChange={setFiltreUnite}>
-                  <SelectTrigger aria-label="Filtrer par boutique" className="h-10">
-                    <SelectValue placeholder="Boutique" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Toutes les boutiques</SelectItem>
-                    {data?.boutiques.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>
-                        {b.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={filtreEmploye} onValueChange={setFiltreEmploye}>
-                  <SelectTrigger aria-label="Filtrer par employé" className="h-10">
-                    <SelectValue placeholder="Employé" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Tous les employés</SelectItem>
-                    {data?.employesDuJour.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>
-                        {e.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input type="date" value={du} onChange={(e) => setDu(e.target.value)} aria-label="Date de début" className="h-10" />
-                <Input type="date" value={au} onChange={(e) => setAu(e.target.value)} aria-label="Date de fin" className="h-10" />
+              <CardContent className="space-y-2 px-4">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Select value={filtreUnite} onValueChange={setFiltreUnite}>
+                    <SelectTrigger aria-label="Filtrer par boutique" className="h-10">
+                      <SelectValue placeholder="Boutique" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Toutes les boutiques</SelectItem>
+                      {data?.boutiques.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={filtreEmploye} onValueChange={setFiltreEmploye}>
+                    <SelectTrigger aria-label="Filtrer par employé" className="h-10">
+                      <SelectValue placeholder="Employé" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Tous les employés</SelectItem>
+                      {data?.employesDuJour.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {e.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input type="date" value={du} onChange={(e) => setDu(e.target.value)} aria-label="Date de début" className="h-10" />
+                  <Input type="date" value={au} onChange={(e) => setAu(e.target.value)} aria-label="Date de fin" className="h-10" />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Périodes rapides">
+                  {([
+                    { kind: "jour" as const, label: "Aujourd'hui" },
+                    { kind: "semaine" as const, label: "7 derniers jours" },
+                    { kind: "mois" as const, label: "Ce mois" },
+                  ]).map((p) => {
+                    const preset = periodePreset(p.kind);
+                    const actif = du === preset.du && au === preset.au;
+                    return (
+                      <button
+                        key={p.kind}
+                        type="button"
+                        aria-pressed={actif}
+                        onClick={() => {
+                          setDu(preset.du);
+                          setAu(preset.au);
+                        }}
+                        className={cn(
+                          "h-8 rounded-full border px-3 text-xs font-semibold transition-colors",
+                          actif ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-200 bg-white text-stone-600"
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </CardContent>
             </Card>
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">{journal.length} entrée(s) — refus inclus comme preuves anti-triche</p>
-              <Button variant="outline" size="sm" onClick={() => refreshJournalRef.current()} className="h-9 gap-1.5">
-                {journalLoading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4" aria-hidden="true" />}
-                Actualiser
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => void copierLienExport("csv")} className="h-9 gap-1.5">
+                  <Download className="size-4" aria-hidden="true" />
+                  Excel (CSV)
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void copierLienExport("pdf")} className="h-9 gap-1.5">
+                  <FileText className="size-4" aria-hidden="true" />
+                  PDF
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => refreshJournalRef.current()} className="h-9 gap-1.5">
+                  {journalLoading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+                  Actualiser
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Récapitulatif de la période">
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{agregats.entrees} entrée(s)</p>
+              <p className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700">{agregats.sorties} sortie(s)</p>
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">{agregats.retards} retard(s)</p>
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">{agregats.refus} refus anti-triche</p>
             </div>
 
             {journalLoading && journal.length === 0 ? (
@@ -495,13 +598,44 @@ export default function DashboardClient() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{s.personName}</p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {s.uniteName ?? "Boutique"} · {formatTime(s.serverTime)} · {s.method === "QR_ROTATIF" ? "Pointeuse" : s.method === "QR_UNITE" ? "Téléphone" : s.method}
+                          {s.uniteName ?? "Boutique"} · {formatDate(s.serverTime)} {formatTime(s.serverTime)} · {s.method === "QR_ROTATIF" ? "Pointeuse" : s.method === "QR_UNITE" ? "Téléphone (QR boutique)" : s.method}
                           {s.scannerName ? ` · par ${s.scannerName}` : ""}
                         </p>
                         {refuse && s.reason ? (
                           <p className="mt-1 text-xs font-semibold text-red-700">Refusé : {REASON_LABELS[s.reason] ?? s.reason}</p>
                         ) : s.retardMinutes && s.retardMinutes > 0 ? (
                           <p className="mt-1 text-xs font-medium text-amber-700">Retard de {s.retardMinutes} min</p>
+                        ) : null}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {s.hasSelfie ? (
+                          <button
+                            type="button"
+                            aria-label={`Voir le selfie de ${s.personName}`}
+                            onClick={() => {
+                              setSelfieOuvert({ scanId: s.id, nom: s.personName });
+                              void chargerSelfie(s.id);
+                            }}
+                            className="flex h-8 items-center gap-1 rounded-full border border-stone-200 bg-white px-2.5 text-[11px] font-semibold text-stone-700 transition-colors hover:border-emerald-300 hover:text-emerald-800"
+                          >
+                            <Camera className="size-3.5" aria-hidden="true" />
+                            Selfie
+                          </button>
+                        ) : null}
+                        {s.gpsLat != null && s.gpsLng != null ? (
+                          <a
+                            href={`https://maps.google.com/?q=${s.gpsLat},${s.gpsLng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Voir la position GPS de ${s.personName} sur la carte`}
+                            className={cn(
+                              "flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold",
+                              s.geoOk ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"
+                            )}
+                          >
+                            <MapPin className="size-3.5" aria-hidden="true" />
+                            GPS
+                          </a>
                         ) : null}
                       </div>
                     </li>
@@ -511,6 +645,23 @@ export default function DashboardClient() {
             )}
           </TabsContent>
         </Tabs>
+
+      {/* Dialog selfie du pointage (preuve photo) */}
+      <Dialog open={selfieOuvert !== null} onOpenChange={(v) => !v && setSelfieOuvert(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Selfie de {selfieOuvert?.nom}</DialogTitle>
+            <DialogDescription>Photo prise au moment du pointage, horodatée par le serveur et scellée dans le journal.</DialogDescription>
+          </DialogHeader>
+          {selfieOuvert && selfies[selfieOuvert.scanId] ? (
+            <img src={selfies[selfieOuvert.scanId]!} alt={`Selfie de pointage de ${selfieOuvert.nom}`} className="w-full rounded-xl border border-stone-200" />
+          ) : (
+            <div className="flex h-64 items-center justify-center rounded-xl bg-stone-100">
+              <Loader2 className="size-7 animate-spin text-stone-400" aria-hidden="true" />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

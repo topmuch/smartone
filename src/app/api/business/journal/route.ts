@@ -67,6 +67,10 @@ export async function GET(request: Request) {
       employeId: s.sujetId,
       uniteName: s.unite?.name ?? null,
       geoOk: s.geoOk,
+      // Position GPS enregistrée au moment du scan (contrôle patron :
+      // où était réellement l'employé, et où était le fraudeur en cas de refus HORS_ZONE).
+      gpsLat: s.gpsLat,
+      gpsLng: s.gpsLng,
       retardMinutes: s.direction === "ENTRY" ? (parseDeviceMeta(s.deviceMeta).retardMinutes ?? 0) : null,
       hasSelfie: Boolean(s.selfieUrl),
       scannerName: s.scannerName,

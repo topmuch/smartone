@@ -52,3 +52,41 @@ Le serveur dev qui tournait depuis 14:06 détenait un client Prisma généré **
 8. PDF stockés en dataURL (fiches ~5-8 Ko) plutôt que fichiers sur disque — même pattern de streaming inutile ici, aucune nouvelle dépendance.
 9. Middleware non modifié (/business absent de la liste protégée) : la protection se fait dans chaque page serveur + chaque API (requireMembre).
 10. Le journal du dashboard filtre `sujetType=EMPLOYE` uniquement (les autres sujets resteront visibles via les écrans des autres produits).
+
+---
+
+# Task B2 — POINTAGE INTELLIGENT POUR PETITES BOUTIQUES (2026-12-30)
+
+Statut : terminé. Ajout du parcours « pointage intelligent » du cahier des charges boutiques : auto-inscription du patron, QR mural scannable, page de pointage dédiée, preuves visibles (selfie + GPS), exports Excel/PDF. `bunx tsc --noEmit` : 0 erreur. ESLint business : 0 problème. Build production : OK. E2E `scripts/e2e-boutique-pointage.mjs` : **33/33**. Vérifié dans le navigateur (flux patron + employé + pointage réel ACCEPTED).
+
+## Corrections de bugs préexistants
+- `api/business/pointage/route.ts` — **BUG : le BYOD était cassé**. La route lisait `orgId` uniquement dans le body alors que la PWA employé l'envoie en query (`?orgId=`) → tout pointage depuis `/business/employe` renvoyait 400 « orgId requis ». Corrigé : orgId accepté dans le body OU la query.
+
+## Nouvelles API
+- `api/business/register/route.ts` — POST auto-inscription patron {boutiqueName, name, phone, email, password} : validation (normalizePhone/normalizeEmail/validatePasswordStrength), règles d'identité via `checkIdentityConflict` (jamais de fusion), compte existant sans mot de passe activé (sinon 409 « connectez-vous »), transaction User + Organisation BUSINESS + MembreOrganisation PATRON + première boutique BOUTIQUE (code `BQE-XXXXXX`, horaires défaut lun→sam 8h-18h, rayon 150 m), `createSession` → auto-login (201).
+- `api/business/boutique-resolve/route.ts` — GET `?u=<uniteId>` ou `?code=BQE-XXXX` (EMPLOYE) : identifie la boutique scannée via QR mural, vérifie employé actif + org EMPLOYE (403 sinon), retourne {orgId, uniteId, uniteName, code, affected, hasGps, rayonM}. Le QR mural ne contient PAS l'orgId — multi-org géré côté serveur.
+- `api/business/journal/selfie/route.ts` — GET `?orgId&scanId` (PATRON|MANAGER) : dataURL du selfie d'un scan (lazy, photo par photo — jamais dans la liste du journal).
+- `api/business/export/route.ts` — GET `?orgId&du&au&uniteId?&employeId?&format=csv|pdf` (PATRON|MANAGER) : export des pointages (même filtres que le journal, limite 2000). CSV : séparateur `;` + **BOM UTF-8** (s'ouvre dans Excel au double-clic) + filename `pointages-<du>_<au>.csv`. PDF via `buildPdf` : titre, période, récap (entrées/sorties/retards/refus), état de la chaîne d'intégrité (`verifyScanChain`), table paginée avec refus en rouge, footer horodaté. Refus `HORS_ZONE` : distance/`deviceMeta` exposée (parseDeviceMeta étendu à {distanceM, rayonM}).
+- `api/business/boutiques/qr-pdf/route.ts` — GET `?orgId&id` (PATRON|MANAGER) : **affiche A4 à imprimer** (nom boutique, QR vectoriel de l'URL de pointage, mode d'emploi 4 étapes, code BQE, GPS rayon, horaires) — `Content-Disposition: inline`.
+- `api/business/journal/route.ts` — GET enrichi : `gpsLat`/`gpsLng` exposés (où était l'employé, où était le fraudeur en cas de refus).
+
+## Nouvelles pages
+- `business/inscription/page.tsx` + `inscription-client.tsx` — **page publique** (redirect /business si session) : « Créer ma boutique », explication du flux (QR → selfie → GPS → enregistrement), formulaire boutique/patron/tél/email/mdp, POST register → auto-login → /business.
+- `business/pointer/page.tsx` + `pointer-client.tsx` — **page ouverte par le QR mural** (`/business/pointer?u=<uniteId>` ou `?code=`). Serveur : session sinon `redirect /login?next=` (le retour revient sur le QR scanné). Client : résolution boutique → carte verte (nom, code BQE, GPS rayon) → « Je pointe maintenant » → dialog caméra `getUserMedia` frontal + géolocalisation parallèle (reprise du pattern employe-client) → capture 320 px JPEG 0.6 miroir → POST pointage → écran résultat (Entrée/Sortie acceptée + heure + retard, ou REFUSED avec raison) + « Pointer à nouveau » / lien historique. Non affecté → carte ambre explicite.
+
+## Écrans modifiés
+- `business/(dashboard)/employes/employes-client.tsx` — carte boutique : bouton **QR** → dialog (QrImage de l'URL `origin/business/pointer?u=<id>`, « Imprimer l'affiche (PDF) », QrDownloadButton PNG, « Copier le lien »). Après création d'une boutique, le QR s'ouvre automatiquement (prêt à imprimer). Dialog création boutique : bouton **« Utiliser ma position actuelle »** (navigator.geolocation, ±X m, lat/lng à 6 décimales) — le patron définit le GPS en se plaçant dans sa boutique.
+- `business/dashboard-client.tsx` — onglet Journal : presets de période (Aujourd'hui / 7 derniers jours / Ce mois), agrégats de la période (entrées/sorties/retards/refus), par ligne : date complète, chip **Selfie** (dialog lazy via journal/selfie) + chip **GPS** (lien maps.google.com, vert si geoOk / rouge si refus), boutons **« Excel (CSV) »** et **« PDF »** (export avec les filtres courants, window.open — auth par cookie).
+- `business/employe/employe-client.tsx` — BYOD : bouton **« Scanner le QR de la boutique »** (html5-qrcode, pattern scan-client) → décode lien `?u=` ou code `BQE-` brut → boutique-resolve → sélection auto boutique + ouverture direct du dialog selfie ; toast d'erreur si non affecté.
+- `login/two-panel-login.tsx` (variante commerce) — lien **« Créez votre boutique en 2 minutes → »** vers /business/inscription.
+
+## Vérifications
+- E2E 33/33 (scripts/e2e-boutique-pointage.mjs) : mot de passe faible 400 ; inscription 201 + session + BQE ; email dupliqué 409 ; dashboard PATRON ; PATCH GPS ; 401 sans session ; employé + identifiants + connexion ; QR rotatif ; boutique-resolve (OK/404/403 patron) ; refus SELFIE_REQUIS ; refus HORS_ZONE (~1 km) ; ENTRY acceptée + retard calculé ; EXIT auto ; journal (4 lignes, hasSelfie, GPS) ; selfie dataURL (403 pour EMPLOYE) ; CSV BOM + entête + contenu ; PDF export (%PDF + récap + intégrité) ; affiche QR PDF (24 Ko) + 403 employé ; /business/inscription 200 public ; /business/pointer 307 → login sans session, 200 avec session ; chaîne d'intégrité intacte. Nettoyage des données de test inclus.
+- Navigateur (agent-browser) : inscription → dashboard (alerte « toujours fermée » du sweep) ; dialog QR mural ; création employé → CredentialsCard (WhatsApp/Email/Copier) ; PWA employé (QR rotatif + bouton scanner) ; /business/pointer (carte boutique + 3 étapes) ; pointage réel depuis le navigateur → ACCEPTED ENTRY 13h00 ; journal patron (1 entrée/1 retard, chips Selfie + GPS) ; dialog selfie avec la photo.
+- Note : `res.text()` d'undici retire le BOM UTF-8 initial — le test e2e lit les octets (EF BB BF) et non le texte.
+
+## Choix (V1)
+1. Le QR mural contient l'URL complète du pointage (`https://smartone.qrtags.pro/business/pointer?u=<id>`) : scannable par n'importe quelle app caméra (le téléphone ouvre le lien), pas besoin d'app dédiée. Le code BQE- reste imprimé sous le QR comme secours (boutique-resolve `?code=`).
+2. Excel = CSV `;` + BOM (aucune dépendance ajoutée, s'ouvre directement dans Excel/Sheets) ; PDF = builder maison existant (aucune dépendance).
+3. Selfies servis photo par photo (endpoint dédié) — pas dans la liste du journal (payload).
+4. L'auto-inscription n'expose aucune route sensible : elle crée un compte + org BUSINESS propre ; les comptes existants avec mot de passe sont refusés (409).

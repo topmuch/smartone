@@ -210,10 +210,16 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     fallbackNext: "/business",
     help: (
       <>
-        <p className="font-bold">Pas encore d'identifiants ?</p>
+        <p className="font-bold">Pas encore d&apos;identifiants ?</p>
         <p>
-          Les comptes commerce sont créés par le patron de l'organisation (identifiant + mot de
+          Les comptes commerce sont créés par le patron de l&apos;organisation (identifiant + mot de
           passe envoyés par WhatsApp ou email aux employés).
+        </p>
+        <p className="mt-2">
+          Vous êtes patron et n&apos;avez pas encore de boutique ?{" "}
+          <a href="/business/inscription" className="font-bold text-emerald-700 underline">
+            Créez votre boutique en 2 minutes →
+          </a>
         </p>
       </>
     ),

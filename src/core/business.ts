@@ -46,8 +46,10 @@ export function premierPrenom(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name.trim();
 }
 
-/** Parse deviceMeta en objet sûr. */
-export function parseDeviceMeta(raw: string | null | undefined): { retardMinutes?: number } {
+/** Parse deviceMeta en objet sûr (retard, distance hors zone…). */
+export function parseDeviceMeta(
+  raw: string | null | undefined
+): { retardMinutes?: number; distanceM?: number; rayonM?: number } {
   try {
     const parsed = JSON.parse(raw || "{}");
     return typeof parsed === "object" && parsed ? parsed : {};

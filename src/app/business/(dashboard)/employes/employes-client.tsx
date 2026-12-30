@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   BadgeCheck,
+  Copy,
   Loader2,
   MapPin,
   Plus,
+  QrCode,
+  Printer,
   Store,
   Trash2,
   UserPlus,
@@ -35,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, formatTime } from "@/lib/utils";
+import { QrDownloadButton, QrImage } from "@/components/smartone/QrImage";
 import { useBusinessOrg } from "../../use-orgs";
 
 type EmployeRow = {
@@ -127,7 +131,44 @@ export default function EmployesClient() {
   const [boutiqueLat, setBoutiqueLat] = useState("");
   const [boutiqueLng, setBoutiqueLng] = useState("");
   const [boutiqueDays, setBoutiqueDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [boutiqueGeoBusy, setBoutiqueGeoBusy] = useState(false);
   const [savingBoutique, setSavingBoutique] = useState(false);
+
+  // QR mural de la boutique (imprimé et placé près du comptoir)
+  const [qrBoutique, setQrBoutique] = useState<{ id: string; name: string; code: string | null } | null>(null);
+  const [qrUrl, setQrUrl] = useState("");
+
+  function openQr(b: { id: string; name: string; code: string | null }) {
+    const url = `${window.location.origin}/business/pointer?u=${b.id}`;
+    setQrUrl(url);
+    setQrBoutique(b);
+  }
+
+  /** Remplit lat/lng avec la position actuelle du patron (définie à la boutique). */
+  function utiliserMaPosition() {
+    if (!navigator.geolocation) {
+      toast.error("La géolocalisation n'est pas disponible sur cet appareil — saisissez les coordonnées à la main.");
+      return;
+    }
+    setBoutiqueGeoBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setBoutiqueLat(position.coords.latitude.toFixed(6));
+        setBoutiqueLng(position.coords.longitude.toFixed(6));
+        setBoutiqueGeoBusy(false);
+        toast.success(`Position capturée (±${Math.round(position.coords.accuracy)} m) — placez-vous à l'endroit exact de la boutique`);
+      },
+      (error) => {
+        setBoutiqueGeoBusy(false);
+        toast.error(
+          error.code === 1
+            ? "Géolocalisation refusée — autorisez la position ou saisissez les coordonnées à la main."
+            : "Position indisponible — réessayez ou saisissez les coordonnées à la main."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 }
+    );
+  }
 
   const load = useCallback(async () => {
     if (!orgId) return;
@@ -259,17 +300,21 @@ export default function EmployesClient() {
           horaireParJour,
         }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string; boutique?: { code: string | null } } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; boutique?: { id: string; name: string; code: string | null } } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Création impossible");
         return;
       }
-      toast.success(`Boutique créée (QR mur : ${json?.boutique?.code ?? "?"})`);
+      toast.success("Boutique créée — imprimez son QR et placez-le près du comptoir");
       setBoutiqueOpen(false);
       setBoutiqueNom("");
       setBoutiqueLat("");
       setBoutiqueLng("");
       void load();
+      // Le QR mural s'affiche immédiatement : prêt à imprimer.
+      if (json?.boutique?.id) {
+        openQr({ id: json.boutique.id, name: boutiqueNom.trim(), code: json.boutique.code ?? null });
+      }
     } catch {
       toast.error("Erreur réseau");
     } finally {
@@ -350,17 +395,22 @@ export default function EmployesClient() {
             <div className="grid gap-2 sm:grid-cols-2">
               {boutiques.map((b) => (
                 <Card key={b.id} className="py-3">
-                  <CardContent className="space-y-1 px-4">
+                  <CardContent className="space-y-1.5 px-4">
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-bold">{b.name}</p>
-                      <Badge variant="outline" className="shrink-0 font-mono text-[11px]">
-                        {b.code ?? "—"}
-                      </Badge>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                          {b.code ?? "—"}
+                        </Badge>
+                        <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-[11px]" onClick={() => openQr({ id: b.id, name: b.name, code: b.code })}>
+                          <QrCode className="size-3.5" aria-hidden="true" />
+                          QR
+                        </Button>
+                      </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {b.employesPresents.length > 0 ? `${b.employesPresents.length} présent(s)` : "Fermée / personne"}
-                      {b.lat != null && b.lng != null ? " · GPS configuré" : " · Sans GPS"}
-                      {` · rayon ${b.rayonM} m`}
+                      {b.lat != null && b.lng != null ? ` · GPS configuré (rayon ${b.rayonM} m)` : " · Sans contrôle GPS"}
                     </p>
                   </CardContent>
                 </Card>
@@ -694,6 +744,10 @@ export default function EmployesClient() {
                 <Input id="bq-lng" inputMode="decimal" value={boutiqueLng} onChange={(e) => setBoutiqueLng(e.target.value)} placeholder="-17.4667" />
               </div>
             </div>
+            <Button type="button" variant="outline" className="h-10 w-full gap-1.5" disabled={boutiqueGeoBusy} onClick={utiliserMaPosition}>
+              {boutiqueGeoBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />}
+              Utiliser ma position actuelle (placez-vous dans la boutique)
+            </Button>
             <p className="flex items-start gap-1.5 rounded-lg bg-stone-50 px-3 py-2 text-xs text-muted-foreground">
               <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
               Avec un GPS configuré, le pointage est refusé hors du rayon de la boutique. Laissez vide pour une boutique sans contrôle GPS.
@@ -708,6 +762,58 @@ export default function EmployesClient() {
               Créer la boutique
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog QR mural boutique */}
+      <Dialog open={qrBoutique !== null} onOpenChange={(v) => !v && setQrBoutique(null)}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>QR de {qrBoutique?.name}</DialogTitle>
+            <DialogDescription>
+              Imprimez ce QR (PNG ou affiche PDF) et placez-le près du comptoir. L&apos;employé le scanne avec son téléphone : la page de pointage s&apos;ouvre sur SA boutique — selfie et GPS vérifiés.
+            </DialogDescription>
+          </DialogHeader>
+          {qrBoutique ? (
+            <div className="flex flex-col items-center gap-3">
+              <div className="rounded-2xl border-2 border-emerald-600 bg-white p-3 shadow-sm">
+                <QrImage value={qrUrl} size={210} />
+              </div>
+              <p className="max-w-full truncate font-mono text-[11px] text-muted-foreground" aria-label="Lien du QR">
+                {qrUrl}
+              </p>
+              <div className="flex w-full flex-col gap-2">
+                <a
+                  href={`/api/business/boutiques/qr-pdf?orgId=${orgId}&id=${qrBoutique.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 text-sm font-bold text-white transition-colors hover:bg-emerald-800"
+                >
+                  <Printer className="size-4" aria-hidden="true" />
+                  Imprimer l&apos;affiche (PDF)
+                </a>
+                <div className="flex items-center justify-center gap-2">
+                  <QrDownloadButton value={qrUrl} filename={`qr-boutique-${qrBoutique.code ?? qrBoutique.id}.png`} />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(qrUrl);
+                        toast.success("Lien du QR copié");
+                      } catch {
+                        toast.error("Copie impossible sur cet appareil");
+                      }
+                    }}
+                  >
+                    <Copy className="size-3.5" aria-hidden="true" />
+                    Copier le lien
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 

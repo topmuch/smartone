@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
   Store,
@@ -121,6 +122,11 @@ export default function EmployeClient() {
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<PointageReponse | null>(null);
+
+  // Scanner du QR mural de la boutique (l'employé arrive et scanne le QR près du comptoir)
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const scannerRef = useRef<{ stop: () => Promise<void>; clear: () => void } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -286,6 +292,87 @@ export default function EmployeClient() {
       toast.error("Erreur réseau — vérifiez votre connexion puis réessayez");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  // ─── Scanner du QR mural de la boutique ──────────────────────
+
+  const stopScanner = useCallback(async () => {
+    const scanner = scannerRef.current;
+    scannerRef.current = null;
+    if (scanner) {
+      try {
+        await scanner.stop();
+        scanner.clear();
+      } catch {
+        // déjà arrêté
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!scanOpen) {
+      void stopScanner();
+      setScanError(null);
+      return;
+    }
+    let alive = true;
+    async function start() {
+      setScanError(null);
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode");
+        await new Promise((r) => window.setTimeout(r, 60)); // laisse monter le div du reader
+        if (!alive) return;
+        const scanner = new Html5Qrcode("employe-qr-reader", { verbose: false });
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decoded) => {
+            if (!alive) return;
+            void handleDecode(decoded);
+          },
+          () => undefined
+        );
+      } catch (err) {
+        const name = err instanceof Error ? err.name : "";
+        setScanError(
+          name === "NotAllowedError"
+            ? "Accès caméra refusé — autorisez la caméra pour scanner le QR de la boutique."
+            : "Impossible d'activer le scanner. Fermez les autres applications qui utilisent la caméra puis réessayez."
+        );
+      }
+    }
+    void start();
+    return () => {
+      alive = false;
+    };
+  }, [scanOpen, stopScanner]);
+
+  /** Décode le QR mural : lien /business/pointer?u=… ou code BQE-XXXX brut. */
+  async function handleDecode(raw: string) {
+    await stopScanner();
+    setScanOpen(false);
+    const uMatch = raw.match(/[?&]u=([A-Za-z0-9_-]+)/);
+    const codeMatch = raw.match(/BQE-[A-Z0-9]{4,8}/);
+    try {
+      const params = uMatch ? `u=${uMatch[1]}` : codeMatch ? `code=${encodeURIComponent(codeMatch[0])}` : `code=${encodeURIComponent(raw.trim())}`;
+      const res = await fetch(`/api/business/boutique-resolve?${params}`);
+      const json = (await res.json().catch(() => null)) as { orgId: string; uniteId: string; uniteName: string; affected: boolean } | { error: string } | null;
+      if (!res.ok || !json || "error" in json) {
+        toast.error(json && "error" in json ? json.error : "QR de boutique invalide");
+        return;
+      }
+      setOrgId(json.orgId);
+      setUniteId(json.uniteId);
+      if (!json.affected) {
+        toast.error(`Boutique ${json.uniteName} reconnue, mais votre compte n'y est pas affecté — demandez à votre patron.`);
+        return;
+      }
+      toast.success(`Boutique ${json.uniteName} reconnue — procédez au selfie`);
+      setDialogMode("pointage");
+    } catch {
+      toast.error("Erreur réseau — réessayez");
     }
   }
 
@@ -478,8 +565,17 @@ export default function EmployeClient() {
                   <LogIn className="size-5" aria-hidden="true" />
                   Je pointe
                 </Button>
+                <Button
+                  onClick={() => setScanOpen(true)}
+                  variant="outline"
+                  disabled={submitting}
+                  className="h-12 w-full gap-2 font-bold"
+                >
+                  <ScanLine className="size-5" aria-hidden="true" />
+                  Scanner le QR de la boutique
+                </Button>
                 <p className="text-center text-[11px] text-muted-foreground">
-                  Selfie live + géolocalisation exigés au moment du pointage (anti-triche). Entrée / sortie détectés automatiquement.
+                  Arrivé à la boutique ? Scannez le QR placé près du comptoir : selfie + GPS vérifiés, entrée / sortie détectées automatiquement.
                 </p>
               </>
             )}
@@ -524,6 +620,28 @@ export default function EmployeClient() {
           )}
         </section>
       </main>
+
+      {/* Dialog scanner du QR mural */}
+      <Dialog open={scanOpen} onOpenChange={(open) => !open && setScanOpen(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Scanner le QR de la boutique</DialogTitle>
+            <DialogDescription>
+              Cadrez le QR imprimé près du comptoir : la boutique est reconnue automatiquement, puis la caméra selfie s&apos;ouvre.
+            </DialogDescription>
+          </DialogHeader>
+          <div id="employe-qr-reader" className="min-h-[240px] overflow-hidden rounded-xl bg-[#052a1f]" aria-label="Zone de scan du QR boutique" />
+          {scanError ? (
+            <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {scanError}
+            </p>
+          ) : null}
+          <Button variant="outline" onClick={() => setScanOpen(false)} className="h-11 w-full">
+            Annuler
+          </Button>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialog caméra : pointage ou enrôlement */}
       <Dialog open={dialogMode !== null} onOpenChange={(open) => !open && setDialogMode(null)}>

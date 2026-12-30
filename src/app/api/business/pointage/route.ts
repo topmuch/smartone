@@ -16,7 +16,9 @@ export async function POST(request: Request) {
   if (error) return error;
 
   const body = await request.json().catch(() => null);
-  const orgId = typeof body?.orgId === "string" ? body.orgId : "";
+  // orgId accepté dans le body OU la query (la PWA employé l'envoie en query).
+  const orgId =
+    typeof body?.orgId === "string" && body.orgId ? body.orgId : new URL(request.url).searchParams.get("orgId") ?? "";
   const uniteId = typeof body?.uniteId === "string" ? body.uniteId : "";
   if (!orgId) return jsonError("orgId requis", 400);
   if (!uniteId) return jsonError("Sélectionnez la boutique où vous pointer", 400);
