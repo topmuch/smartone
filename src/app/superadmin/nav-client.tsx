@@ -2,18 +2,37 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ConciergeBell, CreditCard, GraduationCap, Settings, Store, UserCog, Users } from "lucide-react";
+import {
+  Building2,
+  ConciergeBell,
+  CreditCard,
+  GraduationCap,
+  Handshake,
+  LayoutDashboard,
+  ScanLine,
+  Settings,
+  Store,
+  UserCog,
+  Users,
+  Megaphone,
+  ReceiptText,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 
 const NAV_ITEMS = [
+  { href: "/superadmin/tableau-de-bord", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/superadmin", label: "Résidences", icon: Building2, exact: true },
   { href: "/superadmin/ecoles", label: "Écoles", icon: GraduationCap, exact: false },
   { href: "/superadmin/boutiques", label: "Boutiques", icon: Store, exact: false },
+  { href: "/superadmin/scans", label: "Journal des scans", icon: ScanLine, exact: false },
+  { href: "/superadmin/partenaires", label: "Partenaires", icon: Handshake, exact: false },
+  { href: "/superadmin/facturation", label: "Facturation clients", icon: ReceiptText, exact: false },
+  { href: "/superadmin/subscriptions", label: "Abonnements cité", icon: CreditCard, exact: false },
   { href: "/superadmin/managers", label: "Gestionnaires", icon: UserCog, exact: false },
   { href: "/superadmin/users", label: "Utilisateurs", icon: Users, exact: false },
-  { href: "/superadmin/subscriptions", label: "Abonnements", icon: CreditCard, exact: false },
+  { href: "/superadmin/communication", label: "Communication", icon: Megaphone, exact: false },
   { href: "/superadmin/concierge", label: "Conciergerie", icon: ConciergeBell, exact: false },
   { href: "/superadmin/settings", label: "Paramètres", icon: Settings, exact: false },
 ] as const;
@@ -46,7 +65,7 @@ export function SuperAdminShell({
             <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
-        <nav aria-label="Navigation administration" className="flex gap-1 px-3 pb-3">
+        <nav aria-label="Navigation administration" className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item.href, item.exact);
@@ -56,7 +75,7 @@ export function SuperAdminShell({
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition-colors",
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition-colors",
                   active
                     ? "bg-sidebar-primary text-sidebar-primary-foreground"
                     : "bg-sidebar-accent text-sidebar-accent-foreground/80"

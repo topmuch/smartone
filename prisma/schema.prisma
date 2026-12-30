@@ -12,106 +12,107 @@ datasource db {
 // ─────────────────────────────────────────────────────────────
 
 model Residence {
-  id            String        @id @default(cuid())
-  name          String
-  neighborhood  String
-  address       String
-  joinCode      String        @unique
-  status        String        @default("ACTIVE") // ACTIVE | SUSPENDED
-  createdAt     DateTime      @default(now())
-  housings      Logement[]
-  announcements Announcement[]
-  reports       Report[]
-  users         User[]
-  subscription  Subscription?
-  espaces       Espace[]
-  boutiques     Boutique[]
-  evenements    Evenement[]
-  groupes       Groupe[]
-  sondages      Sondage[]
+  id                 String              @id @default(cuid())
+  name               String
+  neighborhood       String
+  address            String
+  joinCode           String              @unique
+  status             String              @default("ACTIVE") // ACTIVE | SUSPENDED
+  createdAt          DateTime            @default(now())
+  housings           Logement[]
+  announcements      Announcement[]
+  reports            Report[]
+  users              User[]
+  subscription       Subscription?
+  espaces            Espace[]
+  boutiques          Boutique[]
+  evenements         Evenement[]
+  groupes            Groupe[]
+  sondages           Sondage[]
   securiteEvenements SecuriteEvenement[]
-  commandes     Commande[]
+  commandes          Commande[]
 }
 
 model Logement {
-  id            String         @id @default(cuid())
-  residenceId   String
-  residence     Residence      @relation(fields: [residenceId], references: [id])
-  name          String // ex: "Villa 12"
-  type          String         @default("VILLA") // VILLA | APPARTEMENT
-  qrHouseCode   String         @unique // QR Maison collé à la porte
-  qrSuspended   Boolean        @default(false) // accès guérite suspendu par le syndic
-  ownerName     String? // nom + prénom du propriétaire / locataire
-  ownerPhone    String? // téléphone du propriétaire (base du compte et du partage WhatsApp)
-  ownerEmail    String? // email de connexion du propriétaire (identifiants)
-  address       String? // adresse du logement (villa, rue, reference)
-  absenceActive Boolean        @default(false) // Mode Absent / Vacances
-  absenceStart  DateTime?
-  absenceEnd    DateTime?
-  latitude      Float?
-  longitude     Float? // position GPS (SOS)
-  bookingBlockedUntil DateTime? // pénalité réservation espace (48h)
-  createdAt     DateTime       @default(now())
-  members       LogementMember[]
-  scans         Scan[]
-  invitations   Invitation[]
-  reports       Report[]
-  shoppingItems ShoppingItem[]
-  reservations  Reservation[]
-  classifieds   Classified[]
-  staffMembers  StaffMember[]       @relation("staffOwner")
-  staffAssigns  StaffAssignment[]   @relation("staffAssignments")
-  staffHoraires StaffHoraire[]      @relation("staffHoraires")
-  factures      Facture[]
-  conciergeDemandes ConciergerieDemande[]
-  coursReservations CoursReservation[]
-  coursPacks    CoursPack[]
-  sosAlertes    SosAlerte[]
-  maisonDevices MaisonDevice[]
-  maisonEvenements MaisonEvenement[]
-  commandes     Commande[]
+  id                   String                @id @default(cuid())
+  residenceId          String
+  residence            Residence             @relation(fields: [residenceId], references: [id])
+  name                 String // ex: "Villa 12"
+  type                 String                @default("VILLA") // VILLA | APPARTEMENT
+  qrHouseCode          String                @unique // QR Maison collé à la porte
+  qrSuspended          Boolean               @default(false) // accès guérite suspendu par le syndic
+  ownerName            String? // nom + prénom du propriétaire / locataire
+  ownerPhone           String? // téléphone du propriétaire (base du compte et du partage WhatsApp)
+  ownerEmail           String? // email de connexion du propriétaire (identifiants)
+  address              String? // adresse du logement (villa, rue, reference)
+  absenceActive        Boolean               @default(false) // Mode Absent / Vacances
+  absenceStart         DateTime?
+  absenceEnd           DateTime?
+  latitude             Float?
+  longitude            Float? // position GPS (SOS)
+  bookingBlockedUntil  DateTime? // pénalité réservation espace (48h)
+  createdAt            DateTime              @default(now())
+  members              LogementMember[]
+  scans                Scan[]
+  invitations          Invitation[]
+  reports              Report[]
+  shoppingItems        ShoppingItem[]
+  reservations         Reservation[]
+  classifieds          Classified[]
+  staffMembers         StaffMember[]         @relation("staffOwner")
+  staffAssigns         StaffAssignment[]     @relation("staffAssignments")
+  staffHoraires        StaffHoraire[]        @relation("staffHoraires")
+  factures             Facture[]
+  conciergeDemandes    ConciergerieDemande[]
+  coursReservations    CoursReservation[]
+  coursPacks           CoursPack[]
+  sosAlertes           SosAlerte[]
+  maisonDevices        MaisonDevice[]
+  maisonEvenements     MaisonEvenement[]
+  commandes            Commande[]
   commandesRecurrentes CommandeRecurrente[]
-  sejours       Sejour[]
-  vehicules     Vehicule[]
-  sondageVotes  SondageVote[]
+  sejours              Sejour[]
+  vehicules            Vehicule[]
+  sondageVotes         SondageVote[]
 
   @@index([residenceId])
 }
 
 // Rôles : RESIDENT | GUARD | MANAGER | SUPERADMIN
 model User {
-  id            String         @id @default(cuid())
-  phone         String         @unique
-  name          String
-  email         String?  @unique // connexion email + mot de passe (optionnelle)
-  passwordHash  String? // bcrypt — null = connexion SMS uniquement
-  photo         String?
-  role          String         @default("RESIDENT")
-  civility      String? // civilité pour l'accueil vocal : MME | MR
-  residenceId   String? // renseigné pour GUARD / MANAGER
-  residence     Residence?     @relation(fields: [residenceId], references: [id])
-  isVerified    Boolean        @default(false) // validé par le syndic
-  createdAt     DateTime       @default(now())
-  memberships   LogementMember[]
-  scans         Scan[]
-  sessions      Session[]
-  notifications Notification[]
-  reports       Report[]
-  classifieds   Classified[]
-  conciergeDemandes ConciergerieDemande[]
-  sosAlertes    SosAlerte[]
-  doctorServices  Service[]       @relation("doctorUser")
-  pushSubscriptions PushSubscription[]
-  commandes       Commande[]
-  assistantMessages AssistantMessage[]
-  eventInscriptions EvenementInscription[]
-  groupMemberships  GroupeMembre[]
-  sondageVotes      SondageVote[]
-  vehicules         Vehicule[]
-  sejoursPossedes   Sejour[]
-  evenementsCrees   Evenement[] @relation("evenementsCrees")
-  groupesCrees      Groupe[]    @relation("groupesCrees")
-  sondagesCrees     Sondage[]   @relation("sondagesCrees")
+  id                   String                 @id @default(cuid())
+  phone                String                 @unique
+  name                 String
+  email                String?                @unique // connexion email + mot de passe (optionnelle)
+  passwordHash         String? // bcrypt — null = connexion SMS uniquement
+  photo                String?
+  role                 String                 @default("RESIDENT")
+  civility             String? // civilité pour l'accueil vocal : MME | MR
+  residenceId          String? // renseigné pour GUARD / MANAGER
+  residence            Residence?             @relation(fields: [residenceId], references: [id])
+  isVerified           Boolean                @default(false) // validé par le syndic
+  blocked              Boolean                @default(false) // bloqué par le superadmin (litige, fraude…) — aucune session active acceptée
+  createdAt            DateTime               @default(now())
+  memberships          LogementMember[]
+  scans                Scan[]
+  sessions             Session[]
+  notifications        Notification[]
+  reports              Report[]
+  classifieds          Classified[]
+  conciergeDemandes    ConciergerieDemande[]
+  sosAlertes           SosAlerte[]
+  doctorServices       Service[]              @relation("doctorUser")
+  pushSubscriptions    PushSubscription[]
+  commandes            Commande[]
+  assistantMessages    AssistantMessage[]
+  eventInscriptions    EvenementInscription[]
+  groupMemberships     GroupeMembre[]
+  sondageVotes         SondageVote[]
+  vehicules            Vehicule[]
+  sejoursPossedes      Sejour[]
+  evenementsCrees      Evenement[]            @relation("evenementsCrees")
+  groupesCrees         Groupe[]               @relation("groupesCrees")
+  sondagesCrees        Sondage[]              @relation("sondagesCrees")
   // Plateforme multi-organisations (Smart Cité / Smart School / Smart Business)
   membresOrganisations MembreOrganisation[]
   employesBusiness     Employe[]
@@ -121,8 +122,8 @@ model User {
   declarationsAbsence  DeclarationAbsence[]
   tuteursEnroles       Tuteur[]
   scansScannes         Scans[]
-  boutiquesOuvertes    StatutBoutiqueJour[] @relation("boutiqueOuvertePar")
-  boutiquesFermees     StatutBoutiqueJour[] @relation("boutiqueFermeePar")
+  boutiquesOuvertes    StatutBoutiqueJour[]   @relation("boutiqueOuvertePar")
+  boutiquesFermees     StatutBoutiqueJour[]   @relation("boutiqueFermeePar")
 
   @@index([role])
 }
@@ -253,6 +254,7 @@ model Service {
   priceRange  String?
   available   Boolean  @default(true)
   verified    Boolean  @default(false)
+  commission  Float? // commission plateforme % (ex : 5 ou 10) fixée par le superadmin
   userId      String? // compte SmartOne du médecin (notification SOS in-app)
   user        User?    @relation("doctorUser", fields: [userId], references: [id])
   createdAt   DateTime @default(now())
@@ -323,17 +325,17 @@ model Notification {
 
 // Ex : Piscine, Salle de sport, Tennis, Salle de fête
 model Espace {
-  id          String        @id @default(cuid())
-  residenceId String
-  residence   Residence     @relation(fields: [residenceId], references: [id])
-  name        String
-  icon        String        @default("Waves") // nom d'icône lucide
-  capacity    Int           @default(1) // logements max par créneau
-  openHour    Int           @default(8) // 0-23
-  closeHour   Int           @default(22) // 0-24
-  slotMinutes Int           @default(120) // durée d'un créneau
-  active      Boolean       @default(true)
-  createdAt   DateTime      @default(now())
+  id           String        @id @default(cuid())
+  residenceId  String
+  residence    Residence     @relation(fields: [residenceId], references: [id])
+  name         String
+  icon         String        @default("Waves") // nom d'icône lucide
+  capacity     Int           @default(1) // logements max par créneau
+  openHour     Int           @default(8) // 0-23
+  closeHour    Int           @default(22) // 0-24
+  slotMinutes  Int           @default(120) // durée d'un créneau
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
   reservations Reservation[]
 
   @@index([residenceId])
@@ -454,21 +456,21 @@ model StaffHoraire {
 
 // Types : CHARGES | EAU | ELECTRICITE — Statuts : UNPAID | PAID
 model Facture {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   residenceId  String
   logementId   String
-  logement     Logement @relation(fields: [logementId], references: [id])
+  logement     Logement  @relation(fields: [logementId], references: [id])
   type         String
   mois         String // YYYY-MM
   label        String?
   detail       String? // détail compteurs / répartition
   montant      Int // FCFA
-  statut       String   @default("UNPAID")
+  statut       String    @default("UNPAID")
   dateEcheance DateTime
-  relance3     Boolean  @default(false) // rappel J-3 envoyé
-  relance0     Boolean  @default(false) // rappel Jour J envoyé
-  relance5     Boolean  @default(false) // relance J+5 envoyée
-  createdAt    DateTime @default(now())
+  relance3     Boolean   @default(false) // rappel J-3 envoyé
+  relance0     Boolean   @default(false) // rappel Jour J envoyé
+  relance5     Boolean   @default(false) // relance J+5 envoyée
+  createdAt    DateTime  @default(now())
   payments     Payment[]
 
   @@unique([logementId, type, mois])
@@ -479,32 +481,32 @@ model Facture {
 // Statuts : PENDING | PAID | FAILED
 // Intent  : FACTURE | CONCIERGERIE | COURS_PACK | COURS_RESERVATION
 model Payment {
-  id                String   @id @default(cuid())
-  moyen             String
-  reference         String   @unique
-  status            String   @default("PENDING")
-  provider          String? // WAVE_CHECKOUT | OM_WEBPAY (null pour CASH)
-  providerSessionId String? // cos-… (Wave) ou order_id (OM)
-  payToken          String? // OM pay_token pour la vérification transactionstatus
-  checkoutUrl       String? // URL de paiement opérateur à ouvrir par le résident
-  montant           Int
-  payePar           String?
-  payerPhone        String?
-  intent            String   @default("FACTURE")
-  commandeId        String?
-  commande          Commande? @relation(fields: [commandeId], references: [id])
-  factureId         String?
-  facture           Facture? @relation(fields: [factureId], references: [id])
-  demandeId         String?
-  demande           ConciergerieDemande? @relation(fields: [demandeId], references: [id])
+  id                 String               @id @default(cuid())
+  moyen              String
+  reference          String               @unique
+  status             String               @default("PENDING")
+  provider           String? // WAVE_CHECKOUT | OM_WEBPAY (null pour CASH)
+  providerSessionId  String? // cos-… (Wave) ou order_id (OM)
+  payToken           String? // OM pay_token pour la vérification transactionstatus
+  checkoutUrl        String? // URL de paiement opérateur à ouvrir par le résident
+  montant            Int
+  payePar            String?
+  payerPhone         String?
+  intent             String               @default("FACTURE")
+  commandeId         String?
+  commande           Commande?            @relation(fields: [commandeId], references: [id])
+  factureId          String?
+  facture            Facture?             @relation(fields: [factureId], references: [id])
+  demandeId          String?
+  demande            ConciergerieDemande? @relation(fields: [demandeId], references: [id])
   coursPrestataireId String?
-  coursLogementId   String?
-  coursAuthorId     String?
-  coursDate         String?
-  coursStartHour    Int?
-  coursHours        Int?
-  createdAt         DateTime @default(now())
-  paidAt            DateTime?
+  coursLogementId    String?
+  coursAuthorId      String?
+  coursDate          String?
+  coursStartHour     Int?
+  coursHours         Int?
+  createdAt          DateTime             @default(now())
+  paidAt             DateTime?
 
   @@index([status])
   @@index([factureId])
@@ -516,21 +518,21 @@ model Payment {
 
 // Statuts : RECUE | EN_COURS | DEVIS_PROPOSE | VALIDEE | TERMINEE | ANNULEE
 model ConciergerieDemande {
-  id          String               @id @default(cuid())
+  id          String                @id @default(cuid())
   residenceId String
   logementId  String
-  logement    Logement             @relation(fields: [logementId], references: [id])
+  logement    Logement              @relation(fields: [logementId], references: [id])
   authorId    String
-  author      User                 @relation(fields: [authorId], references: [id])
+  author      User                  @relation(fields: [authorId], references: [id])
   category    String? // preset : CHAUFFEUR | RESTAURANT | FLEURS | PRESSING | BILLETS | AUTRE
   description String
-  statut      String               @default("RECUE")
+  statut      String                @default("RECUE")
   prixPropose Int? // devis FCFA
-  devisValide Boolean              @default(false)
-  paye        Boolean              @default(false)
+  devisValide Boolean               @default(false)
+  paye        Boolean               @default(false)
   paymentRef  String?
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
   messages    ConciergerieMessage[]
   payments    Payment[]
 
@@ -555,21 +557,22 @@ model ConciergerieMessage {
 
 // Catégories : MATHS | FRANCAIS | ANGLAIS | PIANO | SPORT | YOGA | NATATION
 model CoursPrestataire {
-  id           String            @id @default(cuid())
-  residenceId  String
-  name         String
-  photo        String?
-  categories   String // JSON array de catégories
-  pricePerHour Int               @default(5000) // FCFA / heure
-  bio          String?
-  disponibilites String          @default("{}") // JSON { "1": {startHour,endHour}, … } (1 = lundi) — vide = 8h-22h tous les jours
-  isValidated  Boolean           @default(false) // validé par le syndic
-  rating       Float             @default(0)
-  ratingCount  Int               @default(0)
-  createdAt    DateTime          @default(now())
-  reservations CoursReservation[]
-  packs        CoursPack[]
-  avis         CoursAvis[]
+  id             String             @id @default(cuid())
+  residenceId    String
+  name           String
+  photo          String?
+  categories     String // JSON array de catégories
+  pricePerHour   Int                @default(5000) // FCFA / heure
+  bio            String?
+  disponibilites String             @default("{}") // JSON { "1": {startHour,endHour}, … } (1 = lundi) — vide = 8h-22h tous les jours
+  isValidated    Boolean            @default(false) // validé par le syndic
+  commission     Float? // commission plateforme % fixée par le superadmin
+  rating         Float              @default(0)
+  ratingCount    Int                @default(0)
+  createdAt      DateTime           @default(now())
+  reservations   CoursReservation[]
+  packs          CoursPack[]
+  avis           CoursAvis[]
 
   @@index([residenceId, isValidated])
 }
@@ -676,15 +679,15 @@ model PushSubscription {
 // États : PORTE VERROUILLEE/OUVERTE · PORTAIL FERME/OUVERT · ALARME ACTIVEE/DESACTIVEE
 //         CAMERA EN_LIGNE/HORS_LIGNE · CLIM ALLUMEE/ETEINTE · EAU OUVERTE/COUPEE · LUMIERES ALLUMEES/ETEINTES
 model MaisonDevice {
-  id          String   @id @default(cuid())
-  logementId  String
-  logement    Logement @relation(fields: [logementId], references: [id])
-  name        String
-  type        String
-  state       String
-  updatedAt   DateTime @updatedAt
-  createdAt   DateTime @default(now())
-  evenements  MaisonEvenement[]
+  id         String            @id @default(cuid())
+  logementId String
+  logement   Logement          @relation(fields: [logementId], references: [id])
+  name       String
+  type       String
+  state      String
+  updatedAt  DateTime          @updatedAt
+  createdAt  DateTime          @default(now())
+  evenements MaisonEvenement[]
 
   @@unique([logementId, type])
   @@index([logementId])
@@ -732,59 +735,59 @@ model AssistantMessage {
 
 // Catégories : SUPERETTE | BOULANGERIE | BOUCHERIE | POISSONNERIE | PHARMACIE | AUTRE
 model Boutique {
-  id             String    @id @default(cuid())
-  residenceId    String
-  residence      Residence @relation(fields: [residenceId], references: [id])
-  name           String
-  category       String    @default("SUPERETTE")
-  phone          String?
-  address        String?
-  commissionRate Float     @default(0.07) // 5 à 10 %
-  active         Boolean   @default(true)
-  createdAt      DateTime  @default(now())
-  produits       Produit[]
-  commandes      Commande[]
+  id                   String               @id @default(cuid())
+  residenceId          String
+  residence            Residence            @relation(fields: [residenceId], references: [id])
+  name                 String
+  category             String               @default("SUPERETTE")
+  phone                String?
+  address              String?
+  commissionRate       Float                @default(0.07) // 5 à 10 %
+  active               Boolean              @default(true)
+  createdAt            DateTime             @default(now())
+  produits             Produit[]
+  commandes            Commande[]
   commandesRecurrentes CommandeRecurrente[]
 
   @@index([residenceId, active])
 }
 
 model Produit {
-  id         String   @id @default(cuid())
-  boutiqueId String
-  boutique   Boutique @relation(fields: [boutiqueId], references: [id])
-  name       String
+  id          String          @id @default(cuid())
+  boutiqueId  String
+  boutique    Boutique        @relation(fields: [boutiqueId], references: [id])
+  name        String
   description String?
-  price      Int // FCFA
-  unit       String   @default("unité") // kg, pièce, baguette, botte…
-  stock      Int? // null = illimité
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  lignes     CommandeLigne[]
+  price       Int // FCFA
+  unit        String          @default("unité") // kg, pièce, baguette, botte…
+  stock       Int? // null = illimité
+  active      Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  lignes      CommandeLigne[]
 
   @@index([boutiqueId, active])
 }
 
 // Statuts : A_CONFIRMER | PAYEE | EN_PREPARATION | PRETE | EN_LIVRAISON | LIVREE | ANNULEE
 model Commande {
-  id              String        @id @default(cuid())
+  id              String              @id @default(cuid())
   residenceId     String
-  residence       Residence     @relation(fields: [residenceId], references: [id])
+  residence       Residence           @relation(fields: [residenceId], references: [id])
   logementId      String
-  logement        Logement      @relation(fields: [logementId], references: [id])
+  logement        Logement            @relation(fields: [logementId], references: [id])
   boutiqueId      String
-  boutique        Boutique      @relation(fields: [boutiqueId], references: [id])
+  boutique        Boutique            @relation(fields: [boutiqueId], references: [id])
   userId          String
-  user            User          @relation(fields: [userId], references: [id])
-  statut          String        @default("A_CONFIRMER")
+  user            User                @relation(fields: [userId], references: [id])
+  statut          String              @default("A_CONFIRMER")
   total           Int // FCFA
   commission      Int // FCFA — part résidence
-  deliveryQrToken String        @unique // CMD-XXXXXX — scanné par le gardien à l'entrée
+  deliveryQrToken String              @unique // CMD-XXXXXX — scanné par le gardien à l'entrée
   deliveryNote    String?
   paymentRef      String?
   recurrentId     String?
   recurrente      CommandeRecurrente? @relation(fields: [recurrentId], references: [id])
-  createdAt       DateTime      @default(now())
+  createdAt       DateTime            @default(now())
   paidAt          DateTime?
   deliveredAt     DateTime?
   lignes          CommandeLigne[]
@@ -810,20 +813,20 @@ model CommandeLigne {
 
 // Commande récurrente : "Pain + lait tous les matins à 7h"
 model CommandeRecurrente {
-  id         String    @id @default(cuid())
-  logementId String
-  logement   Logement  @relation(fields: [logementId], references: [id])
-  boutiqueId String
-  boutique   Boutique  @relation(fields: [boutiqueId], references: [id])
-  userId     String
-  items      String // JSON [{produitId, qty}]
-  heure      Int       @default(7) // heure de génération (0-23)
-  jours      String    @default("1,2,3,4,5,6,7") // jours actifs (1 = lundi)
-  active     Boolean   @default(true)
-  nextRunAt  DateTime?
+  id             String     @id @default(cuid())
+  logementId     String
+  logement       Logement   @relation(fields: [logementId], references: [id])
+  boutiqueId     String
+  boutique       Boutique   @relation(fields: [boutiqueId], references: [id])
+  userId         String
+  items          String // JSON [{produitId, qty}]
+  heure          Int        @default(7) // heure de génération (0-23)
+  jours          String     @default("1,2,3,4,5,6,7") // jours actifs (1 = lundi)
+  active         Boolean    @default(true)
+  nextRunAt      DateTime?
   lastCommandeId String?
-  createdAt  DateTime  @default(now())
-  commandes  Commande[]
+  createdAt      DateTime   @default(now())
+  commandes      Commande[]
 
   @@index([logementId, active])
   @@index([nextRunAt])
@@ -835,37 +838,37 @@ model CommandeRecurrente {
 
 // Catégories : FETE | SPORT | YOGA | VIDE_GRENIER | CULTURE | AUTRE — Statut : ACTIVE | CANCELLED
 model Evenement {
-  id          String   @id @default(cuid())
-  residenceId String
-  residence   Residence @relation(fields: [residenceId], references: [id])
-  createdBy   String
-  author      User     @relation("evenementsCrees", fields: [createdBy], references: [id])
-  title       String
-  description String
-  category    String   @default("AUTRE")
-  location    String
-  date        String // YYYY-MM-DD
-  startMin    Int
-  endMin      Int?
-  capacity    Int? // null = illimité
-  qrToken     String   @unique // EVT-XXXXXX
-  statut      String   @default("ACTIVE")
-  createdAt   DateTime @default(now())
+  id           String                 @id @default(cuid())
+  residenceId  String
+  residence    Residence              @relation(fields: [residenceId], references: [id])
+  createdBy    String
+  author       User                   @relation("evenementsCrees", fields: [createdBy], references: [id])
+  title        String
+  description  String
+  category     String                 @default("AUTRE")
+  location     String
+  date         String // YYYY-MM-DD
+  startMin     Int
+  endMin       Int?
+  capacity     Int? // null = illimité
+  qrToken      String                 @unique // EVT-XXXXXX
+  statut       String                 @default("ACTIVE")
+  createdAt    DateTime               @default(now())
   inscriptions EvenementInscription[]
 
   @@index([residenceId, date])
 }
 
 model EvenementInscription {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   evenementId String
   evenement   Evenement @relation(fields: [evenementId], references: [id], onDelete: Cascade)
   userId      String
-  user        User     @relation(fields: [userId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
   logementId  String
-  qrCode      String   @unique // EVR-XXXXXX — QR d'entrée événement
-  attended    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  qrCode      String    @unique // EVR-XXXXXX — QR d'entrée événement
+  attended    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
 
   @@unique([evenementId, userId])
   @@index([userId])
@@ -873,15 +876,15 @@ model EvenementInscription {
 
 // Thèmes : SPORT | MAMANS | RUNNING | CULTURE | VOISINS | AUTRE
 model Groupe {
-  id          String   @id @default(cuid())
+  id          String         @id @default(cuid())
   residenceId String
-  residence   Residence @relation(fields: [residenceId], references: [id])
+  residence   Residence      @relation(fields: [residenceId], references: [id])
   name        String
-  theme       String   @default("AUTRE")
+  theme       String         @default("AUTRE")
   description String?
   createdBy   String
-  creator     User     @relation("groupesCrees", fields: [createdBy], references: [id])
-  createdAt   DateTime @default(now())
+  creator     User           @relation("groupesCrees", fields: [createdBy], references: [id])
+  createdAt   DateTime       @default(now())
   membres     GroupeMembre[]
 
   @@index([residenceId])
@@ -889,12 +892,12 @@ model Groupe {
 
 // Rôle dans le groupe : ADMIN | MEMBRE
 model GroupeMembre {
-  id        String  @id @default(cuid())
+  id        String   @id @default(cuid())
   groupId   String
-  groupe    Groupe  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupe    Groupe   @relation(fields: [groupId], references: [id], onDelete: Cascade)
   userId    String
-  user      User    @relation(fields: [userId], references: [id])
-  role      String  @default("MEMBRE")
+  user      User     @relation(fields: [userId], references: [id])
+  role      String   @default("MEMBRE")
   createdAt DateTime @default(now())
 
   @@unique([groupId, userId])
@@ -903,31 +906,31 @@ model GroupeMembre {
 
 // Sondage du syndic — vote par logement. Statut : OPEN | CLOSED
 model Sondage {
-  id          String    @id @default(cuid())
+  id          String        @id @default(cuid())
   residenceId String
-  residence   Residence @relation(fields: [residenceId], references: [id])
+  residence   Residence     @relation(fields: [residenceId], references: [id])
   createdBy   String
-  author      User      @relation("sondagesCrees", fields: [createdBy], references: [id])
+  author      User          @relation("sondagesCrees", fields: [createdBy], references: [id])
   question    String
   options     String // JSON array de strings
   closesAt    DateTime?
-  statut      String    @default("OPEN")
-  createdAt   DateTime  @default(now())
+  statut      String        @default("OPEN")
+  createdAt   DateTime      @default(now())
   votes       SondageVote[]
 
   @@index([residenceId, statut])
 }
 
 model SondageVote {
-  id         String  @id @default(cuid())
-  sondageId  String
-  sondage    Sondage @relation(fields: [sondageId], references: [id], onDelete: Cascade)
+  id          String   @id @default(cuid())
+  sondageId   String
+  sondage     Sondage  @relation(fields: [sondageId], references: [id], onDelete: Cascade)
   optionIndex Int
-  userId     String
-  user       User    @relation(fields: [userId], references: [id])
-  logementId String
-  logement   Logement @relation(fields: [logementId], references: [id])
-  createdAt  DateTime @default(now())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  logementId  String
+  logement    Logement @relation(fields: [logementId], references: [id])
+  createdAt   DateTime @default(now())
 
   @@unique([sondageId, logementId]) // un vote par logement
   @@index([userId])
@@ -956,19 +959,19 @@ model Vehicule {
 // Types : VEHICULE_RECONNU | VEHICULE_INCONNU | ENTREE_BARIERE | INCIDENT
 // Statuts : INFO | ALERTE | TRAITE
 model SecuriteEvenement {
-  id          String    @id @default(cuid())
-  residenceId String
-  residence   Residence @relation(fields: [residenceId], references: [id])
-  logementId  String?
-  type        String
-  plate       String?
-  position    String? // villa / zone exacte
-  detail      String?
-  statut      String    @default("INFO")
-  handledBy   String?
+  id            String    @id @default(cuid())
+  residenceId   String
+  residence     Residence @relation(fields: [residenceId], references: [id])
+  logementId    String?
+  type          String
+  plate         String?
+  position      String? // villa / zone exacte
+  detail        String?
+  statut        String    @default("INFO")
+  handledBy     String?
   handledByName String?
-  handledAt   DateTime?
-  createdAt   DateTime  @default(now())
+  handledAt     DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([residenceId, type, statut])
   @@index([createdAt])
@@ -981,25 +984,25 @@ model SecuriteEvenement {
 // Statuts : A_VENIR | EN_COURS | TERMINE | ANNULE
 // Caution statut : DETENUE | RESTITUEE (null = en attente)
 model Sejour {
-  id             String   @id @default(cuid())
+  id             String         @id @default(cuid())
   residenceId    String
   logementId     String
-  logement       Logement @relation(fields: [logementId], references: [id])
+  logement       Logement       @relation(fields: [logementId], references: [id])
   ownerUserId    String
-  owner          User     @relation(fields: [ownerUserId], references: [id])
+  owner          User           @relation(fields: [ownerUserId], references: [id])
   locataireName  String
   locatairePhone String?
   startDate      String // YYYY-MM-DD
   endDate        String // YYYY-MM-DD
-  persons        Int      @default(2)
+  persons        Int            @default(2)
   wifiCode       String?
-  caution        Int      @default(0) // FCFA
+  caution        Int            @default(0) // FCFA
   cautionStatut  String?
-  statut         String   @default("A_VENIR")
+  statut         String         @default("A_VENIR")
   invitationId   String? // QR d'accès temporaire ( Invitation )
-  invitation     Invitation? @relation(fields: [invitationId], references: [id])
+  invitation     Invitation?    @relation(fields: [invitationId], references: [id])
   etatsDesLieux  EtatDesLieux[]
-  createdAt      DateTime @default(now())
+  createdAt      DateTime       @default(now())
 
   @@index([logementId, statut])
   @@index([ownerUserId])
@@ -1026,29 +1029,32 @@ model EtatDesLieux {
 
 // ★ LA TABLE CENTRALE — type : CITE | SCHOOL | BUSINESS
 model Organisation {
-  id           String   @id @default(cuid())
-  name         String
-  type         String   @default("CITE") // CITE | SCHOOL | BUSINESS
-  logo         String?
-  neighborhood String?
-  address      String?
-  latitude     Float?
-  longitude    Float?
-  config       String   @default("{}") // JSON : features, thème, horaires, alertes (8h30, 9h05…)
-  status       String   @default("ACTIVE") // ACTIVE | SUSPENDED
-  createdAt    DateTime @default(now())
-  membres          MembreOrganisation[]
-  unites           Unite[]
-  scans            Scans[]
-  invites          Invites[]
-  messagesVocaux   MessagesVocaux[]
-  anneesScolaires  AnneeScolaire[]
-  eleves           Eleve[]
-  employes         Employe[]
-  periodesPaie     PeriodePaie[]
-  buses            Bus[]
+  id              String               @id @default(cuid())
+  name            String
+  type            String               @default("CITE") // CITE | SCHOOL | BUSINESS
+  logo            String?
+  neighborhood    String?
+  address         String?
+  latitude        Float?
+  longitude       Float?
+  config          String               @default("{}") // JSON : features, modules, thème, horaires, alertes (8h30, 9h05…)
+  status          String               @default("ACTIVE") // PENDING (inscription self-service en attente de validation) | ACTIVE | SUSPENDED
+  createdAt       DateTime             @default(now())
+  membres         MembreOrganisation[]
+  unites          Unite[]
+  scans           Scans[]
+  invites         Invites[]
+  messagesVocaux  MessagesVocaux[]
+  anneesScolaires AnneeScolaire[]
+  eleves          Eleve[]
+  employes        Employe[]
+  periodesPaie    PeriodePaie[]
+  buses           Bus[]
+  abonnementOrg   AbonnementOrg?
+  facturesOrg     FactureOrg[]
 
   @@index([type])
+  @@index([status])
   @@map("organisations")
 }
 
@@ -1074,15 +1080,15 @@ model MembreOrganisation {
 
 // ★ L'UNITÉ POLYMORPHE — logement (cité) / classe (school) / boutique (business)
 model Unite {
-  id             String       @id @default(cuid())
+  id             String               @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
-  type           String       @default("LOGEMENT") // LOGEMENT | CLASSE | BOUTIQUE
+  organisation   Organisation         @relation(fields: [organisationId], references: [id])
+  type           String               @default("LOGEMENT") // LOGEMENT | CLASSE | BOUTIQUE
   name           String
-  code           String?      // QR unité : QR Maison (cité) / QR mur boutique (business)
-  details        String       @default("{}") // JSON : lat/lng/rayon/horaires (boutique), niveau (classe)…
-  active         Boolean      @default(true)
-  createdAt      DateTime     @default(now())
+  code           String? // QR unité : QR Maison (cité) / QR mur boutique (business)
+  details        String               @default("{}") // JSON : lat/lng/rayon/horaires (boutique), niveau (classe)…
+  active         Boolean              @default(true)
+  createdAt      DateTime             @default(now())
   scans          Scans[]
   eleves         Eleve[]
   affectations   AffectationEmploye[]
@@ -1162,18 +1168,18 @@ model Invites {
 // broadcast : ALL | UNITE (classe) | ELEVE
 // ═════════════════════════════════════════════════════════════
 model MessagesVocaux {
-  id             String       @id @default(cuid())
+  id             String            @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  organisation   Organisation      @relation(fields: [organisationId], references: [id])
   senderUserId   String
-  sender         User         @relation(fields: [senderUserId], references: [id])
+  sender         User              @relation(fields: [senderUserId], references: [id])
   title          String?
-  durationSec    Int          @default(0)
+  durationSec    Int               @default(0)
   fileUrl        String
-  broadcast      String       @default("ALL")
+  broadcast      String            @default("ALL")
   targetId       String?
-  listenedBy     String       @default("[]") // JSON array des userId ayant écouté
-  createdAt      DateTime     @default(now())
+  listenedBy     String            @default("[]") // JSON array des userId ayant écouté
+  createdAt      DateTime          @default(now())
   reponses       ReponsesVocales[]
 
   @@index([organisationId, createdAt])
@@ -1202,7 +1208,7 @@ model AnneeScolaire {
   id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
-  label          String       // "2026-2027"
+  label          String // "2026-2027"
   isActive       Boolean      @default(false)
   createdAt      DateTime     @default(now())
   eleves         Eleve[]
@@ -1213,29 +1219,29 @@ model AnneeScolaire {
 
 // ★ L'ÉLÈVE n'a pas de compte : la carte QR (carteCode) est son identité
 model Eleve {
-  id              String         @id @default(cuid())
-  organisationId  String
-  organisation    Organisation   @relation(fields: [organisationId], references: [id])
-  classeId        String
-  classe          Unite          @relation(fields: [classeId], references: [id])
-  anneeScolaireId String?
-  annee           AnneeScolaire? @relation(fields: [anneeScolaireId], references: [id])
-  matricule       String?
-  firstName       String
-  lastName        String
-  photoUrl        String?
-  birthDate       String?
-  carteCode       String         @unique
-  statut          String         @default("ACTIF") // ACTIF | SORTI
-  carteActive     Boolean        @default(true) // QR actif : blocage / réactivation à tout moment
-  sortieAutonome  Boolean        @default(false) // Sortie seul autorisée — activable UNIQUEMENT par les parents (PWA)
-  notes           String?
-  createdAt       DateTime       @default(now())
-  tuteurs         Tuteur[]
-  absences        DeclarationAbsence[]
+  id               String               @id @default(cuid())
+  organisationId   String
+  organisation     Organisation         @relation(fields: [organisationId], references: [id])
+  classeId         String
+  classe           Unite                @relation(fields: [classeId], references: [id])
+  anneeScolaireId  String?
+  annee            AnneeScolaire?       @relation(fields: [anneeScolaireId], references: [id])
+  matricule        String?
+  firstName        String
+  lastName         String
+  photoUrl         String?
+  birthDate        String?
+  carteCode        String               @unique
+  statut           String               @default("ACTIF") // ACTIF | SORTI
+  carteActive      Boolean              @default(true) // QR actif : blocage / réactivation à tout moment
+  sortieAutonome   Boolean              @default(false) // Sortie seul autorisée — activable UNIQUEMENT par les parents (PWA)
+  notes            String?
+  createdAt        DateTime             @default(now())
+  tuteurs          Tuteur[]
+  absences         DeclarationAbsence[]
   alertesNonArrive AlerteNonArrive[]
-  cantine         AbonnementCantine[]
-  bus             AffectationBus[]
+  cantine          AbonnementCantine[]
+  bus              AffectationBus[]
 
   @@index([organisationId, classeId])
   @@map("eleves")
@@ -1246,10 +1252,10 @@ model Tuteur {
   id            String   @id @default(cuid())
   eleveId       String
   eleve         Eleve    @relation(fields: [eleveId], references: [id])
-  userId        String?  // si le tuteur a un compte PWA
+  userId        String? // si le tuteur a un compte PWA
   user          User?    @relation(fields: [userId], references: [id])
   name          String
-  phone         String   // WhatsApp
+  phone         String // WhatsApp
   relation      String   @default("PARENT") // PERE | MERE | TUTEUR | AUTRE
   photoUrl      String
   isPrimary     Boolean  @default(false)
@@ -1264,7 +1270,7 @@ model DeclarationAbsence {
   id               String   @id @default(cuid())
   eleveId          String
   eleve            Eleve    @relation(fields: [eleveId], references: [id])
-  date             String   // YYYY-MM-DD
+  date             String // YYYY-MM-DD
   motif            String?
   declaredByUserId String?
   declaredBy       User?    @relation(fields: [declaredByUserId], references: [id])
@@ -1283,11 +1289,11 @@ model AlerteNonArrive {
   organisationId   String
   eleveId          String
   eleve            Eleve     @relation(fields: [eleveId], references: [id])
-  date             String    // YYYY-MM-DD (heure Dakar)
+  date             String // YYYY-MM-DD (heure Dakar)
   statut           String    @default("OUVERTE") // OUVERTE | JUSTIFIEE | ARRIVEE
-  motif            String?   // MALADE | EN_ROUTE | URGENCE (confirmation parent)
-  note             String?   // précision libre du parent
-  justifAudioUrl   String?   // message vocal de justification (enregistré depuis la PWA parent)
+  motif            String? // MALADE | EN_ROUTE | URGENCE (confirmation parent)
+  note             String? // précision libre du parent
+  justifAudioUrl   String? // message vocal de justification (enregistré depuis la PWA parent)
   triggeredAt      DateTime  @default(now())
   resolvedAt       DateTime?
   resolvedByUserId String?
@@ -1303,7 +1309,7 @@ model AbonnementCantine {
   eleveId   String
   eleve     Eleve    @relation(fields: [eleveId], references: [id])
   type      String   @default("MENSUEL") // MENSUEL | JOURNALIER
-  mois      String?  // YYYY-MM pour MENSUEL
+  mois      String? // YYYY-MM pour MENSUEL
   statut    String   @default("ACTIVE")
   createdAt DateTime @default(now())
 
@@ -1312,23 +1318,24 @@ model AbonnementCantine {
 }
 
 model Bus {
-  id             String       @id @default(cuid())
+  id             String           @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  organisation   Organisation     @relation(fields: [organisationId], references: [id])
   name           String
   chauffeur      String?
   phone          String?
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime         @default(now())
   affectations   AffectationBus[]
+
   @@map("buses")
 }
 
 model AffectationBus {
-  id      String @id @default(cuid())
+  id      String  @id @default(cuid())
   busId   String
-  bus     Bus    @relation(fields: [busId], references: [id])
+  bus     Bus     @relation(fields: [busId], references: [id])
   eleveId String
-  eleve   Eleve  @relation(fields: [eleveId], references: [id])
+  eleve   Eleve   @relation(fields: [eleveId], references: [id])
   arret   String?
 
   @@unique([busId, eleveId])
@@ -1341,19 +1348,19 @@ model AffectationBus {
 
 // ★ PROFIL DE POINTAGE ET PAIE — QR rotatif (totpSecret), selfie d'enrôlement
 model Employe {
-  id             String       @id @default(cuid())
+  id             String               @id @default(cuid())
   organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  organisation   Organisation         @relation(fields: [organisationId], references: [id])
   userId         String
-  user           User         @relation(fields: [userId], references: [id])
+  user           User                 @relation(fields: [userId], references: [id])
   poste          String?
-  salaryType     String       @default("MENSUEL") // MENSUEL | JOURNALIER | HORAIRE
-  salaireBase    Int          @default(0) // FCFA
-  tauxHeureSup   Int          @default(0) // FCFA / heure sup
+  salaryType     String               @default("MENSUEL") // MENSUEL | JOURNALIER | HORAIRE
+  salaireBase    Int                  @default(0) // FCFA
+  tauxHeureSup   Int                  @default(0) // FCFA / heure sup
   totpSecret     String
   selfieRefUrl   String?
-  active         Boolean      @default(true)
-  createdAt      DateTime     @default(now())
+  active         Boolean              @default(true)
+  createdAt      DateTime             @default(now())
   affectations   AffectationEmploye[]
   lignesPaie     LignePaie[]
 
@@ -1381,7 +1388,7 @@ model StatutBoutiqueJour {
   id              String    @id @default(cuid())
   uniteId         String
   unite           Unite     @relation(fields: [uniteId], references: [id])
-  date            String    // YYYY-MM-DD
+  date            String // YYYY-MM-DD
   openedAt        DateTime?
   openedByUserId  String?
   openedBy        User?     @relation("boutiqueOuvertePar", fields: [openedByUserId], references: [id])
@@ -1400,7 +1407,7 @@ model PeriodePaie {
   id             String       @id @default(cuid())
   organisationId String
   organisation   Organisation @relation(fields: [organisationId], references: [id])
-  mois           String       // YYYY-MM
+  mois           String // YYYY-MM
   statut         String       @default("OUVERTE") // OUVERTE | CLOTUREE
   closedAt       DateTime?
   createdAt      DateTime     @default(now())
@@ -1428,4 +1435,50 @@ model LignePaie {
 
   @@unique([periodeId, employeId])
   @@map("lignes_paie")
+}
+
+// ★ FACTURATION PLATEFORME DES ORGANISATIONS (School / Business / Cité via orgs)
+// Abonnement : une formule assignée par le superadmin à une organisation.
+// Statuts : ACTIVE | SUSPENDED | EXPIRED | CANCELLED
+model AbonnementOrg {
+  id             String       @id @default(cuid())
+  organisationId String       @unique
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  plan           String       @default("STANDARD") // TRIAL | STANDARD | PREMIUM
+  uniteLabel     String       @default("logement") // base de facturation : logement | élève | employé
+  prixUnitaire   Int          @default(0) // FCFA / unité / mois
+  status         String       @default("ACTIVE")
+  startsAt       DateTime     @default(now())
+  endsAt         DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  factures       FactureOrg[]
+
+  @@map("abonnements_org")
+}
+
+// Facture mensuelle d'une organisation — relance J+3 / J+7, suspension auto J+15.
+// status : IMPAYE | PAYE — le retard et la suspension sont calculés dynamiquement
+// depuis dueAt (fin du mois facturé + 15 jours de délai).
+model FactureOrg {
+  id             String         @id @default(cuid())
+  organisationId String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id])
+  abonnementId   String?
+  abonnement     AbonnementOrg? @relation(fields: [abonnementId], references: [id])
+  mois           String // YYYY-MM
+  montant        Int            @default(0) // FCFA (prix unitaire × unités − remise)
+  uniteCount     Int            @default(0)
+  remise         Int            @default(0) // % de remise (code promo, école pilote…)
+  status         String         @default("IMPAYE") // IMPAYE | PAYE
+  dueAt          DateTime // échéance = 1er jour du mois suivant + 15 jours
+  payeAt         DateTime?
+  moyen          String? // WAVE | OM | VIREMENT | CASH
+  reference      String?
+  note           String?
+  createdAt      DateTime       @default(now())
+
+  @@unique([organisationId, mois])
+  @@index([status])
+  @@map("factures_org")
 }

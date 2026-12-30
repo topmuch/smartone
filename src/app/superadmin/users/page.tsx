@@ -18,8 +18,13 @@ export default async function SuperAdminUsersPage() {
         email: true,
         role: true,
         isVerified: true,
+        blocked: true,
         createdAt: true,
         residence: { select: { id: true, name: true, neighborhood: true } },
+        membresOrganisations: {
+          where: { status: "ACTIVE" },
+          select: { role: true, organisation: { select: { name: true, type: true } } },
+        },
         _count: { select: { sessions: true } },
       },
     }),
@@ -36,9 +41,15 @@ export default async function SuperAdminUsersPage() {
     email: u.email,
     role: u.role,
     isVerified: u.isVerified,
+    blocked: u.blocked,
     createdAt: u.createdAt.toISOString(),
     residenceId: u.residence?.id ?? null,
     residenceName: u.residence ? `${u.residence.name} (${u.residence.neighborhood})` : null,
+    organisations: u.membresOrganisations.map((m) => ({
+      role: m.role,
+      nom: m.organisation.name,
+      type: m.organisation.type,
+    })),
     activeSessions: u._count.sessions,
   }));
 

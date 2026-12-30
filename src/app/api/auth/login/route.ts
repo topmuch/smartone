@@ -56,6 +56,11 @@ export async function POST(request: Request) {
     return jsonError("Email ou mot de passe incorrect.", 401);
   }
 
+  // Compte bloqué par la plateforme (litige, fraude…) : connexion refusée.
+  if (user.blocked) {
+    return jsonError("Compte bloqué par l'administration SmartOne — contactez le support.", 403);
+  }
+
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) {
     registerFailure(email);

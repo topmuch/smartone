@@ -7,8 +7,9 @@
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { organisationsDuUser, ROLE_LABELS, type OrgType } from "@/core/org";
+import { organisationsDuUser, membreUserIdsOfOrg, ROLE_LABELS, type OrgType } from "@/core/org";
 import { resolveOrCreateAccount, checkIdentityConflict, type GeneratedCredentials } from "@/core/credentials";
+import { notifyUsers } from "@/lib/notify";
 import { normalizeEmail } from "@/lib/passwords";
 
 const ALPHANUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -155,7 +156,7 @@ export async function POST(request: Request) {
   });
 }
 
-/** PATCH — config / statut d'une organisation (superadmin). */
+/** PATCH — config / statut / modules d'une organisation (superadmin). */
 export async function PATCH(request: Request) {
   const { error } = await requireApiUser(["SUPERADMIN"]);
   if (error) return error;
@@ -165,12 +166,97 @@ export async function PATCH(request: Request) {
   if (typeof body.name === "string") data.name = body.name;
   if (typeof body.logo === "string" || body.logo === null) data.logo = body.logo;
   if (typeof body.address === "string" || body.address === null) data.address = body.address;
+  if (typeof body.neighborhood === "string" || body.neighborhood === null) data.neighborhood = body.neighborhood;
   if (body.config) data.config = JSON.stringify(body.config);
-  // Statut : suspension / réactivation de l'organisation (Smart School / Smart Business).
+  // Statut : validation d'une inscription PENDING, suspension, réactivation.
   if (typeof body.status === "string") {
-    if (!["ACTIVE", "SUSPENDED"].includes(body.status)) return jsonError("status invalide (ACTIVE ou SUSPENDED)", 400);
+    if (!["PENDING", "ACTIVE", "SUSPENDED"].includes(body.status))
+      return jsonError("status invalide (PENDING, ACTIVE ou SUSPENDED)", 400);
     data.status = body.status;
   }
   const org = await db.organisation.update({ where: { id: body.id }, data });
+  // Validation d'une auto-inscription : on prévient le patron que sa boutique
+  // est ouverte (notification in-app + Web Push).
+  if (body.status === "ACTIVE") {
+    const patronIds = await membreUserIdsOfOrg(org.id, ["PATRON", "DIRECTEUR", "SYNDIC"]);
+    await notifyUsers({
+      userIds: patronIds,
+      title: org.type === "BUSINESS" ? "Boutique validée — bienvenue !" : "Organisation validée — bienvenue !",
+      body: `${org.name} a été validée par l'équipe SmartOne. Votre espace ${
+        org.type === "BUSINESS" ? "Smart Business" : org.type === "SCHOOL" ? "Smart School" : "Smart Cité"
+      } est maintenant actif.`,
+      type: "INFO",
+      push: true,
+    });
+  }
   return jsonOk({ id: org.id, updated: true });
+}
+
+// Tables filles d'une organisation, dans l'ordre de suppression (FK). Utilisé
+// par DELETE (refus d'une auto-inscription) et par la purge complète.
+async function deleteOrganisationCascade(orgId: string): Promise<boolean> {
+  const periodeIds = (await db.periodePaie.findMany({ where: { organisationId: orgId }, select: { id: true } })).map((p) => p.id);
+  const eleveIds = (await db.eleve.findMany({ where: { organisationId: orgId }, select: { id: true } })).map((e) => e.id);
+  const busIds = (await db.bus.findMany({ where: { organisationId: orgId }, select: { id: true } })).map((b) => b.id);
+  const steps: Promise<unknown>[] = [
+    db.factureOrg.deleteMany({ where: { organisationId: orgId } }),
+    db.abonnementOrg.deleteMany({ where: { organisationId: orgId } }),
+    db.lignePaie.deleteMany({ where: { periodeId: { in: periodeIds } } }),
+    db.periodePaie.deleteMany({ where: { organisationId: orgId } }),
+    db.affectationBus.deleteMany({ where: { OR: [{ busId: { in: busIds } }, { eleveId: { in: eleveIds } }] } }),
+    db.affectationEmploye.deleteMany({ where: { unite: { organisationId: orgId } } }),
+    db.lignePaie.deleteMany({ where: { employe: { organisationId: orgId } } }),
+    db.employe.deleteMany({ where: { organisationId: orgId } }),
+    db.statutBoutiqueJour.deleteMany({ where: { unite: { organisationId: orgId } } }),
+    db.bus.deleteMany({ where: { organisationId: orgId } }),
+    db.alerteNonArrive.deleteMany({ where: { organisationId: orgId } }),
+    db.abonnementCantine.deleteMany({ where: { eleveId: { in: eleveIds } } }),
+    db.declarationAbsence.deleteMany({ where: { eleveId: { in: eleveIds } } }),
+    db.tuteur.deleteMany({ where: { eleveId: { in: eleveIds } } }),
+    db.eleve.deleteMany({ where: { organisationId: orgId } }),
+    db.anneeScolaire.deleteMany({ where: { organisationId: orgId } }),
+    db.messagesVocaux.deleteMany({ where: { organisationId: orgId } }),
+    db.invites.deleteMany({ where: { organisationId: orgId } }),
+    db.scans.deleteMany({ where: { organisationId: orgId } }),
+    db.unite.deleteMany({ where: { organisationId: orgId } }),
+    db.membreOrganisation.deleteMany({ where: { organisationId: orgId } }),
+  ];
+  for (const step of steps) {
+    await step.catch(() => undefined);
+  }
+  try {
+    await db.organisation.delete({ where: { id: orgId } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** DELETE — supprimer une organisation (refus d'une auto-inscription PENDING,
+ *  ou purge complète décidée par le superadmin). */
+export async function DELETE(request: Request) {
+  const { error } = await requireApiUser(["SUPERADMIN"]);
+  if (error) return error;
+  const body = await request.json().catch(() => null);
+  const id = typeof body?.id === "string" ? body.id : new URL(request.url).searchParams.get("id");
+  if (!id) return jsonError("id requis", 400);
+  const org = await db.organisation.findUnique({ where: { id } });
+  if (!org) return jsonError("Organisation introuvable", 404);
+  const patronIds = org.status === "PENDING"
+    ? await membreUserIdsOfOrg(id, ["PATRON"])
+    : [];
+  const deleted = await deleteOrganisationCascade(id);
+  if (!deleted) {
+    return jsonError("Suppression impossible — des données liées subsistent (archives, paie, élèves…). Suspendez plutôt l'organisation.", 409);
+  }
+  if (org.status === "PENDING") {
+    await notifyUsers({
+      userIds: patronIds,
+      title: "Inscription refusée",
+      body: `Votre demande d'inscription pour « ${org.name} » n'a pas été validée par l'équipe SmartOne. Contactez le support pour plus d'informations.`,
+      type: "INFO",
+      push: true,
+    });
+  }
+  return jsonOk({ id, deleted: true });
 }

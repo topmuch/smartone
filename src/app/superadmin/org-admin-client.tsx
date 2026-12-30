@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
+  CheckCircle2,
   GraduationCap,
   KeyRound,
   Loader2,
@@ -25,10 +26,12 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  ShieldCheck,
   Store,
   Trash2,
   UserCog,
   UserPlus,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPhone } from "@/lib/utils";
@@ -108,7 +111,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 async function callApi(
   url: string,
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
   body?: unknown
 ): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
   const res = await fetch(url, {
@@ -133,6 +136,7 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
 
   // Confirmations
   const [suspendre, setSuspendre] = useState<OrgRow | null>(null);
+  const [refuser, setRefuser] = useState<OrgRow | null>(null);
   const [retirer, setRetirer] = useState<{ org: OrgRow; resp: Responsable } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -254,6 +258,37 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
         : `${org.name} réactivée — accès restauré`
     );
     reload();
+  }
+
+  // ── Valider une auto-inscription (PENDING → ACTIVE) ──
+  async function validerOrg(org: OrgRow) {
+    setBusy(true);
+    const { ok, error } = await callApi("/api/core/organisations", "PATCH", { id: org.id, status: "ACTIVE" });
+    setBusy(false);
+    if (!ok) return toast.error(error ?? "Impossible de valider");
+    toast.success(`${org.name} validée — le responsable est notifié, l'espace est actif`);
+    reload();
+  }
+
+  // ── Refuser une auto-inscription (suppression complète de l'organisation) ──
+  async function refuserOrg(org: OrgRow) {
+    setBusy(true);
+    const { ok, error } = await callApi("/api/core/organisations", "DELETE", { id: org.id });
+    setBusy(false);
+    setRefuser(null);
+    if (!ok) return toast.error(error ?? "Impossible de refuser");
+    toast.success(`Inscription « ${org.name} » refusée et supprimée — le responsable est notifié`);
+    reload();
+  }
+
+  // ── Impersonation : entrer dans l'espace du responsable ──
+  async function entrerCommeResponsable(org: OrgRow) {
+    setBusy(true);
+    const { ok, error, data } = await callApi("/api/superadmin/impersonate", "POST", { organisationId: org.id });
+    setBusy(false);
+    if (!ok) return toast.error(error ?? "Impersonation impossible");
+    toast.success(`Connecté en tant que ${(data as { target?: { name?: string } })?.target?.name ?? "responsable"} — ${org.name}`);
+    window.location.href = (data as { redirect?: string })?.redirect ?? "/manager";
   }
 
   // ── Actions identifiants d'un responsable ──
@@ -541,6 +576,25 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Confirmation refus d'une auto-inscription */}
+      <AlertDialog open={refuser !== null} onOpenChange={(v) => !v && setRefuser(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Refuser l&apos;inscription « {refuser?.name} » ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              L&apos;organisation et sa première boutique seront définitivement supprimées. Le compte du
+              responsable est conservé (il pourra être réutilisé) et il reçoit une notification de refus.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction onClick={() => refuser && refuserOrg(refuser)} disabled={busy} className="bg-red-700 text-white hover:bg-red-800">
+              Refuser et supprimer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Confirmation suppression d'accès */}
       <AlertDialog open={retirer !== null} onOpenChange={(v) => !v && setRetirer(null)}>
         <AlertDialogContent>
@@ -631,20 +685,45 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {o.status === "SUSPENDED" ? <Badge variant="destructive">Suspendu</Badge> : <Badge className="bg-emerald-600">Actif</Badge>}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 gap-1.5"
-                      onClick={() => setSuspendre(o)}
-                      title={o.status === "ACTIVE" ? "Suspendre l'organisation" : "Réactiver l'organisation"}
-                    >
-                      {o.status === "ACTIVE" ? (
-                        <><PauseCircle className="h-4 w-4" /> Suspendre</>
-                      ) : (
-                        <><PlayCircle className="h-4 w-4" /> Réactiver</>
-                      )}
-                    </Button>
+                    {o.status === "SUSPENDED" ? <Badge variant="destructive">Suspendu</Badge> : o.status === "PENDING" ? <Badge className="bg-amber-500">À valider</Badge> : <Badge className="bg-emerald-600">Actif</Badge>}
+                    {o.status === "PENDING" ? (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1.5 border-emerald-400 text-emerald-700"
+                          disabled={busy}
+                          onClick={() => void validerOrg(o)}
+                          title="Valider l'inscription — l'espace devient actif"
+                        >
+                          <CheckCircle2 className="h-4 w-4" /> Valider
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 gap-1.5 text-red-700"
+                          disabled={busy}
+                          onClick={() => setRefuser(o)}
+                          title="Refuser l'inscription — l'organisation est supprimée"
+                        >
+                          <XCircle className="h-4 w-4" /> Refuser
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 gap-1.5"
+                        onClick={() => setSuspendre(o)}
+                        title={o.status === "ACTIVE" ? "Suspendre l'organisation" : "Réactiver l'organisation"}
+                      >
+                        {o.status === "ACTIVE" ? (
+                          <><PauseCircle className="h-4 w-4" /> Suspendre</>
+                        ) : (
+                          <><PlayCircle className="h-4 w-4" /> Réactiver</>
+                        )}
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-xs">
@@ -663,15 +742,27 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-medium text-muted-foreground">Responsables & identifiants</p>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 gap-1.5 text-xs"
-                      onClick={() => setAjout(o)}
-                      title="Ajouter un responsable et générer ses identifiants"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" /> Ajouter
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs"
+                        disabled={busy}
+                        onClick={() => void entrerCommeResponsable(o)}
+                        title="Entrer dans l'espace comme si vous étiez le responsable (dépannage)"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" /> Entrer comme
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1.5 text-xs"
+                        onClick={() => setAjout(o)}
+                        title="Ajouter un responsable et générer ses identifiants"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" /> Ajouter
+                      </Button>
+                    </div>
                   </div>
                   {o.responsables.length === 0 && (
                     <p className="text-sm text-muted-foreground">

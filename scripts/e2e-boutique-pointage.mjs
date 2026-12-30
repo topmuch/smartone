@@ -95,6 +95,19 @@ const regDup = await api("/api/business/register", {
 });
 check("email déjà utilisé refusé (409)", regDup.status === 409);
 
+// ── 1.5. VALIDATION SUPERADMIN : l'auto-inscription naît en PENDING ──
+const dashPending = await api(`/api/business/dashboard?orgId=${orgId}`, { jar: patronJar });
+check("espace patron bloqué tant que non validé (403 PENDING)", dashPending.status === 403);
+const adminJar = jar();
+const adminLogin = await api("/api/auth/login", {
+  method: "POST",
+  body: { email: process.env.SUPERADMIN_EMAIL || "admin@smartone.pro", password: process.env.SUPERADMIN_PWD || "Admin2026!" },
+});
+adminJar.capture(adminLogin);
+check("connexion superadmin OK", adminLogin.status === 200);
+const validation = await api("/api/core/organisations", { method: "PATCH", jar: adminJar, body: { id: orgId, status: "ACTIVE" } });
+check("superadmin valide la boutique (PENDING → ACTIVE)", validation.status === 200);
+
 // ── 2. Espace patron : dashboard, GPS boutique, employé ────────
 console.log("2. Espace patron");
 const dash = await api(`/api/business/dashboard?orgId=${orgId}`, { jar: patronJar });

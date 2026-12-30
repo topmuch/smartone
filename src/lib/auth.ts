@@ -3,7 +3,9 @@ import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
 
 export const SESSION_COOKIE = "smartone_session";
+export const IMPERSONATOR_COOKIE = "smartone_impersonator";
 const SESSION_DAYS = 30;
+const IMPERSONATION_DAYS = 1;
 
 export type SessionUser = {
   id: string;
@@ -46,6 +48,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       await db.session.delete({ where: { id: session.id } }).catch(() => undefined);
       return null;
     }
+    // Compte bloqué par la plateforme (litige, fraude…) : la session devient
+    // invalide immédiatement, comme si l'utilisateur était déconnecté.
+    if (session.user.blocked) {
+      await db.session.deleteMany({ where: { userId: session.user.id } }).catch(() => undefined);
+      return null;
+    }
     return {
       id: session.user.id,
       phone: session.user.phone,
@@ -75,6 +83,61 @@ export async function destroySession() {
     await db.session.deleteMany({ where: { token } });
   }
   store.delete(SESSION_COOKIE);
+}
+
+// ── IMPERSONATION (dépannage sans le mot de passe du client) ──────────────
+// Le superadmin « entre » dans l'espace d'un client : sa session admin est
+// gardée au chaud dans un cookie séparé, la session active devient celle du
+// responsable de l'organisation. Un bandeau flottant permet de sortir.
+
+/** Session admin actuelle = token du cookie impersonateur (si présent). */
+export async function getImpersonatorToken(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(IMPERSONATOR_COOKIE)?.value ?? null;
+}
+
+/** Ouvre l'impersonation : crée une session pour l'utilisateur cible (cookie
+ *  actif), garde la session admin dans le cookie dédié (1 jour max). La
+ *  session admin reste vivante en base — c'est elle qu'on restaure à la sortie. */
+export async function startImpersonation(adminToken: string, targetUserId: string) {
+  const expiresAt = new Date(Date.now() + IMPERSONATION_DAYS * 24 * 60 * 60 * 1000);
+  const targetToken = randomBytes(32).toString("hex");
+  await db.session.create({ data: { token: targetToken, userId: targetUserId, expiresAt } });
+  const store = await cookies();
+  store.set(IMPERSONATOR_COOKIE, adminToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    expires: expiresAt,
+  });
+  store.set(SESSION_COOKIE, targetToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    expires: expiresAt,
+  });
+}
+
+/** Termine l'impersonation : détruit la session cible, restaure la session admin. */
+export async function stopImpersonation() {
+  const store = await cookies();
+  const adminToken = store.get(IMPERSONATOR_COOKIE)?.value;
+  await destroySession();
+  if (adminToken) {
+    const adminSession = await db.session.findUnique({ where: { token: adminToken } });
+    if (adminSession) {
+      store.set(SESSION_COOKIE, adminToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: false,
+        path: "/",
+        expires: adminSession.expiresAt,
+      });
+    }
+  }
+  store.delete(IMPERSONATOR_COOKIE);
 }
 
 // NOTE — Routage post-connexion : homeForRole() (rôle global uniquement) a été

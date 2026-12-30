@@ -3,7 +3,9 @@
 // POST { boutiqueName, name, phone, email, password }
 // Le patron crée lui-même sa boutique sur la plateforme, sans passer
 // par le superadmin : compte + organisation BUSINESS + adhésion PATRON
-// + première boutique (QR mural BQE-…). Session ouverte directement.
+// + première boutique (QR mural BQE-…). Session ouverte directement,
+// MAIS l'organisation naît au statut PENDING : tout l'espace reste en
+// attente jusqu'à la validation du superadmin (voir requireMembre).
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk } from "@/lib/api";
@@ -75,6 +77,9 @@ export async function POST(request: Request) {
       data: {
         name: boutiqueName,
         type: "BUSINESS",
+        // Auto-inscription : la boutique attend la validation du superadmin
+        // avant que l'espace commerce ne devienne opérationnel.
+        status: "PENDING",
         config: JSON.stringify({ alertes: { absenceMinute: 15 } }),
       },
     });
@@ -97,7 +102,7 @@ export async function POST(request: Request) {
 
   return jsonOk(
     {
-      organisation: { id: result.organisation.id, name: result.organisation.name },
+      organisation: { id: result.organisation.id, name: result.organisation.name, status: result.organisation.status },
       boutique: { id: result.boutique.id, name: result.boutique.name, code: result.boutique.code },
     },
     201

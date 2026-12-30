@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import ServiceWorkerRegistrar from "@/components/smartone/ServiceWorkerRegistrar";
+import BanniereSysteme from "@/components/smartone/BanniereSysteme";
+import ImpersonationBanner from "@/components/smartone/ImpersonationBanner";
 import { getSeoSettings } from "@/lib/settings";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,7 +50,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="fr" suppressHydrationWarning>
       <body className="min-h-screen antialiased">
         <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInit }} />
+        <BanniereSysteme />
         {children}
+        <ImpersonationBanner />
         <Toaster position="top-center" richColors />
         <ServiceWorkerRegistrar />
       </body>

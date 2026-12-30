@@ -5,6 +5,15 @@ import {
   getSeoSettings,
   saveEmailSettings,
   saveSeoSettings,
+  getBanniereSysteme,
+  getVilles,
+  getCategoriesPartenaires,
+  getClesPaiement,
+  getFormulesPrix,
+  saveVilles,
+  saveCategoriesPartenaires,
+  saveClesPaiement,
+  saveFormulesPrix,
 } from "@/lib/settings";
 import { sendEmail } from "@/lib/mailer";
 
@@ -13,14 +22,18 @@ export async function GET() {
   const { error } = await requireApiUser(["SUPERADMIN"]);
   if (error) return error;
 
-  const seo = await getSeoSettings();
-  const email = await getEmailSettings();
+  const [seo, email, systeme] = await Promise.all([
+    getSeoSettings(),
+    getEmailSettings(),
+    loadSysteme(),
+  ]);
   const emailConfigured = Boolean(email.host && email.user && email.password && email.fromEmail);
 
   return jsonOk({
     seo,
     email: { ...email, password: emailConfigured ? "********" : "" },
     emailConfigured,
+    systeme,
   });
 }
 
@@ -83,7 +96,60 @@ export async function PATCH(request: Request) {
     return jsonOk({ ok: true, section: "email", emailConfigured: Boolean(next.host && next.user && next.password && next.fromEmail) });
   }
 
-  return jsonError("Section inconnue (seo ou email attendus).");
+  if (body.section === "systeme") {
+    const d = body.data as Record<string, unknown>;
+    if (Array.isArray(d.villes)) await saveVilles((d.villes as string[]).map((v) => String(v).trim()).filter(Boolean));
+    if (Array.isArray(d.categories)) await saveCategoriesPartenaires((d.categories as string[]).map((v) => String(v).trim()).filter(Boolean));
+    if (d.cles && typeof d.cles === "object") {
+      const c = d.cles as Record<string, unknown>;
+      await saveClesPaiement({
+        waveApiKey: typeof c.waveApiKey === "string" && c.waveApiKey !== "********" ? c.waveApiKey : undefined,
+        omApiKey: typeof c.omApiKey === "string" && c.omApiKey !== "********" ? c.omApiKey : undefined,
+        fraisPourcent: Number(c.fraisPourcent) || 1.5,
+      });
+    }
+    if (d.formules && typeof d.formules === "object") {
+      const f = d.formules as Record<string, Record<string, number>>;
+      await saveFormulesPrix({
+        CITE: {
+          TRIAL: Number(f.CITE?.TRIAL) || 0,
+          STANDARD: Number(f.CITE?.STANDARD) || 2000,
+          PREMIUM: Number(f.CITE?.PREMIUM) || 3500,
+        },
+        SCHOOL: {
+          TRIAL: Number(f.SCHOOL?.TRIAL) || 0,
+          STANDARD: Number(f.SCHOOL?.STANDARD) || 1500,
+          PREMIUM: Number(f.SCHOOL?.PREMIUM) || 3000,
+        },
+        BUSINESS: {
+          TRIAL: Number(f.BUSINESS?.TRIAL) || 0,
+          STANDARD: Number(f.BUSINESS?.STANDARD) || 3000,
+          PREMIUM: Number(f.BUSINESS?.PREMIUM) || 5000,
+        },
+      });
+    }
+    return jsonOk({ ok: true });
+  }
+
+  return jsonError("Section inconnue (seo, email ou systeme attendus).");
+}
+
+async function loadSysteme() {
+  const [villes, categories, cles, formules, banniere] = await Promise.all([
+    getVilles(),
+    getCategoriesPartenaires(),
+    getClesPaiement(),
+    getFormulesPrix(),
+    getBanniereSysteme(),
+  ]);
+  const clesConfigured = Boolean(cles.waveApiKey || cles.omApiKey);
+  return {
+    villes,
+    categories,
+    cles: { ...cles, waveApiKey: cles.waveApiKey ? "********" : "", omApiKey: cles.omApiKey ? "********" : "", clesConfigured },
+    formules,
+    banniere,
+  };
 }
 
 /** Envoie un email de test à l'adresse fournie pour valider la configuration SMTP. */

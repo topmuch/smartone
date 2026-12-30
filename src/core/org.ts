@@ -141,10 +141,24 @@ export async function requireMembre(
   if (!membre || membre.status !== "ACTIVE") {
     return { membre: null, error: jsonError("Accès refusé : organisation inconnue ou membre inactif", 403) };
   }
+  // Organisation en attente de validation du superadmin (auto-inscription) :
+  // tout accès produit est bloqué tant que la plateforme n'a pas validé.
+  if (membre.organisation.status === "PENDING") {
+    return { membre: null, error: jsonError("Cette organisation attend la validation du superadmin SmartOne", 403) };
+  }
   // Organisation suspendue par la plateforme : tout accès produit est bloqué
   // (le superadmin passe toujours, il doit pouvoir inspecter).
   if (membre.organisation.status === "SUSPENDED") {
     return { membre: null, error: jsonError("Cette organisation est suspendue — accès bloqué par la plateforme", 403) };
+  }
+  // Facturation : une facture impayée depuis plus de 15 jours après l'échéance
+  // suspend automatiquement l'accès produit (règle plateforme J+15).
+  const overdue = await db.factureOrg.findFirst({
+    where: { organisationId: orgId, status: "IMPAYE", dueAt: { lt: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000) } },
+    select: { id: true },
+  });
+  if (overdue) {
+    return { membre: null, error: jsonError("Facturation en retard — votre accès est suspendu jusqu'à régularisation (15 jours après l'échéance)", 403) };
   }
   if (roles.length > 0 && !roles.includes(membre.role)) {
     return { membre: null, error: jsonError("Rôle insuffisant pour cette action", 403) };

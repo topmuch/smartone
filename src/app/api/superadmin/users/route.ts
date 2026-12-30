@@ -35,8 +35,13 @@ export async function GET() {
       email: true,
       role: true,
       isVerified: true,
+      blocked: true,
       createdAt: true,
       residence: { select: { id: true, name: true, neighborhood: true } },
+      membresOrganisations: {
+        where: { status: "ACTIVE" },
+        select: { role: true, organisation: { select: { name: true, type: true } } },
+      },
       _count: { select: { sessions: true } },
     },
   });
@@ -48,9 +53,15 @@ export async function GET() {
     email: u.email,
     role: u.role,
     isVerified: u.isVerified,
+    blocked: u.blocked,
     createdAt: u.createdAt.toISOString(),
     residenceId: u.residence?.id ?? null,
     residenceName: u.residence ? `${u.residence.name} (${u.residence.neighborhood})` : null,
+    organisations: u.membresOrganisations.map((m) => ({
+      role: m.role,
+      nom: m.organisation.name,
+      type: m.organisation.type,
+    })),
     activeSessions: u._count.sessions,
   }));
 
@@ -149,6 +160,7 @@ export async function PATCH(request: Request) {
     role?: string;
     residenceId?: string | null;
     isVerified?: boolean;
+    blocked?: boolean;
   };
   try {
     body = await request.json();
@@ -159,6 +171,26 @@ export async function PATCH(request: Request) {
   if (!body.userId) return jsonError("Identifiant de l'utilisateur manquant.");
   const target = await db.user.findUnique({ where: { id: body.userId } });
   if (!target) return jsonError("Utilisateur introuvable.", 404);
+
+  // Blocage / déblocage d'un compte (litige, fraude…) : les sessions sont
+  // détruites immédiatement et toute nouvelle connexion est refusée.
+  if (body.action === "block" || body.action === "unblock" || body.blocked !== undefined) {
+    const blocked = body.action === "block" ? true : body.action === "unblock" ? false : Boolean(body.blocked);
+    if (target.id === admin.id) return jsonError("Vous ne pouvez pas bloquer votre propre compte.");
+    await db.$transaction([
+      db.user.update({ where: { id: target.id }, data: { blocked } }),
+      ...(blocked ? [db.session.deleteMany({ where: { userId: target.id } })] : []),
+    ]);
+    await notifyUsers({
+      userIds: [target.id],
+      title: blocked ? "Compte bloqué" : "Compte débloqué",
+      body: blocked
+        ? "Votre compte a été bloqué par l'administration SmartOne. Contactez le support pour régulariser votre situation."
+        : "Votre compte a été débloqué — vous pouvez de nouveau vous connecter.",
+      type: "INFO",
+    });
+    return jsonOk({ ok: true, blocked });
+  }
 
   // (Ré)génération des identifiants : nouveau mot de passe + identifiant si
   // le compte n'en a pas. Retourné UNE fois, pour partage WhatsApp/email.

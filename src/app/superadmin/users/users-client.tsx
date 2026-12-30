@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { BadgeCheck, KeyRound, Mail, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
+import { BadgeCheck, Ban, CircleCheck, History, KeyRound, Mail, Phone, Plus, Search, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
 import { CredentialsCard } from "@/components/smartone/CredentialsCard";
@@ -46,9 +46,11 @@ export type UserRow = {
   email: string | null;
   role: string;
   isVerified: boolean;
+  blocked: boolean;
   createdAt: string;
   residenceId: string | null;
   residenceName: string | null;
+  organisations: { role: string; nom: string; type: string }[];
   activeSessions: number;
 };
 
@@ -66,9 +68,19 @@ const ROLE_BADGES: Record<string, { label: string; className: string }> = {
   RESIDENT: { label: "Résident", className: "bg-stone-100 text-stone-700" },
 };
 
+type HistoryRow = {
+  id: string;
+  personName: string;
+  org: string | null;
+  direction: string;
+  result: string;
+  reason: string | null;
+  serverTime: string;
+};
+
 async function callApi(
   url: string,
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PATCH" | "DELETE" | "GET",
   body?: unknown
 ): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
   const res = await fetch(url, {
@@ -198,6 +210,34 @@ export function UsersClient({
     }
     toast.success("Utilisateur mis à jour.");
     setEditId(null);
+    router.refresh();
+  }
+
+  // ── Historique de scans (litiges) : scans où l'utilisateur est le sujet ──
+  const [history, setHistory] = useState<{ u: UserRow; rows: HistoryRow[] } | null>(null);
+  async function loadHistory(u: UserRow) {
+    setBusyId(u.id);
+    try {
+      const res = await callApi(`/api/superadmin/users/history?userId=${encodeURIComponent(u.id)}`, "GET");
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setHistory({ u, rows: (res.data?.scans ?? []) as HistoryRow[] });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function toggleBlock(u: UserRow) {
+    setBusyId(u.id);
+    const res = await callApi("/api/superadmin/users", "PATCH", { userId: u.id, action: u.blocked ? "unblock" : "block" });
+    setBusyId(null);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(u.blocked ? "Compte débloqué — l'utilisateur peut se reconnecter." : "Compte bloqué — sessions détruites, connexion refusée.");
     router.refresh();
   }
 
@@ -374,6 +414,9 @@ export function UsersClient({
                       ) : (
                         <span className="text-xs font-medium text-amber-700">non vérifié</span>
                       )}
+                      {u.blocked ? (
+                        <Badge variant="destructive" className="text-[10px]">Bloqué</Badge>
+                      ) : null}
                     </CardTitle>
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                       <span className="flex items-center gap-1.5">
@@ -388,6 +431,15 @@ export function UsersClient({
                       )}
                       {u.residenceName && <span className="text-xs">{u.residenceName}</span>}
                     </div>
+                    {u.organisations.length > 0 ? (
+                      <p className="mt-1 flex flex-wrap gap-1 text-xs">
+                        {u.organisations.map((o) => (
+                          <Badge key={`${o.nom}-${o.role}`} variant="outline" className="text-[10px]">
+                            {o.role} · {o.nom}
+                          </Badge>
+                        ))}
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-xs text-muted-foreground">
                       Créé le {formatDate(u.createdAt)} — {u.activeSessions} session
                       {u.activeSessions > 1 ? "s" : ""} active{u.activeSessions > 1 ? "s" : ""}
@@ -403,6 +455,26 @@ export function UsersClient({
                     >
                       <KeyRound className="mr-1.5 h-3.5 w-3.5" />
                       Identifiants
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === u.id}
+                      onClick={() => void loadHistory(u)}
+                      title="Historique des scans de cet utilisateur (litiges)"
+                    >
+                      <History className="mr-1.5 h-3.5 w-3.5" />
+                      Scans
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busyId === u.id}
+                      onClick={() => toggleBlock(u)}
+                      className={u.blocked ? "text-emerald-700 hover:bg-emerald-50" : "text-red-700 hover:bg-red-50"}
+                    >
+                      {u.blocked ? <CircleCheck className="mr-1.5 h-3.5 w-3.5" /> : <Ban className="mr-1.5 h-3.5 w-3.5" />}
+                      {u.blocked ? "Débloquer" : "Bloquer"}
                     </Button>
                     <Button
                       variant="outline"
@@ -565,6 +637,39 @@ export function UsersClient({
               space="SmartOne"
             />
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Historique de scans (litiges) */}
+      <Dialog open={history !== null} onOpenChange={(v) => !v && setHistory(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Historique de scans — {history?.u.name}</DialogTitle>
+            <DialogDescription>
+              Scans où cette personne est le sujet (journal unifié des 3 produits). Utile en cas de litige.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-80 space-y-1.5 overflow-y-auto">
+            {history && history.rows.length > 0 ? (
+              history.rows.map((h) => (
+                <div key={h.id} className="flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">
+                      {h.org ?? "—"} <span className="text-xs text-muted-foreground">· {h.direction}</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {new Date(h.serverTime).toLocaleString("fr-FR", { timeZone: "Africa/Dakar" })}
+                    </p>
+                  </div>
+                  <Badge className={h.result === "ACCEPTED" ? "bg-emerald-600 text-[10px]" : "bg-red-700 text-[10px]"}>
+                    {h.result === "ACCEPTED" ? "Accepté" : `Refusé${h.reason ? ` (${h.reason})` : ""}`}
+                  </Badge>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted-foreground">Aucun scan trouvé pour cet utilisateur.</p>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

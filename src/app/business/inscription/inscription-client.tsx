@@ -11,13 +11,13 @@ import {
   Loader2,
   MapPin,
   QrCode,
-  Store,
   UserPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SmartOneLogo } from "@/components/smartone/Logo";
 
 /**
  * Inscription publique du patron — « Pointage intelligent pour petites
@@ -32,6 +32,7 @@ export default function InscriptionClient() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [envoyee, setEnvoyee] = useState<{ boutique: string; code: string | null } | null>(null);
 
   async function submit() {
     if (!boutiqueName.trim() || !name.trim() || !phone.trim() || !email.trim() || !password) {
@@ -51,13 +52,14 @@ export default function InscriptionClient() {
           password,
         }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; boutique?: { code?: string } } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Création impossible");
         return;
       }
-      toast.success("Boutique créée — bienvenue sur Smart Business !");
-      router.push("/business");
+      // L'inscription ne donne pas un espace actif immédiatement : la boutique
+      // attend la validation du superadmin (statut PENDING côté plateforme).
+      setEnvoyee({ boutique: boutiqueName.trim(), code: json?.boutique?.code ?? null });
     } catch {
       toast.error("Erreur réseau — vérifiez votre connexion");
     } finally {
@@ -66,7 +68,7 @@ export default function InscriptionClient() {
   }
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="flex min-h-screen flex-col bg-white">
       <header className="sticky top-0 z-30 border-b border-stone-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-lg items-center gap-2 px-4 py-3">
           <a
@@ -76,17 +78,40 @@ export default function InscriptionClient() {
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
           </a>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
-            <Store className="size-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-extrabold leading-tight">Créer ma boutique</h1>
-            <p className="truncate text-xs text-muted-foreground">Pointage intelligent — Smart Business</p>
+          <SmartOneLogo className="shrink-0 [&_svg]:size-7" />
+          <div className="ml-auto min-w-0 border-l border-stone-200 pl-3">
+            <p className="truncate text-sm font-extrabold leading-tight">Smart Business</p>
+            <p className="truncate text-[11px] text-muted-foreground">Créer ma boutique</p>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-lg space-y-4 px-4 pt-5 pb-16">
+      <main className="mx-auto w-full max-w-lg flex-1 space-y-4 px-4 pt-5 pb-10">
+        {envoyee ? (
+          <Card className="border-emerald-300 py-6">
+            <CardContent className="flex flex-col items-center gap-3 px-6 text-center">
+              <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100">
+                <Clock className="h-8 w-8 text-amber-600" aria-hidden="true" />
+              </span>
+              <p className="text-lg font-bold text-stone-900">Inscription envoyée — en attente de validation</p>
+              <p className="text-sm text-muted-foreground">
+                Votre boutique « {envoyee.boutique} »
+                {envoyee.code ? (
+                  <>
+                    {" "}(code <span className="font-mono font-bold">{envoyee.code}</span>){" "}
+                  </>
+                ) : null}
+                a bien été créée sur la plateforme SmartOne. Le superadmin doit maintenant la
+                valider — généralement sous 24 h ouvrées. Vous recevrez une notification dès
+                l&apos;activation, et vous pourrez vous connecter avec votre email et votre mot de passe.
+              </p>
+              <Button variant="outline" className="h-11 gap-2" onClick={() => router.push("/login/commerce")}>
+                Aller à la page de connexion
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
         {/* Comment ça marche */}
         <Card className="border-emerald-200 bg-emerald-50/60 py-4">
           <CardContent className="space-y-2.5 px-4">
@@ -152,7 +177,20 @@ export default function InscriptionClient() {
           <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
           Après inscription : ajoutez vos employés, configurez le GPS, imprimez le QR — et le pointage démarre.
         </p>
+          </>
+        )}
       </main>
+
+      <footer className="border-t border-white/10 bg-[#031a13] text-emerald-100/70">
+        <div className="mx-auto flex max-w-lg flex-col items-center justify-between gap-3 px-4 py-6 sm:flex-row">
+          <SmartOneLogo dark className="[&_svg]:size-7" />
+          <p className="text-center text-[11px]">SAS SmartOne · Dakar, Sénégal · Résidences connectées</p>
+          <div className="flex gap-4 text-xs">
+            <a href="/login" className="transition-colors hover:text-amber-300">Connexion</a>
+            <a href="/" className="transition-colors hover:text-amber-300">Produit</a>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
