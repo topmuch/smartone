@@ -36,6 +36,8 @@ import {
   ShieldX,
   Timer,
   Utensils,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,6 +59,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, initials } from "@/lib/utils";
+import { buildVoiceGreetingSchool, speakFrench } from "@/lib/speech";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import {
   cameraErrorText,
@@ -179,6 +182,9 @@ export default function VigileClient() {
   const [result, setResult] = useState<ScanApiResponse | null>(null);
   const [resultDirection, setResultDirection] = useState<Direction>("ENTRY");
   const [logs, setLogs] = useState<SessionLog[]>([]);
+  // Annonce vocale des élèves (même préférence que la guérite cité) —
+  // « Bonjour Mademoiselle Diop, bonne journée ! » / « Bonsoir, bon retour ! ».
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const cameraStartingRef = useRef(false);
@@ -194,6 +200,28 @@ export default function VigileClient() {
   useEffect(() => {
     pendingRef.current = pending;
   }, [pending]);
+
+  // Préférence vocale conservée sur l'appareil du poste de vigile + précharge
+  // la liste des voix (async sur Chrome) pour éviter la première voix par défaut.
+  useEffect(() => {
+    const saved = window.localStorage.getItem("smartone-voice");
+    if (saved === "off") setVoiceEnabled(false);
+    window.speechSynthesis?.getVoices();
+  }, []);
+
+  function toggleVoice() {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("smartone-voice", next ? "on" : "off");
+      if (next) {
+        // La première utterance doit suivre un geste utilisateur (iOS/Chrome).
+        speakFrench("Assistant vocal activé. Bienvenue à l'école !");
+      } else {
+        window.speechSynthesis?.cancel();
+      }
+      return next;
+    });
+  }
 
   // Sécurité écran : GARDIEN ou DIRECTEUR d'une école. Pt 4 : le vigile ne
   // voit que sa propre école — le sélecteur n'est rendu que pour le SuperAdmin.
@@ -603,6 +631,25 @@ export default function VigileClient() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={toggleVoice}
+            aria-pressed={voiceEnabled}
+            aria-label={voiceEnabled ? "Désactiver l'annonce vocale" : "Activer l'annonce vocale"}
+            className={cn(
+              "h-10 gap-1.5 border-stone-200 px-3 text-xs font-bold",
+              voiceEnabled && "border-emerald-300 bg-emerald-50 text-emerald-700"
+            )}
+          >
+            {voiceEnabled ? (
+              <Volume2 className="size-4" aria-hidden="true" />
+            ) : (
+              <VolumeX className="size-4" aria-hidden="true" />
+            )}
+            Voix
+          </Button>
           {isSuperadmin && orgs.length > 1 ? (
             <Select
               value={orgId}
@@ -1024,6 +1071,7 @@ export default function VigileClient() {
           result={result}
           direction={resultDirection}
           mode={pending ? "standard" : mode}
+          voiceEnabled={voiceEnabled}
           onClose={closeResult}
           onSelectPersonne={(t) => {
             closeResult();
@@ -1056,6 +1104,7 @@ function ResultScreen({
   result,
   direction,
   mode,
+  voiceEnabled,
   onClose,
   onSelectPersonne,
   onAlerteRouge,
@@ -1064,6 +1113,7 @@ function ResultScreen({
   result: ScanApiResponse;
   direction: Direction;
   mode: Mode;
+  voiceEnabled: boolean;
   onClose: () => void;
   onSelectPersonne: (t: PersonneRecup) => void;
   onAlerteRouge: () => void;
@@ -1091,7 +1141,26 @@ function ResultScreen({
       navigator.vibrate?.(180);
       beepAttente();
     }
-  }, [result]);
+    // Annonce vocale de l'élève (mode standard uniquement — cantine/bus gardent
+    // leurs bips dédiés) : « Bonjour Mademoiselle Diop, bonne journée ! »,
+    // « Bonsoir Mademoiselle Diop, bon retour ! », « Accès refusé. ».
+    if (voiceEnabled && mode === "standard" && result.eleve) {
+      const dir: "ENTRY" | "EXIT" = result.status === "ATTENTE_TUTEUR" ? "EXIT" : direction;
+      window.setTimeout(
+        () =>
+          speakFrench(
+            buildVoiceGreetingSchool({
+              firstName: result.eleve!.firstName,
+              lastName: result.eleve!.lastName,
+              sexe: result.eleve!.sexe,
+              direction: dir,
+              status: result.status ?? "REFUSED",
+            })
+          ),
+        420
+      );
+    }
+  }, [result, voiceEnabled, mode, direction]);
 
   // Pt 5/16 — retour caméra automatique après 2 s quand le résultat est
   // définitif (entrée/sortie validée, annulation) ou que l'attente est reprise

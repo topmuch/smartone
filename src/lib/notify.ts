@@ -17,6 +17,7 @@ const PUSH_TYPES: Set<string> = new Set([
   NOTIFICATION_TYPES.SECURITY,
   NOTIFICATION_TYPES.CHILD_HOME,
   NOTIFICATION_TYPES.FACTURE,
+  NOTIFICATION_TYPES.VISITEUR,
 ]);
 
 /** Crée des notifications in-app réelles + envoi Web Push (VAPID) pour les types critiques. */

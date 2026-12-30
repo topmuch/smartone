@@ -67,5 +67,18 @@ export async function POST(request: Request) {
   });
 
   // Un refus anti-triche reste un 200 : { status: "REFUSED", reasonCode, reason }.
+  // Annonce vocale du pointage (Smart Business) : le client accueille
+  // l'employé par son nom — « Bonjour Madame Niang, bonne journée ! » /
+  // « Bonsoir Madame Niang, bonne soirée ! » — la civilité vient du compte.
+  if (result.status === "ACCEPTED") {
+    const compte = await db.user.findUnique({
+      where: { id: user.id },
+      select: { civility: true },
+    });
+    return jsonOk({
+      ...result,
+      personne: { nom: user.name, civility: compte?.civility ?? null },
+    });
+  }
   return jsonOk(result);
 }

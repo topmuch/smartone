@@ -49,6 +49,8 @@ export default async function HousePage() {
         status: p.status,
         lastScanAt: p.lastScanAt,
         lastDirection: p.lastDirection,
+        dateNaissance: p.dateNaissance,
+        sortieSeuleAutorisee: p.sortieSeuleAutorisee,
       }))}
       scans={scans.map((s) => ({
         id: s.id,

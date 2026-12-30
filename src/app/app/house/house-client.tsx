@@ -49,6 +49,9 @@ export type MemberPresence = {
   status: string;
   lastScanAt: string | null;
   lastDirection: string | null;
+  // Sécurité des enfants — règle de sortie accompagnée :
+  dateNaissance: string | null;
+  sortieSeuleAutorisee: boolean;
 };
 
 export type ScanRow = {
@@ -80,6 +83,18 @@ const PERSON_TYPE_LABELS: Record<string, string> = {
 };
 
 const MEMBER_TYPE_OPTIONS = [MEMBER_TYPES.RESIDENT, MEMBER_TYPES.CONJOINT, MEMBER_TYPES.ENFANT, MEMBER_TYPES.PERSONNEL] as const;
+
+/** Âge en années révolues depuis une date ISO (sécurité enfants). */
+function ageFrom(iso: string | null): number | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1;
+  return age;
+}
 
 /** Convertit une date ISO en valeur pour input datetime-local (heure locale). */
 function toLocalInput(iso: string | null): string {
@@ -138,8 +153,34 @@ function QrHouseCard({ value, code, logementName, residenceName }: { value: stri
 /* ── Membres & présence ────────────────────────────────────── */
 
 function MembersCard({ isPrimary, members }: { isPrimary: boolean; members: MemberPresence[] }) {
+  const router = useRouter();
+  const [busyId, setBusyId] = useState<string | null>(null);
   const homeCount = members.filter((m) => m.status === "HOME").length;
   const awayCount = members.filter((m) => m.status === "AWAY").length;
+
+  /** Toggle « sortie seule autorisée » d'un enfant (sécurité, PATCH). */
+  async function toggleSortieSeule(member: MemberPresence, next: boolean) {
+    setBusyId(member.memberId);
+    try {
+      const res = await fetch("/api/app/members", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: member.memberId, sortieSeuleAutorisee: next }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error ?? "Modification impossible.");
+      toast.success(
+        next
+          ? `${member.name} peut sortir seul — la guérite est informée.`
+          : `Sortie accompagnée obligatoire pour ${member.name} — la guérite est informée.`
+      );
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Modification impossible.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <Card>
@@ -158,27 +199,57 @@ function MembersCard({ isPrimary, members }: { isPrimary: boolean; members: Memb
             Aucun membre rattaché. Le résident principal peut ajouter sa famille et son personnel de maison.
           </p>
         )}
-        {members.map((member) => (
-          <div key={member.memberId} className="flex items-center gap-3 py-2.5">
-            <UserAvatar name={member.name} photo={member.photo} color={colorForId(member.userId)} className="h-10 w-10" />
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 truncate text-sm font-semibold">
-                {member.name}
-                {member.isPrimary && (
-                  <Badge className="shrink-0 border-emerald-200 bg-emerald-100 text-[10px] text-emerald-800">Principal</Badge>
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground">{MEMBER_TYPE_LABELS[member.type] ?? "Membre"}</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <div className="flex flex-col items-end gap-1">
-                <StatusBadge status={member.status} />
-                {member.lastScanAt && <span className="text-[11px] text-muted-foreground">{timeAgo(member.lastScanAt)}</span>}
+        {members.map((member) => {
+          const age = ageFrom(member.dateNaissance);
+          return (
+            <div key={member.memberId} className="flex flex-col gap-1.5 py-2.5">
+              <div className="flex items-center gap-3">
+                <UserAvatar name={member.name} photo={member.photo} color={colorForId(member.userId)} className="h-10 w-10" />
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 truncate text-sm font-semibold">
+                    {member.name}
+                    {member.isPrimary && (
+                      <Badge className="shrink-0 border-emerald-200 bg-emerald-100 text-[10px] text-emerald-800">Principal</Badge>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {MEMBER_TYPE_LABELS[member.type] ?? "Membre"}
+                    {member.type === MEMBER_TYPES.ENFANT && age !== null ? ` · ${age} ans` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-col items-end gap-1">
+                    <StatusBadge status={member.status} />
+                    {member.lastScanAt && <span className="text-[11px] text-muted-foreground">{timeAgo(member.lastScanAt)}</span>}
+                  </div>
+                  {isPrimary && !member.isPrimary && <DeleteMemberButton member={member} />}
+                </div>
               </div>
-              {isPrimary && !member.isPrimary && <DeleteMemberButton member={member} />}
+              {/* Sécurité des enfants — sortie accompagnée obligatoire */}
+              {member.type === MEMBER_TYPES.ENFANT ? (
+                <div className="ml-[52px] flex items-center justify-between gap-2 rounded-lg bg-stone-50 px-3 py-2">
+                  <p className="min-w-0 text-[11px] leading-snug text-stone-600">
+                    <span className="font-bold text-stone-800">Sortie seule :</span>{" "}
+                    {member.sortieSeuleAutorisee ? (
+                      <span className="font-semibold text-emerald-700">autorisée par les parents</span>
+                    ) : (
+                      <span className="font-semibold text-red-700">bloquée — sortie accompagnée obligatoire</span>
+                    )}
+                    {member.dateNaissance ? "" : " · ajoutez sa date de naissance"}
+                  </p>
+                  {isPrimary ? (
+                    <Switch
+                      checked={member.sortieSeuleAutorisee}
+                      disabled={busyId === member.memberId}
+                      onCheckedChange={(checked) => void toggleSortieSeule(member, checked)}
+                      aria-label={`Sortie seule pour ${member.name}`}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </CardContent>
     </Card>
   );
@@ -191,6 +262,8 @@ function AddMemberDialog() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<string>(MEMBER_TYPES.CONJOINT);
+  // Sécurité des enfants — date de naissance (sortie accompagnée).
+  const [dateNaissance, setDateNaissance] = useState("");
   const [loading, setLoading] = useState(false);
   const [credentials, setCredentials] = useState<{
     name: string;
@@ -212,7 +285,13 @@ function AddMemberDialog() {
       const data = await callApi("/api/app/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), phone: phone.trim(), type, civility }),
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          type,
+          civility,
+          ...(type === MEMBER_TYPES.ENFANT && dateNaissance ? { dateNaissance } : {}),
+        }),
       });
       toast.success(`${name.trim()} a été ajouté au logement.`);
       setOpen(false);
@@ -223,6 +302,7 @@ function AddMemberDialog() {
       setName("");
       setPhone("");
       setType(MEMBER_TYPES.CONJOINT);
+      setDateNaissance("");
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Ajout impossible.");
@@ -289,6 +369,22 @@ function AddMemberDialog() {
               </SelectContent>
             </Select>
           </div>
+          {type === MEMBER_TYPES.ENFANT ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="member-birth">Date de naissance (sécurité sortie accompagnée)</Label>
+              <Input
+                id="member-birth"
+                type="date"
+                value={dateNaissance}
+                onChange={(e) => setDateNaissance(e.target.value)}
+                max={new Date().toISOString().slice(0, 10)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Tant que l&apos;enfant n&apos;a pas l&apos;âge, sa sortie seule est bloquée à la guérite : elle sera
+                autorisée uniquement avec un adulte du logement ou votre personnel de maison.
+              </p>
+            </div>
+          ) : null}
         </div>
         <DialogFooter>
           <DialogClose asChild>

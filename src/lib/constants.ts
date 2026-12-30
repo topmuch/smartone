@@ -87,6 +87,7 @@ export const NOTIFICATION_TYPES = {
   MARKETPLACE: "MARKETPLACE",
   COMMUNITY: "COMMUNITY",
   MAISON: "MAISON",
+  VISITEUR: "VISITEUR",
 } as const;
 
 export const STAFF_TYPES = {

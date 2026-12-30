@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Megaphone,
   ReceiptText,
+  ScrollText,
   Shield,
   ShieldAlert,
   ShoppingBag,
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { href: "/manager/marketplace", label: "Marketplace", icon: ShoppingBag, exact: false },
   { href: "/manager/community", label: "Communauté", icon: CalendarDays, exact: false },
   { href: "/manager/security", label: "Sécurité", icon: ShieldAlert, exact: false },
+  { href: "/manager/main-courante", label: "Main courante", icon: ScrollText, exact: false },
   { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
 ] as const;

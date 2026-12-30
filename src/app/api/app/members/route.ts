@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   }
   const logement = primary.logement;
 
-  let body: { name?: string; phone?: string; type?: string; civility?: string };
+  let body: { name?: string; phone?: string; type?: string; civility?: string; dateNaissance?: string };
   try {
     body = await request.json();
   } catch {
@@ -30,6 +30,20 @@ export async function POST(request: Request) {
   const rawPhone = (body.phone ?? "").trim();
   const type = body.type ?? MEMBER_TYPES.CONJOINT;
   const civility = body.civility === "MME" || body.civility === "MR" ? body.civility : null;
+  // Sécurité des enfants : date de naissance (règle de sortie accompagnée).
+  const dateNaissance =
+    typeof body.dateNaissance === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.dateNaissance)
+      ? new Date(`${body.dateNaissance}T00:00:00`)
+      : null;
+  if (typeof body.dateNaissance === "string" && body.dateNaissance && !dateNaissance) {
+    return jsonError("Date de naissance invalide.");
+  }
+  if (dateNaissance && Number.isNaN(dateNaissance.getTime())) {
+    return jsonError("Date de naissance invalide.");
+  }
+  if (dateNaissance && dateNaissance.getTime() > Date.now()) {
+    return jsonError("La date de naissance ne peut pas être dans le futur.");
+  }
 
   if (name.length < 2) {
     return jsonError("Indiquez le nom du membre (2 caractères minimum).");
@@ -65,7 +79,13 @@ export async function POST(request: Request) {
   }
 
   const membership = await db.logementMember.create({
-    data: { userId: target.id, logementId: logement.id, type, isPrimary: false },
+    data: {
+      userId: target.id,
+      logementId: logement.id,
+      type,
+      isPrimary: false,
+      ...(dateNaissance ? { dateNaissance } : {}),
+    },
     include: { user: true },
   });
 
@@ -127,5 +147,59 @@ export async function DELETE(request: Request) {
     ok: true,
     removedName: membership.user.name,
     note: "Le compte SmartOne du membre est conservé.",
+  });
+}
+
+/** PATCH /api/app/members — met à jour la sortie seule d'un enfant
+ *  (sécurité : sortie accompagnée) et sa date de naissance.
+ *  Résident principal uniquement. */
+export async function PATCH(request: Request) {
+  const { user, error } = await requireApiUser(["RESIDENT"]);
+  if (error) return error;
+
+  const primary = await resolvePrimaryMembership(user.id);
+  if (!primary) {
+    return jsonError("Seul le résident principal peut modifier les règles de sortie.", 403);
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    memberId?: string;
+    dateNaissance?: string | null;
+    sortieSeuleAutorisee?: boolean;
+  } | null;
+  const memberId = typeof body?.memberId === "string" ? body.memberId : "";
+  if (!memberId) return jsonError("Identifiant du membre manquant.");
+
+  const membership = await db.logementMember.findUnique({ where: { id: memberId } });
+  if (!membership || membership.logementId !== primary.logementId) {
+    return jsonError("Membre introuvable dans votre logement.", 404);
+  }
+
+  const data: { dateNaissance?: Date | null; sortieSeuleAutorisee?: boolean } = {};
+  if (body?.dateNaissance !== undefined) {
+    if (body.dateNaissance === null || body.dateNaissance === "") {
+      data.dateNaissance = null;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(body.dateNaissance)) {
+      const d = new Date(`${body.dateNaissance}T00:00:00`);
+      if (Number.isNaN(d.getTime()) || d.getTime() > Date.now()) {
+        return jsonError("Date de naissance invalide.");
+      }
+      data.dateNaissance = d;
+    } else {
+      return jsonError("Date de naissance invalide (format AAAA-MM-JJ attendu).");
+    }
+  }
+  if (typeof body?.sortieSeuleAutorisee === "boolean") {
+    data.sortieSeuleAutorisee = body.sortieSeuleAutorisee;
+  }
+  if (Object.keys(data).length === 0) return jsonError("Aucune modification fournie.");
+
+  await db.logementMember.update({ where: { id: memberId }, data });
+
+  return jsonOk({
+    ok: true,
+    note: data.sortieSeuleAutorisee
+      ? "Sortie seule AUTORISÉE pour ce membre — la guérite appliquera la nouvelle règle."
+      : "Sortie seule BLOQUÉE pour ce membre — la guérite appliquera la nouvelle règle.",
   });
 }

@@ -31,6 +31,7 @@ model Residence {
   sondages           Sondage[]
   securiteEvenements SecuriteEvenement[]
   commandes          Commande[]
+  visiteursSansQr    VisiteurSansQr[]
 }
 
 model Logement {
@@ -74,6 +75,7 @@ model Logement {
   sejours              Sejour[]
   vehicules            Vehicule[]
   sondageVotes         SondageVote[]
+  visiteursSansQr      VisiteurSansQr[]
 
   @@index([residenceId])
 }
@@ -160,6 +162,9 @@ model LogementMember {
   logement   Logement @relation(fields: [logementId], references: [id])
   type       String   @default("RESIDENT")
   isPrimary  Boolean  @default(false) // résident principal uniquement
+  // Sécurité des enfants — règle de sortie accompagnée :
+  dateNaissance         DateTime? // « il n'en a pas l'âge » : mineur tant que < 18 ans
+  sortieSeuleAutorisee  Boolean  @default(false) // sortie sans accompagnant autorisée par les parents
   createdAt  DateTime @default(now())
 
   @@unique([userId, logementId])
@@ -234,6 +239,33 @@ model Invitation {
   sejours    Sejour[]
 
   @@index([logementId, status])
+}
+
+// Registre des visiteurs sans smartphone : le gardien enregistre le passage à
+// la guérite, le propriétaire valide (ou refuse) depuis la PWA en temps réel.
+// La décision du propriétaire est instantanée (notification push au gardien).
+model VisiteurSansQr {
+  id              String    @id @default(cuid())
+  residenceId     String
+  residence       Residence @relation(fields: [residenceId], references: [id])
+  logementId      String
+  logement        Logement  @relation(fields: [logementId], references: [id])
+  name            String // identité du visiteur saisie par le gardien
+  phone           String? // téléphone facultatif (rappel WhatsApp du gardien)
+  type            String    @default("GUEST") // GUEST | DELIVERY | ARTISAN
+  motif           String? // raison de la visite (texte libre)
+  status          String    @default("PENDING") // PENDING | APPROVED | REFUSED | ENTERED
+  guardId         String? // gardien ayant enregistré la demande
+  guardName       String?
+  validatedById   String? // propriétaire ayant tranché
+  validatedByName String?
+  validatedAt     DateTime?
+  enteredAt       DateTime? // entrée réellement enregistrée par le gardien
+  scanId          String? // scan lié (main courante)
+  createdAt       DateTime  @default(now())
+
+  @@index([residenceId, status, createdAt])
+  @@index([logementId, createdAt])
 }
 
 // Catégorie : ARTISAN | ADDRESS | DOCTOR | PHARMACY

@@ -34,6 +34,7 @@ import { runSweep } from "@/lib/sweep";
 import { morningSummaryFor } from "@/lib/assistant";
 import { hasOtherProductContexts } from "@/core/contexts";
 import { pickDutyPharmacy } from "./duty-pharmacy";
+import VisiteursEnAttente from "./visiteurs-en-attente";
 import { SosButton } from "./sos-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
@@ -152,6 +153,9 @@ export default async function AccueilPage() {
           </div>
         </div>
       </section>
+
+      {/* Visiteurs sans QR — validation instantanée (le gardien enregistre, le propriétaire tranche) */}
+      <VisiteursEnAttente />
 
       {/* Multi-produits : discret changement d'espace si le compte a aussi une école / un commerce */}
       {hasOtherSpaces && (

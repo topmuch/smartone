@@ -13,10 +13,13 @@ import {
   ShieldCheck,
   Store,
   UserRound,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { buildVoiceGreetingBusiness, speakFrench } from "@/lib/speech";
 import { cn, formatDate, formatDuree, formatTime } from "@/lib/utils";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 
@@ -40,6 +43,8 @@ type PointageReponse =
       retardMinutes: number | null;
       horsHoraire: boolean;
       alerts: string[];
+      /** Annonce vocale — nom + civilité du compte employé (Smart Business). */
+      personne?: { nom: string; civility: string | null } | null;
     }
   | { status: "REFUSED"; reasonCode: string; reason: string };
 
@@ -124,6 +129,54 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
   useEffect(() => {
     void resolveBoutique(initialU, initialCode);
   }, [resolveBoutique, initialU, initialCode]);
+
+  // Annonce vocale du pointage — préférence conservée sur l'appareil de
+  // l'employé (même clé que la guérite cité et le poste vigile école).
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  useEffect(() => {
+    const saved = window.localStorage.getItem("smartone-voice");
+    if (saved === "off") setVoiceEnabled(false);
+    window.speechSynthesis?.getVoices();
+  }, []);
+
+  function toggleVoice() {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("smartone-voice", next ? "on" : "off");
+      if (next) {
+        // La première utterance doit suivre un geste utilisateur (iOS/Chrome).
+        speakFrench("Assistant vocal activé. Bonjour !");
+      } else {
+        window.speechSynthesis?.cancel();
+      }
+      return next;
+    });
+  }
+
+  // « Bonjour Madame Niang, bonne journée ! » à l'entrée,
+  // « Bonsoir Madame Niang, bonne soirée ! » à la sortie du soir.
+  useEffect(() => {
+    if (!result || result.status !== "ACCEPTED" || !voiceEnabled) return;
+    const nom = result.personne?.nom ?? "";
+    const civility = result.personne?.civility ?? null;
+    const t = window.setTimeout(() => {
+      if (nom) {
+        speakFrench(buildVoiceGreetingBusiness({ nom, civility, direction: result.direction }));
+      } else {
+        const evening = new Date().getHours() >= 18 || new Date().getHours() < 5;
+        speakFrench(
+          result.direction === "ENTRY"
+            ? evening
+              ? "Bonsoir !"
+              : "Bonjour, bienvenue !"
+            : evening
+              ? "Bonne soirée !"
+              : "Bonne journée !"
+        );
+      }
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [result, voiceEnabled]);
 
   // ─── Caméra ──────────────────────────────────────────────────
   const stopCamera = useCallback(() => {
@@ -285,6 +338,20 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
               <h1 className="truncate text-base font-extrabold leading-tight">Pointage — {boutique?.uniteName}</h1>
               <p className="truncate text-xs text-muted-foreground">{formatDate(result.status === "ACCEPTED" ? result.heureIso : new Date().toISOString())}</p>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={toggleVoice}
+              aria-pressed={voiceEnabled}
+              aria-label={voiceEnabled ? "Désactiver l'annonce vocale" : "Activer l'annonce vocale"}
+              className={cn(
+                "h-10 w-10 border-stone-200 text-stone-400",
+                voiceEnabled && "border-emerald-300 bg-emerald-50 text-emerald-700"
+              )}
+            >
+              {voiceEnabled ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
+            </Button>
             <LogoutIconButton
               label="Se déconnecter"
               className="text-stone-400 hover:bg-red-50 hover:text-red-600"
@@ -353,6 +420,20 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
             <h1 className="truncate text-base font-extrabold leading-tight">Pointage Smart Business</h1>
             <p className="truncate text-xs text-muted-foreground">Boutique reconnue via le QR scanné</p>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={toggleVoice}
+            aria-pressed={voiceEnabled}
+            aria-label={voiceEnabled ? "Désactiver l'annonce vocale" : "Activer l'annonce vocale"}
+            className={cn(
+              "h-10 w-10 border-stone-200 text-stone-400",
+              voiceEnabled && "border-emerald-300 bg-emerald-50 text-emerald-700"
+            )}
+          >
+            {voiceEnabled ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
+          </Button>
           <LogoutIconButton
             label="Se déconnecter"
             className="text-stone-400 hover:bg-red-50 hover:text-red-600"

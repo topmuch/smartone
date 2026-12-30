@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { timeAgo } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import VisiteursEnAttente from "../visiteurs-en-attente";
 
 type NotificationRow = {
   id: string;
@@ -123,6 +124,9 @@ export default function NotificationsPage() {
           Tout marquer comme lu
         </Button>
       </div>
+
+      {/* Visiteurs sans QR — validation instantanée du propriétaire */}
+      <VisiteursEnAttente />
 
       {loading ? (
         <div className="flex flex-col gap-3">

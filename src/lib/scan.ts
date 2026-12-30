@@ -23,10 +23,21 @@ export type ScanResult = {
 
 const AVATAR_COLORS = ["#065f46", "#b45309", "#7c2d12", "#4c1d95", "#155e75", "#9d174d"];
 
+/** Âge en années révolues à partir d'une date de naissance. */
+function ageOf(dateNaissance: Date): number {
+  const now = new Date();
+  let age = now.getFullYear() - dateNaissance.getFullYear();
+  const m = now.getMonth() - dateNaissance.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < dateNaissance.getDate())) age -= 1;
+  return age;
+}
+
 /**
  * Traite un scan gardien : QR personnel (SMART1|M:...), QR invitation (SMART1|I:...) ou code brut.
  * Enregistre le scan en base, déclenche les alertes réelles :
- *  - Alerte "Enfant rentré" → parents
+ *  - Alerte "Enfant rentré" → parents (immédiate, dès que l'enfant passe le portail)
+ *  - Règle de sortie accompagnée : un enfant sans l'âge ne sort JAMAIS seul →
+ *    sortie bloquée + liste des accompagnants autorisés + alerte aux parents
  *  - Mode Absent actif → alerte sécurité + résidents
  */
 export async function processScan(params: {
@@ -98,6 +109,68 @@ export async function processScan(params: {
         scanId: scanRefused.id,
       };
     }
+    // ── Règle de sortie accompagnée (sécurité des enfants) ──
+    // Un enfant qui scanne son badge pour SORTIR SEUL alors qu'il n'en a pas
+    // l'âge (mineur, ou sortie seule non autorisée par les parents) : la sortie
+    // est BLOQUÉE, le gardien voit la liste des accompagnants autorisés
+    // (« Sortie autorisée uniquement avec M. Diallo ou Nounou Fatou ») et les
+    // parents reçoivent une alerte immédiate.
+    if (membership.type === MEMBER_TYPES.ENFANT && direction === "EXIT") {
+      const age = membership.dateNaissance ? ageOf(membership.dateNaissance) : null;
+      const peutSortirSeul = membership.sortieSeuleAutorisee || (age !== null && age >= 18);
+      if (!peutSortirSeul) {
+        // Accompagnants autorisés : adultes du logement + personnel de maison.
+        const accompagnants = await db.logementMember.findMany({
+          where: {
+            logementId: logement.id,
+            type: { in: [MEMBER_TYPES.RESIDENT, MEMBER_TYPES.CONJOINT, MEMBER_TYPES.PERSONNEL] },
+          },
+          include: { user: { select: { name: true, civility: true } } },
+        });
+        const noms = accompagnants.map((a) => {
+          const civ = a.user.civility === "MME" ? "Mme " : a.user.civility === "MR" ? "M. " : "";
+          return `${civ}${a.user.name}`;
+        });
+        const liste = noms.length > 0
+          ? noms.slice(0, 4).join(", ").replace(/, ([^,]*)$/, " ou $1")
+          : "un adulte du logement";
+        const scanBloque = await db.scan.create({
+          data: {
+            logementId: logement.id,
+            userId: user.id,
+            personName: user.name,
+            personType: "MEMBER",
+            direction,
+            result: "DENIED",
+            scannedById: guardId,
+            scannedByName: guardName,
+          },
+        });
+        const heureLabel = now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        await notifyUsers({
+          userIds: await primaryUserIdsOfLogement(logement.id),
+          title: "Tentative de sortie bloquée",
+          body: `${user.name} a tenté de SORTIR SEUL(E) à ${heureLabel} — sortie bloquée par la guérite. Sortie autorisée uniquement avec ${liste}.`,
+          type: "SECURITY",
+        });
+        return {
+          ...base,
+          kind: "member",
+          personName: user.name,
+          civility: user.civility,
+          logementName: logement.name,
+          residenceName: logement.residence.name,
+          neighborhood: logement.residence.neighborhood,
+          status: "DENIED",
+          reason: `Sortie autorisée uniquement avec ${liste}.`,
+          alerts: [
+            `Enfant sans autorisation de sortie seule${age !== null ? ` (${age} ans)` : ""} — parents alertés.`,
+          ],
+          scanId: scanBloque.id,
+        };
+      }
+    }
+
     const scan = await db.scan.create({
       data: {
         logementId: logement.id,
@@ -113,15 +186,17 @@ export async function processScan(params: {
 
     const alerts: string[] = [];
 
-    // Alerte "Enfant rentré" → parents (résidents principaux)
+    // Alerte "Enfant rentré" IMMÉDIATE → parents (résidents principaux) :
+    // dès que l'enfant rentre de l'école et passe le portail, Web Push réel.
     if (membership.type === MEMBER_TYPES.ENFANT && direction === "ENTRY") {
+      const ef = user.civility === "MME" ? "e" : ""; // accord rentré(e)
       await notifyUsers({
         userIds: await primaryUserIdsOfLogement(logement.id),
         title: "Enfant rentré",
-        body: `${user.name} vient de rentrer à la maison (${logement.name}). Scan à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} par la guérite.`,
+        body: `${user.name} est rentré${ef} de l'école et vient de passer le portail (${logement.name}) — scan à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} par la guérite.`,
         type: "CHILD_HOME",
       });
-      alerts.push("Alerte enfant envoyée aux parents");
+      alerts.push(`Alerte enfant envoyée aux parents (${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })})`);
     }
 
     // Mode Absent actif → toute entrée déclenche une alerte sécurité + résidents
@@ -691,6 +766,9 @@ export async function presenceOfMembers(logementId: string) {
       status: last ? (last.direction === "ENTRY" ? "HOME" : "AWAY") : "UNKNOWN",
       lastScanAt: last?.createdAt.toISOString() ?? null,
       lastDirection: last?.direction ?? null,
+      // Sécurité des enfants — sortie accompagnée :
+      dateNaissance: member.dateNaissance?.toISOString() ?? null,
+      sortieSeuleAutorisee: member.sortieSeuleAutorisee,
     };
   });
 }

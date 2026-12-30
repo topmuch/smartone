@@ -66,3 +66,55 @@ export function buildVoiceGreeting(result: GreetingInput): string {
   if (!who) return evening ? "Bonne soirée !" : "Bonne journée !";
   return evening ? `Bonne soirée ${who} !` : `Bonne journée ${who} !`;
 }
+
+// ─────────────────────────────────────────────────────────────
+// Smart School — accueil vocal des élèves à la guérite de l'école.
+// Exemple : « Bonjour Mademoiselle Diop, bonne journée ! » à l'entrée,
+// « Bonsoir Mademoiselle Diop, bon retour ! » à la sortie du soir.
+// ─────────────────────────────────────────────────────────────
+
+type SchoolGreetingInput = {
+  firstName: string;
+  lastName: string;
+  sexe: "M" | "F";
+  direction: "ENTRY" | "EXIT";
+  status: "ACCEPTED" | "REFUSED" | "ATTENTE_TUTEUR";
+};
+
+export function buildVoiceGreetingSchool(result: SchoolGreetingInput): string {
+  const hour = new Date().getHours();
+  const evening = hour >= 18 || hour < 5;
+  const who = `${result.sexe === "F" ? "Mademoiselle" : "Monsieur"} ${result.lastName}`;
+
+  if (result.status === "REFUSED") return "Accès refusé.";
+  if (result.status === "ATTENTE_TUTEUR") return "Attente du tuteur.";
+  if (result.direction === "ENTRY") {
+    return evening ? `Bonsoir ${who} !` : `Bonjour ${who}, bonne journée !`;
+  }
+  return evening ? `Bonsoir ${who}, bon retour !` : `Bon retour ${who} !`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Smart Business — accueil vocal du pointage boutique.
+// Exemple : « Bonjour Madame Niang, bonne journée ! » le matin,
+// « Bonsoir Madame Niang, bonne soirée ! » le soir.
+// ─────────────────────────────────────────────────────────────
+
+type BusinessGreetingInput = {
+  nom: string;
+  civility: string | null;
+  direction: "ENTRY" | "EXIT";
+};
+
+export function buildVoiceGreetingBusiness(result: BusinessGreetingInput): string {
+  const hour = new Date().getHours();
+  const evening = hour >= 18 || hour < 5;
+  const civility =
+    result.civility === "MME" ? "Madame " : result.civility === "MR" ? "Monsieur " : "";
+  const who = `${civility}${result.nom}`;
+
+  if (result.direction === "ENTRY") {
+    return evening ? `Bonsoir ${who} !` : `Bonjour ${who}, bonne journée !`;
+  }
+  return evening ? `Bonsoir ${who}, bonne soirée !` : `Bonne journée ${who} !`;
+}
