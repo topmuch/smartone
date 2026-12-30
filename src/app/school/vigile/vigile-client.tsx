@@ -62,6 +62,8 @@ type ScanApiResponse = {
   eleve?: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string; sortieAutonome?: boolean } | null;
   jour?: { entreeAt: string | null; sortieAt: string | null };
   tuteurs?: { id: string; name: string; phone: string; relation: string; photoUrl: string; peutRecuperer: boolean }[];
+  /** Règle 18 — liste fusionnée : tuteurs + personnes autorisées à récupérer. */
+  personnes?: PersonneRecup[];
   abonnement?: { type: string; mois: string | null } | null;
   repasAt?: string;
   bus?: { id: string; name: string } | null;
@@ -71,6 +73,8 @@ type ScanApiResponse = {
   error?: string;
 };
 
+type PersonneRecup = { type: "TUTEUR" | "AUTORISE"; id: string; name: string; relation: string; photoUrl: string };
+
 type SessionLog = {
   key: number;
   time: string;
@@ -79,7 +83,7 @@ type SessionLog = {
   status: "ACCEPTED" | "REFUSED" | "ATTENTE_TUTEUR";
 };
 
-type PendingExit = { eleveId: string; eleveName: string; tuteurs: NonNullable<ScanApiResponse["tuteurs"]> };
+type PendingExit = { eleveId: string; eleveName: string; personnes: PersonneRecup[] };
 
 const SCAN_THROTTLE_MS = 2500;
 
@@ -95,10 +99,14 @@ export default function VigileClient() {
   const [buses, setBuses] = useState<{ id: string; name: string }[]>([]);
   const [busId, setBusId] = useState("");
   const [pending, setPending] = useState<PendingExit | null>(null);
-  // Validation de remise : le gardien sélectionne la photo de la personne
-  // présente devant lui, puis confirme (double scan sécurisé).
-  const [remiseTuteur, setRemiseTuteur] = useState<NonNullable<ScanApiResponse["tuteurs"]>[number] | null>(null);
+  // Validation de remise (règle 18) : le gardien sélectionne la PHOTO de la
+  // personne (tuteur ou personne autorisée) présente devant lui, puis confirme.
+  const [remiseTuteur, setRemiseTuteur] = useState<PersonneRecup | null>(null);
   const [remiseBusy, setRemiseBusy] = useState(false);
+  // Alerte rouge (règle 18) : personne NON autorisée à récupérer l'élève.
+  const [alerteRouge, setAlerteRouge] = useState(false);
+  const [alerteNom, setAlerteNom] = useState("");
+  const [alerteBusy, setAlerteBusy] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -235,7 +243,16 @@ export default function VigileClient() {
         pushLog({ label, detail, status: data.status });
 
         if (data.status === "ATTENTE_TUTEUR" && data.eleve) {
-          setPending({ eleveId: data.eleve.id, eleveName: `${data.eleve.firstName} ${data.eleve.lastName}`, tuteurs: data.tuteurs ?? [] });
+          const personnes: PersonneRecup[] =
+            data.personnes ??
+            (data.tuteurs ?? []).map((t) => ({
+              type: "TUTEUR" as const,
+              id: t.id,
+              name: t.name,
+              relation: t.relation,
+              photoUrl: t.photoUrl,
+            }));
+          setPending({ eleveId: data.eleve.id, eleveName: `${data.eleve.firstName} ${data.eleve.lastName}`, personnes });
         }
         if (data.status === "ACCEPTED") setPending(null);
       } catch {
@@ -335,18 +352,20 @@ export default function VigileClient() {
     toast.info("Sortie en attente annulée.");
   }
 
-  /** Validation de remise : sortie finalisée pour le tuteur choisi par le gardien. */
+  /** Validation de remise : sortie finalisée pour la personne (tuteur ou
+   *  personne autorisée — règle 18) choisie par le gardien. */
   async function validateRemise() {
     if (!pending || !remiseTuteur || remiseBusy) return;
     setRemiseBusy(true);
     try {
+      const prefix = remiseTuteur.type === "TUTEUR" ? "TUT" : "AUT";
       const res = await fetch("/api/school/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orgId,
           direction: "EXIT",
-          code: `TUT-${remiseTuteur.id}`,
+          code: `${prefix}-${remiseTuteur.id}`,
           eleveId: pending.eleveId,
           method: "MANUEL",
         }),
@@ -364,7 +383,7 @@ export default function VigileClient() {
         label: pending.eleveName,
         detail:
           data.status === "ACCEPTED"
-            ? `Sortie confirmée — remise à ${remiseTuteur.name}`
+            ? `Sortie confirmée — remise à ${remiseTuteur.name} (${remiseTuteur.type === "TUTEUR" ? "tuteur" : "personne autorisée"})`
             : (data.reason ?? "Refusé"),
         status: data.status,
       });
@@ -374,6 +393,45 @@ export default function VigileClient() {
       toast.error("Erreur réseau — vérifiez la connexion du téléphone.");
     } finally {
       setRemiseBusy(false);
+    }
+  }
+
+  /** Règle 18 — alerte rouge : la personne présente n'est PAS dans la liste.
+   *  Sortie NON validée, directeur + parents alertés, journal REFUSED. */
+  async function declencherAlerteRouge() {
+    if (!pending || alerteBusy) return;
+    setAlerteBusy(true);
+    try {
+      const res = await fetch("/api/school/alerte-recuperateur", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, eleveId: pending.eleveId, nomDeclare: alerteNom.trim() || undefined }),
+      });
+      const data = (await res.json().catch(() => null)) as { status?: string; reason?: string; error?: string } | null;
+      if (!res.ok || !data?.status) {
+        toast.error(data?.error ?? "Envoi de l'alerte impossible");
+        return;
+      }
+      setResult({
+        status: "REFUSED",
+        reason: data.reason ?? "Récupérateur non autorisé — sortie bloquée, directeur et parents alertés",
+        eleve: { id: pending.eleveId, firstName: pending.eleveName, lastName: "", photoUrl: null, classeName: "", carteCode: "" },
+        alerts: ["Directeur et parents alertés — la sortie n'est pas validée"],
+      });
+      setResultDirection("EXIT");
+      resultOpenRef.current = true;
+      pushLog({
+        label: pending.eleveName,
+        detail: `ALERTE — récupérateur non autorisé${alerteNom.trim() ? ` : ${alerteNom.trim()}` : ""}`,
+        status: "REFUSED",
+      });
+      setPending(null);
+      setAlerteRouge(false);
+      setAlerteNom("");
+    } catch {
+      toast.error("Erreur réseau — vérifiez la connexion du téléphone.");
+    } finally {
+      setAlerteBusy(false);
     }
   }
 
@@ -561,8 +619,8 @@ export default function VigileClient() {
               Annuler
             </Button>
           </div>
-          <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Tuteurs autorisés">
-            {pending.tuteurs.map((t) => (
+          <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Personnes autorisées">
+            {pending.personnes.map((t) => (
               <li key={t.id}>
                 <button
                   type="button"
@@ -598,7 +656,7 @@ export default function VigileClient() {
               />
               <p className="text-base font-bold">{remiseTuteur.name}</p>
               <p className="text-xs text-muted-foreground">
-                {remiseTuteur.relation} · {remiseTuteur.phone}
+                {remiseTuteur.relation} · {remiseTuteur.type === "TUTEUR" ? "tuteur légal" : "personne autorisée"}
               </p>
             </div>
           ) : null}
@@ -613,6 +671,38 @@ export default function VigileClient() {
             >
               {remiseBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
               Valider la remise
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Alerte rouge (règle 18) : récupérateur hors liste */}
+      <Dialog open={alerteRouge} onOpenChange={(v) => !alerteBusy && setAlerteRouge(v)}>
+        <DialogContent className="max-w-sm border-red-300">
+          <DialogHeader>
+            <DialogTitle className="text-red-800">Personne non autorisée ?</DialogTitle>
+            <DialogDescription>
+              L&apos;alerte part immédiatement au directeur et aux parents, et la sortie reste bloquée. Inscrivez le nom de
+              la personne si vous le connaissez (facultatif).
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={alerteNom}
+            onChange={(e) => setAlerteNom(e.target.value)}
+            placeholder="Nom de la personne (facultatif)"
+            aria-label="Nom de la personne non autorisée"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAlerteRouge(false)} disabled={alerteBusy}>
+              Retour
+            </Button>
+            <Button
+              onClick={() => void declencherAlerteRouge()}
+              disabled={alerteBusy}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              {alerteBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldX className="size-4" aria-hidden="true" />}
+              Déclencher l&apos;alerte
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -748,9 +838,14 @@ export default function VigileClient() {
           direction={resultDirection}
           mode={pending ? "standard" : mode}
           onClose={closeResult}
-          onSelectTuteur={(t) => {
+          onSelectPersonne={(t) => {
             closeResult();
             setRemiseTuteur(t);
+          }}
+          onAlerteRouge={() => {
+            closeResult();
+            setAlerteNom("");
+            setAlerteRouge(true);
           }}
         />
       ) : null}
@@ -763,13 +858,15 @@ function ResultScreen({
   direction,
   mode,
   onClose,
-  onSelectTuteur,
+  onSelectPersonne,
+  onAlerteRouge,
 }: {
   result: ScanApiResponse;
   direction: Direction;
   mode: Mode;
   onClose: () => void;
-  onSelectTuteur: (t: NonNullable<ScanApiResponse["tuteurs"]>[number]) => void;
+  onSelectPersonne: (t: PersonneRecup) => void;
+  onAlerteRouge: () => void;
 }) {
   useEffect(() => {
     if (result.status === "ACCEPTED") {
@@ -900,29 +997,65 @@ function ResultScreen({
             </p>
           ) : null}
 
-          {result.status === "ATTENTE_TUTEUR" && result.tuteurs ? (
-            <div className="mt-3 w-full rounded-xl bg-white p-3 ring-1 ring-amber-200">
-              <p className="mb-2 text-center text-sm font-bold text-amber-900">Tuteurs autorisés — vérifiez la personne</p>
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {result.tuteurs.map((t) => (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTuteur(t)}
-                      className="flex w-full flex-col items-center rounded-lg bg-amber-50 p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
-                      aria-label={`Valider la remise à ${t.name}`}
-                    >
-                      <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-amber-200" />
-                      <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
-                      <p className="text-[10px] text-stone-500">{t.relation}</p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-center text-xs font-bold text-amber-800">
-                Sortie bloquée : touchez la photo de la personne présente devant vous (ou scannez son QR TUT-…).
-              </p>
-            </div>
+          {result.status === "ATTENTE_TUTEUR" ? (
+            (() => {
+              const personnes: PersonneRecup[] =
+                result.personnes ??
+                (result.tuteurs ?? []).map((t) => ({
+                  type: "TUTEUR" as const,
+                  id: t.id,
+                  name: t.name,
+                  relation: t.relation,
+                  photoUrl: t.photoUrl,
+                }));
+              return (
+                <div className="mt-3 w-full rounded-xl bg-white p-3 ring-1 ring-amber-200">
+                  <p className="mb-2 text-center text-sm font-bold text-amber-900">
+                    Personnes autorisées à récupérer — vérifiez la photo
+                  </p>
+                  {personnes.length > 0 ? (
+                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {personnes.map((p) => (
+                        <li key={`${p.type}-${p.id}`}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectPersonne(p)}
+                            className="flex w-full flex-col items-center rounded-lg bg-amber-50 p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
+                            aria-label={`Valider la remise à ${p.name}`}
+                          >
+                            <img
+                              src={p.photoUrl}
+                              alt={`Photo de ${p.name}`}
+                              className="size-20 rounded-full object-cover ring-1 ring-amber-200"
+                            />
+                            <p className="mt-1 truncate text-xs font-bold">{p.name}</p>
+                            <p className="text-[10px] text-stone-500">
+                              {p.relation} · {p.type === "TUTEUR" ? "tuteur" : "autorisée"}
+                            </p>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-center text-sm font-medium text-red-700">
+                      Aucune personne autorisée enregistrée pour cet élève.
+                    </p>
+                  )}
+                  <p className="mt-2 text-center text-xs font-bold text-amber-800">
+                    Sortie bloquée : touchez la photo de la personne présente devant vous.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={onAlerteRouge}
+                    className="mt-2 h-11 w-full bg-red-600 text-base font-bold text-white hover:bg-red-700"
+                    aria-label="Alerter : personne non autorisée"
+                  >
+                    <ShieldX className="size-4" aria-hidden="true" />
+                    Personne NON autorisée — alerter
+                  </Button>
+                </div>
+              );
+            })()
           ) : null}
 
           {result.alerts && result.alerts.length > 0 ? (

@@ -9,7 +9,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
-import { requireMembre, notifyOrgMembers } from "@/core/org";
+import { requireMembre, notifyOrgMembers, parseOrgConfig } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
 import {
   closeAlerteOnArrivee,
@@ -18,6 +18,7 @@ import {
   jourStateForEleves,
   sortieModeOfClasse,
   relationLabel,
+  notifyTuteursWhatsApp,
 } from "@/core/school";
 
 type ScanResponse = {
@@ -33,6 +34,8 @@ type ScanResponse = {
   } | null;
   jour: { entreeAt: string | null; sortieAt: string | null };
   tuteurs?: { id: string; name: string; phone: string; relation: string; photoUrl: string; peutRecuperer: boolean }[];
+  /** Liste fusionnée (règle 18) : tuteurs + personnes autorisées à récupérer. */
+  personnes?: { type: "TUTEUR" | "AUTORISE"; id: string; name: string; relation: string; photoUrl: string }[];
   alerts: string[];
 };
 
@@ -85,39 +88,52 @@ export async function POST(request: Request) {
 
   const today = dakarDateStr();
 
-  // ── FORME B — QR tuteur « TUT-<tuteurId> » : finalise une sortie ──
-  if (code.toUpperCase().startsWith("TUT-")) {
-    if (direction !== "EXIT") return jsonError("Le QR tuteur finalise une sortie : direction EXIT attendue", 400);
-    const tuteurId = code.slice(4).trim();
-    const tuteur = await db.tuteur.findUnique({
-      where: { id: tuteurId },
-      include: { eleve: { include: { classe: true } } },
-    });
-    if (!tuteur || tuteur.eleve.organisationId !== orgId) {
-      return jsonError("Tuteur introuvable dans cette école", 404);
+  // ── FORME B — QR remise « TUT-<tuteurId> » ou « AUT-<personneAutoriseeId> » :
+  // finalise une sortie TUTEUR_REQUIS (règle 18 : la personne est obligatoirement
+  // dans la liste des personnes autorisées de l'élève).
+  const upperCode = code.toUpperCase();
+  if (upperCode.startsWith("TUT-") || upperCode.startsWith("AUT-")) {
+    if (direction !== "EXIT") return jsonError("Le QR tuteur/personne autorisée finalise une sortie : direction EXIT attendue", 400);
+    const remiseId = code.slice(4).trim();
+    const typeRecup: "TUTEUR" | "AUTORISE" = upperCode.startsWith("TUT-") ? "TUTEUR" : "AUTORISE";
+    const tuteur = typeRecup === "TUTEUR"
+      ? await db.tuteur.findUnique({
+          where: { id: remiseId },
+          include: { eleve: { include: { classe: true } } },
+        })
+      : null;
+    const personne = typeRecup === "AUTORISE"
+      ? await db.personneAutorisee.findUnique({
+          where: { id: remiseId },
+          include: { eleve: { include: { classe: true } } },
+        })
+      : null;
+    const fiche = typeRecup === "TUTEUR" ? tuteur : personne;
+    if (!fiche || fiche.eleve.organisationId !== orgId) {
+      return jsonError("Personne autorisée introuvable dans cette école", 404);
     }
-    if (!tuteur.eleve.carteActive || tuteur.eleve.statut !== "ACTIF") {
+    if (!fiche.eleve.carteActive || fiche.eleve.statut !== "ACTIF") {
       return jsonOk(
         ok({
           status: "REFUSED",
           reason: "Carte de l'élève désactivée par la direction",
-          eleve: eleveDto(tuteur.eleve),
+          eleve: eleveDto(fiche.eleve),
           alerts: [],
         })
       );
     }
-    const eleveId = typeof body?.eleveId === "string" ? body.eleveId : tuteur.eleveId;
-    if (eleveId !== tuteur.eleveId) {
+    const eleveId = typeof body?.eleveId === "string" ? body.eleveId : fiche.eleveId;
+    if (eleveId !== fiche.eleveId) {
       return jsonOk(
         ok({
           status: "REFUSED",
-          reason: "Ce tuteur ne correspond pas à cet élève",
-          eleve: eleveDto(tuteur.eleve),
+          reason: "Cette personne ne correspond pas à cet élève",
+          eleve: eleveDto(fiche.eleve),
           alerts: [],
         })
       );
     }
-    const eleve = tuteur.eleve;
+    const eleve = fiche.eleve;
     const jourState = (await jourStateForEleves(orgId, [eleve.id], today)).get(eleve.id);
     const pendingEntry = jourState?.entreeAt && (!jourState.sortieAt || jourState.sortieAt < jourState.entreeAt);
     if (!pendingEntry) {
@@ -133,7 +149,7 @@ export async function POST(request: Request) {
         method,
         result: "REFUSED",
         reason: "Aucune sortie en attente pour cet élève",
-        deviceMeta: JSON.stringify({ tuteurId: tuteur.id, tuteurName: tuteur.name }),
+        deviceMeta: JSON.stringify({ recupType: typeRecup, recupId: fiche.id, recupName: fiche.name }),
       });
       return jsonOk(
         ok({
@@ -145,7 +161,8 @@ export async function POST(request: Request) {
         })
       );
     }
-    if (!tuteur.peutRecuperer) {
+    const autorise = typeRecup === "TUTEUR" ? tuteur?.peutRecuperer !== false : personne?.active !== false;
+    if (!autorise) {
       await appendScan({
         organisationId: orgId,
         uniteId: eleve.classeId,
@@ -157,13 +174,13 @@ export async function POST(request: Request) {
         scannerName: user.name,
         method,
         result: "REFUSED",
-        reason: "Tuteur non autorisé à récupérer cet élève",
-        deviceMeta: JSON.stringify({ tuteurId: tuteur.id, tuteurName: tuteur.name }),
+        reason: "Personne non autorisée à récupérer cet élève",
+        deviceMeta: JSON.stringify({ recupType: typeRecup, recupId: fiche.id, recupName: fiche.name }),
       });
       return jsonOk(
         ok({
           status: "REFUSED",
-          reason: "Tuteur non autorisé à récupérer cet élève",
+          reason: "Personne non autorisée à récupérer cet élève",
           eleve: eleveDto(eleve),
           jour: jourToDto(jourState),
           alerts: [],
@@ -183,20 +200,14 @@ export async function POST(request: Request) {
       scannerName: user.name,
       method,
       result: "ACCEPTED",
-      deviceMeta: JSON.stringify({ tuteurId: tuteur.id, tuteurName: tuteur.name }),
+      deviceMeta: JSON.stringify({ recupType: typeRecup, recupId: fiche.id, recupName: fiche.name, recupRelation: fiche.relation }),
     });
 
-    // Notification aux parents ayant un compte PWA (tuteurs liés à un User).
-    const accountTuteurs = await db.tuteur.findMany({
-      where: { eleveId: eleve.id, userId: { not: null } },
-      select: { userId: true },
-    });
+    // Règle 19 — alerte de sortie aux tuteurs avec heure exacte + récupérateur.
+    const nomEleve = `${eleve.firstName} ${eleve.lastName}`;
     const nowLabel = formatHHhMM(now);
-    await notifyUsersSafe({
-      userIds: accountTuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v)),
-      title: `${eleve.firstName} est sorti à ${nowLabel}`,
-      body: `${eleve.firstName} ${eleve.lastName} a été récupéré par ${tuteur.name} (${relationLabel(tuteur.relation)}) à ${nowLabel}.`,
-    });
+    const titreSortie = `🔵 ${nomEleve} est sorti(e) à ${nowLabel}, récupéré(e) par ${fiche.name}`;
+    await notifierParentsScan(orgId, eleve.id, titreSortie);
 
     return jsonOk(
       ok({
@@ -206,7 +217,7 @@ export async function POST(request: Request) {
           entreeAt: jourState?.entreeAt?.toISOString() ?? null,
           sortieAt: now.toISOString(),
         },
-        alerts: [`Sortie confirmée — récupéré par ${tuteur.name}`],
+        alerts: [`Sortie confirmée — récupéré par ${fiche.name}`],
       })
     );
   }
@@ -217,6 +228,7 @@ export async function POST(request: Request) {
     include: {
       classe: true,
       tuteurs: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+      personnesAutorisees: { where: { active: true }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!eleve) {
@@ -317,6 +329,10 @@ export async function POST(request: Request) {
     });
     // Une alerte « enfant non arrivé » ouverte aujourd'hui ? L'entrée la lève.
     const alerteLevee = await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
+    // Règle 19 — chaque entrée notifie les tuteurs avec l'heure exacte.
+    const nomEleveEntree = `${eleve.firstName} ${eleve.lastName}`;
+    const titreEntree = `✅ ${nomEleveEntree} est arrivé(e) à l'école à ${formatHHhMM(now)}`;
+    await notifierParentsScan(orgId, eleve.id, titreEntree);
     return jsonOk(
       ok({
         status: "ACCEPTED",
@@ -369,7 +385,8 @@ export async function POST(request: Request) {
 
   const sortieMode = sortieModeOfClasse(eleve.classe);
   if (sortieMode === "TUTEUR_REQUIS" && !eleve.sortieAutonome) {
-    const tuteurs = eleve.tuteurs
+    // Règle 18 — liste fusionnée : tuteurs autorisés + personnes autorisées.
+    const tuteursRecup = eleve.tuteurs
       .filter((t) => t.peutRecuperer)
       .map((t) => ({
         id: t.id,
@@ -379,13 +396,27 @@ export async function POST(request: Request) {
         photoUrl: t.photoUrl,
         peutRecuperer: t.peutRecuperer,
       }));
+    const personnes = [
+      ...tuteursRecup.map((t) => ({ type: "TUTEUR" as const, id: t.id, name: t.name, relation: t.relation, photoUrl: t.photoUrl })),
+      ...eleve.personnesAutorisees.map((p) => ({
+        type: "AUTORISE" as const,
+        id: p.id,
+        name: p.name,
+        relation: p.relation,
+        photoUrl: p.photoUrl,
+      })),
+    ];
     return jsonOk(
       ok({
         status: "ATTENTE_TUTEUR",
         eleve: eleveDto(eleve),
         jour: jourToDto(jourState),
-        tuteurs,
-        alerts: tuteurs.length === 0 ? ["Aucun tuteur autorisé — appelez la direction"] : [],
+        tuteurs: tuteursRecup,
+        personnes,
+        alerts:
+          personnes.length === 0
+            ? ["Aucune personne autorisée — appelez la direction"]
+            : [],
       })
     );
   }
@@ -408,16 +439,10 @@ export async function POST(request: Request) {
     deviceMeta: autonome ? JSON.stringify({ remise: "AUTONOME", autorisePar: "PARENT" }) : undefined,
   });
   if (autonome) {
-    // Les parents (comptes PWA) sont informés de la sortie autonome.
-    const accountTuteurs = await db.tuteur.findMany({
-      where: { eleveId: eleve.id, userId: { not: null } },
-      select: { userId: true },
-    });
-    await notifyUsersSafe({
-      userIds: accountTuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v)),
-      title: `${eleve.firstName} est sorti seul à ${formatHHhMM(now)}`,
-      body: `${eleve.firstName} ${eleve.lastName} est parti seul — sortie autonome que vous avez autorisée depuis votre application. Heure : ${formatHHhMM(now)}.`,
-    });
+    // Règle 19 — les parents sont informés de la sortie autonome (heure exacte).
+    const nomEleveSortie = `${eleve.firstName} ${eleve.lastName}`;
+    const titreAutonome = `🔵 ${nomEleveSortie} est sorti(e) seul(e) à ${formatHHhMM(now)} (sortie autonome)`;
+    await notifierParentsScan(orgId, eleve.id, titreAutonome);
   }
   return jsonOk(
     ok({
@@ -467,5 +492,31 @@ async function notifyUsersSafe(opts: { userIds: string[]; title: string; body: s
     await notifyUsers({ ...opts, type: "CHILD_HOME", push: true });
   } catch (e) {
     console.error("[school-scan] notification parents échouée:", e);
+  }
+}
+
+/** Règle 19 — alerte d'entrée/sortie : comptes PWA (in-app + push) pour les
+ *  tuteurs liés à un compte, WhatsApp (fallback SMS) pour les autres.
+ *  Best-effort : jamais d'erreur renvoyée au vigile. */
+async function notifierParentsScan(orgId: string, eleveId: string, titre: string) {
+  try {
+    const tuteurs = await db.tuteur.findMany({
+      where: { eleveId },
+      select: { id: true, userId: true },
+    });
+    const accountIds = tuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v));
+    if (accountIds.length > 0) {
+      await notifyUsersSafe({
+        userIds: accountIds,
+        title: titre,
+        body: `${titre}. Message automatique SmartOne — heure horodatée par le serveur.`,
+      });
+    }
+    const sansCompte = tuteurs.filter((t) => !t.userId).map((t) => t.id);
+    if (sansCompte.length > 0) {
+      await notifyTuteursWhatsApp(eleveId, titre, { onlyIds: sansCompte });
+    }
+  } catch (e) {
+    console.error("[school-scan] alerte parents échouée:", e);
   }
 }

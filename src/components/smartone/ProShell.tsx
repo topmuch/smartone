@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Clock,
   GraduationCap,
   Home,
   LayoutDashboard,
@@ -24,6 +25,7 @@ const SCHOOL_NAV: NavItem[] = [
   { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/school/eleves", label: "Élèves & classes", icon: Users },
   { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils },
+  { href: "/school/horaires", label: "Horaires & alertes", icon: Clock },
   { href: "/school/vigile", label: "Scanner (vigile)", icon: ScanLine },
 ];
 

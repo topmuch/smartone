@@ -1238,6 +1238,7 @@ model Eleve {
   notes            String?
   createdAt        DateTime             @default(now())
   tuteurs          Tuteur[]
+  personnesAutorisees PersonneAutorisee[]
   absences         DeclarationAbsence[]
   alertesNonArrive AlerteNonArrive[]
   cantine          AbonnementCantine[]
@@ -1245,6 +1246,24 @@ model Eleve {
 
   @@index([organisationId, classeId])
   @@map("eleves")
+}
+
+// ★ PERSONNES AUTORISÉES À RÉCUPÉRER (hors tuteurs légaux) — règle 7/18 :
+// tante, chauffeur, grande sœur… photo OBLIGATOIRE, affichée au vigile à la
+// sortie. Distincte des tuteurs (parents légaux, comptes PWA, notifications).
+model PersonneAutorisee {
+  id        String   @id @default(cuid())
+  eleveId   String
+  eleve     Eleve    @relation(fields: [eleveId], references: [id])
+  name      String
+  relation  String   @default("AUTRE") // TANTE | CHAUFFEUR | GRANDE_SOEUR | VOISIN | AUTRE…
+  phone     String
+  photoUrl  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([eleveId])
+  @@map("personnes_autorisees")
 }
 
 // ★ PERSONNES AUTORISÉES À RÉCUPÉRER — photo obligatoire, affichée au vigile

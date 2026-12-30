@@ -13,7 +13,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre, parseOrgConfig } from "@/core/org";
-import { parseClasseDetails, parseHHMM, toleranceNonArrive } from "@/core/school";
+import { debutClasseMin, finClasseMin, parseClasseDetails, parseHHMM, toleranceNonArrive, toleranceRetard } from "@/core/school";
 
 const JOURS = [
   { day: 1, label: "Lundi" },
@@ -31,6 +31,12 @@ function cleanTime(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return parseHHMM(trimmed) !== null ? trimmed : null;
+}
+
+function minutesToHHMM(total: number): string {
+  const h = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 export async function GET(request: Request) {
@@ -68,6 +74,20 @@ export async function GET(request: Request) {
       alerteHour: cfg.alertes?.nonArriveHour ?? 8,
       alerteMinute: cfg.alertes?.nonArriveMinute ?? 30,
       contactPhone: cfg.contact?.phone ?? null,
+    },
+    // Réglages simplifiés (règle 14) — valeurs par défaut pré-remplies.
+    reglages: {
+      debutClasse: minutesToHHMM(debutClasseMin(cfg)),
+      toleranceRetardMin: toleranceRetard(cfg),
+      heureLimiteAlerte: minutesToHHMM(
+        Math.min(
+          cfg.alertes?.nonArriveHour !== undefined
+            ? cfg.alertes.nonArriveHour * 60 + (cfg.alertes.nonArriveMinute ?? 0)
+            : debutClasseMin(cfg) + 30,
+          23 * 60 + 59
+        )
+      ),
+      finClasse: minutesToHHMM(finClasseMin(cfg)),
     },
     classes: classes.map((c) => {
       const details = parseClasseDetails(c.details);
@@ -131,9 +151,27 @@ export async function PATCH(request: Request) {
     nextConfig.alertes = { ...(cfg.alertes ?? {}), nonArriveToleranceMin: tolerance };
   }
 
+  // ── Réglages simplifiés (règle 14) : début/fin des cours globaux + tolérance de retard ──
+  if (typeof body?.toleranceRetardMin === "number") {
+    const tolerance = Math.max(0, Math.min(120, Math.round(body.toleranceRetardMin)));
+    nextConfig.horaires = { ...(cfg.horaires ?? {}), toleranceRetardMin: tolerance };
+  }
+  const HH_MM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+  if (typeof body?.debutClasse === "string" && HH_MM.test(body.debutClasse.trim())) {
+    const [h, m] = body.debutClasse.trim().split(":").map(Number);
+    nextConfig.horaires = { ...((nextConfig.horaires as object) ?? cfg.horaires ?? {}), debutClasseHour: h, debutClasseMinute: m };
+  }
+  if (typeof body?.finClasse === "string" && HH_MM.test(body.finClasse.trim())) {
+    const [h, m] = body.finClasse.trim().split(":").map(Number);
+    nextConfig.horaires = { ...((nextConfig.horaires as object) ?? cfg.horaires ?? {}), finClasseHour: h, finClasseMinute: m };
+  }
+
   // ── Heure limite d'alerte absence (prioritaire sur la tolérance si définie ;
   //    alerteHour: null → revient au mode « début des cours + tolérance ») ──
-  if (body?.alerteHour === null) {
+  if (typeof body?.heureLimiteAlerte === "string" && HH_MM.test(body.heureLimiteAlerte.trim())) {
+    const [h, m] = body.heureLimiteAlerte.trim().split(":").map(Number);
+    nextConfig.alertes = { ...(cfg.alertes ?? {}), nonArriveHour: h, nonArriveMinute: m };
+  } else if (body?.alerteHour === null) {
     const { nonArriveHour: _h, nonArriveMinute: _m, ...rest } = cfg.alertes ?? {};
     nextConfig.alertes = rest;
   } else if (typeof body?.alerteHour === "number" || typeof body?.alerteMinute === "number") {
@@ -149,6 +187,22 @@ export async function PATCH(request: Request) {
   }
 
   await db.organisation.update({ where: { id: orgId }, data: { config: JSON.stringify(nextConfig) } });
+
+  // Réglages effectifs après enregistrement (retour au client — règle 14).
+  const cfgNext = parseOrgConfig(JSON.stringify(nextConfig));
+  const reglages = {
+    debutClasse: minutesToHHMM(debutClasseMin(cfgNext)),
+    toleranceRetardMin: toleranceRetard(cfgNext),
+    heureLimiteAlerte: minutesToHHMM(
+      Math.min(
+        cfgNext.alertes?.nonArriveHour !== undefined
+          ? cfgNext.alertes.nonArriveHour * 60 + (cfgNext.alertes.nonArriveMinute ?? 0)
+          : debutClasseMin(cfgNext) + 30,
+        23 * 60 + 59
+      )
+    ),
+    finClasse: minutesToHHMM(finClasseMin(cfgNext)),
+  };
 
   // ── Horaires spécifiques par classe ──
   let classesMaj = 0;
@@ -171,5 +225,5 @@ export async function PATCH(request: Request) {
     }
   }
 
-  return jsonOk({ ok: true, classesMaj });
+  return jsonOk({ ok: true, classesMaj, reglages });
 }

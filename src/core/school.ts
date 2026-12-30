@@ -465,6 +465,117 @@ export function toleranceNonArrive(cfg: ReturnType<typeof parseOrgConfig>): numb
   return Math.max(0, Math.min(120, Math.round(v)));
 }
 
+/** Tolérance de RETARD (règle 15) : entrée scannée après début des cours +
+ *  tolérance = statut « En retard ». Défaut 15 min, borné 0-120. */
+export function toleranceRetard(cfg: ReturnType<typeof parseOrgConfig>): number {
+  const v = cfg.horaires?.toleranceRetardMin;
+  if (typeof v !== "number" || !Number.isFinite(v)) return 15;
+  return Math.max(0, Math.min(120, Math.round(v)));
+}
+
+/** Début des cours effectif de l'école (minutes depuis minuit, Dakar). */
+export function debutClasseMin(cfg: ReturnType<typeof parseOrgConfig>): number {
+  return (
+    (cfg.horaires?.debutClasseHour ?? 8) * 60 + (cfg.horaires?.debutClasseMinute ?? 0)
+  );
+}
+
+/** Fin des cours effective de l'école (minutes depuis minuit, Dakar). */
+export function finClasseMin(cfg: ReturnType<typeof parseOrgConfig>): number {
+  return (cfg.horaires?.finClasseHour ?? 17) * 60 + (cfg.horaires?.finClasseMinute ?? 0);
+}
+
+// ─────────────────────────────────────────────────────────────
+// STATUT DÉTAILLÉ DU JOUR (règles 15/17/19) — affichage et compteurs.
+//   PRESENT   : arrivé (à l'heure) et pas encore sorti
+//   RETARD    : arrivé après début des cours + tolérance (retardMin calculé)
+//   JUSTIFIEE : absence déclarée par les parents (aucune alerte non-arrivée)
+//   ABSENT    : pas d'entrée, pas d'absence déclarée
+//   SORTI     : entrée puis sortie enregistrées
+// ─────────────────────────────────────────────────────────────
+
+export type StatutJour = "PRESENT" | "RETARD" | "JUSTIFIEE" | "ABSENT" | "SORTI";
+
+export type StatutJourDetail = {
+  statut: StatutJour;
+  retardMin: number; // minutes de retard (0 si pas en retard)
+  heureEntree: string | null; // "7h52" (Dakar)
+  heureSortie: string | null;
+};
+
+export function statutJourDetaille(
+  j: JourEleve | undefined,
+  orgConfig: ReturnType<typeof parseOrgConfig>,
+  now: Date = new Date()
+): StatutJourDetail {
+  if (!j) {
+    return { statut: "ABSENT", retardMin: 0, heureEntree: null, heureSortie: null };
+  }
+  const heureEntree = j.entreeAt ? formatHHhMM(j.entreeAt) : null;
+  const heureSortie = j.sortieAt && j.entreeAt && j.sortieAt >= j.entreeAt ? formatHHhMM(j.sortieAt) : null;
+  if (j.entreeAt && j.sortieAt && j.sortieAt >= j.entreeAt) {
+    return { statut: "SORTI", retardMin: 0, heureEntree, heureSortie };
+  }
+  if (j.entreeAt) {
+    const { hour, minute } = dakarHourMinute(j.entreeAt);
+    const arriveMin = hour * 60 + minute;
+    const retard = arriveMin - (debutClasseMin(orgConfig) + toleranceRetard(orgConfig));
+    if (retard > 0) {
+      return { statut: "RETARD", retardMin: retard, heureEntree, heureSortie: null };
+    }
+    return { statut: "PRESENT", retardMin: 0, heureEntree, heureSortie: null };
+  }
+  if (j.declareAbsence) {
+    return { statut: "JUSTIFIEE", retardMin: 0, heureEntree: null, heureSortie: null };
+  }
+  return { statut: "ABSENT", retardMin: 0, heureEntree: null, heureSortie: null };
+}
+
+/** Libellés courts d'affichage (badges de présence — règle 6). */
+export function statutJourLabel(d: StatutJourDetail): string {
+  switch (d.statut) {
+    case "PRESENT":
+      return d.heureEntree ? `Présent — arrivée ${d.heureEntree}` : "Présent";
+    case "RETARD":
+      return d.heureEntree ? `En retard de ${d.retardMin} min — arrivée ${d.heureEntree}` : "En retard";
+    case "JUSTIFIEE":
+      return "Absence justifiée";
+    case "SORTI":
+      return d.heureSortie ? `Sorti à ${d.heureSortie}` : "Sorti";
+    default:
+      return "Non arrivé";
+  }
+}
+
+/** Canal WhatsApp : message aux tuteurs d'un élève (Twilio WhatsApp, fallback SMS).
+ *  Règle 16 : l'alerte non-arrivée part en push + WhatsApp ; règle 19 : les
+ *  tuteurs SANS compte PWA reçoivent entrée/sortie par WhatsApp (onlyIds pour
+ *  cibler uniquement ces tuteurs). Best-effort : jamais d'erreur bloquante. */
+export async function notifyTuteursWhatsApp(
+  eleveId: string,
+  message: string,
+  opts?: { onlyIds?: string[] }
+): Promise<void> {
+  try {
+    const tuteurs = await db.tuteur.findMany({
+      where: { eleveId, ...(opts?.onlyIds?.length ? { id: { in: opts.onlyIds } } : {}) },
+      select: { id: true, phone: true },
+    });
+    if (tuteurs.length === 0) return;
+    const { isWhatsAppConfigured, sendWhatsApp, isSmsConfigured, sendSms } = await import("@/lib/whatsapp");
+    for (const t of tuteurs) {
+      try {
+        if (isWhatsAppConfigured()) await sendWhatsApp(t.phone, message);
+        else if (isSmsConfigured()) await sendSms(t.phone, message);
+      } catch {
+        // canal externe indisponible : on n'interrompt jamais un scan
+      }
+    }
+  } catch (e) {
+    console.error("[school] WhatsApp tuteurs échoué:", e);
+  }
+}
+
 /** Notifie tuteurs (avec compte) + direction d'un événement sur un élève. */
 async function notifyAlerteParties(
   organisationId: string,
@@ -547,7 +658,7 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
 
         const eleves = await db.eleve.findMany({
           where: { organisationId: org.id, statut: "ACTIF" },
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, classe: { select: { name: true } } },
         });
         if (eleves.length > 0) {
           const jour = await jourStateForEleves(
@@ -562,6 +673,7 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
           });
 
           const nowLabel = formatHHhMM(now);
+          const directeurs = await membreUserIdsOfOrg(org.id, ["DIRECTEUR"]);
           for (const m of missing) {
             // Alerte persistée (idempotente : unique eleveId+date) puis notification.
             await db.alerteNonArrive
@@ -571,13 +683,17 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
                 update: {}, // déjà ouverte (ou déjà traitée) : aucune régression de statut
               })
               .catch(() => undefined);
-            await notifyUsers({
-              userIds: await membreUserIdsOfOrg(org.id, ["DIRECTEUR"]),
-              title: `${m.firstName} n'est pas encore arrivé à l'école`,
-              body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} et aucune absence déclarée. L'alerte est visible dans votre tableau de bord ; les parents peuvent la confirmer en un clic depuis leur espace.`,
-              type: "CHILD_HOME",
-              push: true,
-            });
+            // Règle 16 — message normalisé « ⚠️ [Prénom Nom], classe [Classe], … »
+            const msgTuteur = `⚠️ ${m.firstName} ${m.lastName}, classe ${m.classe.name}, n'est pas encore arrivé(e) à l'école à ${nowLabel}.`;
+            if (directeurs.length > 0) {
+              await notifyUsers({
+                userIds: directeurs,
+                title: `${m.firstName} n'est pas encore arrivé(e) — ${m.classe.name}`,
+                body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} (${m.classe.name}) et aucune absence déclarée. L'alerte est visible dans votre tableau de bord ; les parents peuvent la confirmer en un clic depuis leur espace.`,
+                type: "CHILD_HOME",
+                push: true,
+              });
+            }
             const tuteursCompte = await db.tuteur.findMany({
               where: { eleveId: m.id, userId: { not: null } },
               select: { userId: true },
@@ -585,12 +701,15 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
             if (tuteursCompte.length > 0) {
               await notifyUsers({
                 userIds: tuteursCompte.map((t) => t.userId as string),
-                title: `${m.firstName} n'est pas encore arrivé à l'école`,
-                body: `${org.name} — à ${nowLabel}, aucune entrée scannée aujourd'hui pour ${m.firstName} ${m.lastName} et aucune absence déclarée. Confirmez la situation en un clic depuis votre espace parent : « Enfant malade », « En route / Retard » ou « Urgence : l'enfant a quitté la maison ».`,
+                title: msgTuteur,
+                body: `${org.name} — confirmez la situation en un clic depuis votre espace parent : « Enfant malade », « En route / Retard » ou « Urgence : l'enfant a quitté la maison ».`,
                 type: "CHILD_HOME",
                 push: true,
               });
             }
+            // Canal WhatsApp (règle 16 : push + WhatsApp) — tous les tuteurs,
+            // même ceux qui n'ont pas encore de compte PWA.
+            await notifyTuteursWhatsApp(m.id, msgTuteur);
           }
         }
       }

@@ -1,24 +1,38 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Dashboard temps réel par classe (DIRECTEUR | ENSEIGNANT).
-// GET ?orgId → classes + élèves (statut ABSENT|PRESENT|SORTI du jour),
-// compteurs, intégrité de la chaîne de hash du journal unifié.
+// GET ?orgId → classes + élèves (statut détaillé du jour — règle 15 :
+// PRESENT | RETARD (+ minutes) | ABSENT | JUSTIFIEE | SORTI), compteurs
+// (règle 11 : élèves, présents, en retard, absents, sortis, alertes),
+// intégrité de la chaîne de hash du journal unifié.
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { requireMembre } from "@/core/org";
+import { parseOrgConfig, requireMembre } from "@/core/org";
 import { runSweep } from "@/lib/sweep";
 import { verifyScanChain } from "@/core/scan-journal";
-import { dakarDateStr, jourStateForEleves, statutDuJour } from "@/core/school";
+import {
+  dakarDateStr,
+  jourStateForEleves,
+  statutJourDetaille,
+  type StatutJour,
+} from "@/core/school";
 
 type EleveDashboardDto = {
   id: string;
   firstName: string;
   lastName: string;
   photoUrl: string | null;
-  statut: "ABSENT" | "PRESENT" | "SORTI";
+  /** Statut compatible écran historique : ABSENT | PRESENT | RETARD | SORTI. */
+  statut: "ABSENT" | "PRESENT" | "RETARD" | "SORTI";
+  /** Statut détaillé (règle 13) : JUSTIFIEE distingue l'absence déclarée. */
+  statutDetail: StatutJour;
+  retardMin: number;
+  heureEntree: string | null;
+  heureSortie: string | null;
   entreeAt: string | null;
   sortieAt: string | null;
   declareAbsence: boolean;
+  motifAbsence: string | null;
 };
 
 export async function GET(request: Request) {
@@ -35,7 +49,8 @@ export async function GET(request: Request) {
   // déclencher l'alerte « élève non arrivé » (throttlé 1 exécution/minute).
   await runSweep().catch(() => undefined);
 
-  const [classes, eleves, integrity] = await Promise.all([
+  const [org, classes, eleves, integrity, alertesJour] = await Promise.all([
+    db.organisation.findUnique({ where: { id: orgId }, select: { config: true } }),
     db.unite.findMany({
       where: { organisationId: orgId, type: "CLASSE", active: true },
       orderBy: { name: "asc" },
@@ -47,31 +62,54 @@ export async function GET(request: Request) {
       select: { id: true, firstName: true, lastName: true, photoUrl: true, classeId: true },
     }),
     verifyScanChain(orgId),
+    // Règle 16 — compteur « Alertes non-arrivée » du jour (tous statuts).
+    db.alerteNonArrive.findMany({ where: { organisationId: orgId, date: today }, select: { statut: true } }),
   ]);
 
+  const cfg = parseOrgConfig(org?.config ?? "{}");
   const jour = await jourStateForEleves(
     orgId,
     eleves.map((e) => e.id),
     today
   );
 
-  const compteurs = { total: eleves.length, presents: 0, absents: 0, sortis: 0 };
+  const compteurs = {
+    total: eleves.length,
+    presents: 0,
+    enRetard: 0,
+    absents: 0,
+    justifies: 0,
+    sortis: 0,
+    alertes: alertesJour.length,
+  };
   const dtoById = new Map<string, EleveDashboardDto>();
   for (const e of eleves) {
     const j = jour.get(e.id);
-    const statut = j ? statutDuJour(j) : "ABSENT";
+    const detail = statutJourDetaille(j, cfg);
+    // Compat écran historique : RETARD est un statut à part ; JUSTIFIEE reste ABSENT.
+    const statut: EleveDashboardDto["statut"] =
+      detail.statut === "JUSTIFIEE" ? "ABSENT" : detail.statut;
     if (statut === "PRESENT") compteurs.presents++;
+    else if (statut === "RETARD") compteurs.enRetard++;
     else if (statut === "SORTI") compteurs.sortis++;
-    else compteurs.absents++;
+    else {
+      compteurs.absents++;
+      if (detail.statut === "JUSTIFIEE") compteurs.justifies++;
+    }
     dtoById.set(e.id, {
       id: e.id,
       firstName: e.firstName,
       lastName: e.lastName,
       photoUrl: e.photoUrl,
       statut,
+      statutDetail: detail.statut,
+      retardMin: detail.retardMin,
+      heureEntree: detail.heureEntree,
+      heureSortie: detail.heureSortie,
       entreeAt: j?.entreeAt?.toISOString() ?? null,
       sortieAt: j?.sortieAt?.toISOString() ?? null,
       declareAbsence: j?.declareAbsence ?? false,
+      motifAbsence: j?.motifAbsence ?? null,
     });
   }
 

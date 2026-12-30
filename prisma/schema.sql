@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS "User" (
     "civility" TEXT,
     "residenceId" TEXT,
     "isVerified" BOOLEAN NOT NULL DEFAULT false,
+    "blocked" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "User_residenceId_fkey" FOREIGN KEY ("residenceId") REFERENCES "Residence" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
@@ -152,6 +153,7 @@ CREATE TABLE IF NOT EXISTS "Service" (
     "priceRange" TEXT,
     "available" BOOLEAN NOT NULL DEFAULT true,
     "verified" BOOLEAN NOT NULL DEFAULT false,
+    "commission" REAL,
     "userId" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Service_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
@@ -398,6 +400,7 @@ CREATE TABLE IF NOT EXISTS "CoursPrestataire" (
     "bio" TEXT,
     "disponibilites" TEXT NOT NULL DEFAULT '{}',
     "isValidated" BOOLEAN NOT NULL DEFAULT false,
+    "commission" REAL,
     "rating" REAL NOT NULL DEFAULT 0,
     "ratingCount" INTEGER NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -898,13 +901,26 @@ CREATE TABLE IF NOT EXISTS "eleves" (
     "birthDate" TEXT,
     "carteCode" TEXT NOT NULL,
     "statut" TEXT NOT NULL DEFAULT 'ACTIF',
-    "carteActive" BOOLEAN NOT NULL DEFAULT 1,
-    "sortieAutonome" BOOLEAN NOT NULL DEFAULT 0,
+    "carteActive" BOOLEAN NOT NULL DEFAULT true,
+    "sortieAutonome" BOOLEAN NOT NULL DEFAULT false,
     "notes" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "eleves_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "eleves_classeId_fkey" FOREIGN KEY ("classeId") REFERENCES "unites" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "eleves_anneeScolaireId_fkey" FOREIGN KEY ("anneeScolaireId") REFERENCES "annees_scolaires" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "personnes_autorisees" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "eleveId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "relation" TEXT NOT NULL DEFAULT 'AUTRE',
+    "phone" TEXT NOT NULL,
+    "photoUrl" TEXT NOT NULL,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "personnes_autorisees_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -949,14 +965,8 @@ CREATE TABLE IF NOT EXISTS "alertes_non_arrive" (
     "resolvedAt" DATETIME,
     "resolvedByUserId" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "alertes_non_arrive_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "alertes_non_arrive_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
-
--- CreateIndex
-CREATE UNIQUE INDEX IF NOT EXISTS "alertes_non_arrive_eleveId_date_key" ON "alertes_non_arrive"("eleveId", "date");
-
--- CreateIndex
-CREATE INDEX IF NOT EXISTS "alertes_non_arrive_organisationId_date_statut_idx" ON "alertes_non_arrive"("organisationId", "date", "statut");
 
 -- CreateTable
 CREATE TABLE IF NOT EXISTS "abonnements_cantine" (
@@ -1020,6 +1030,18 @@ CREATE TABLE IF NOT EXISTS "affectations_employes" (
 );
 
 -- CreateTable
+CREATE TABLE IF NOT EXISTS "indisponibilites_employes" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "employeId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "type" TEXT NOT NULL DEFAULT 'PERMISSION',
+    "note" TEXT,
+    "createdByUserId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "indisponibilites_employes_employeId_fkey" FOREIGN KEY ("employeId") REFERENCES "employes" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "statut_boutique_jour" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "uniteId" TEXT NOT NULL,
@@ -1053,6 +1075,7 @@ CREATE TABLE IF NOT EXISTS "lignes_paie" (
     "periodeId" TEXT NOT NULL,
     "employeId" TEXT NOT NULL,
     "joursTravailles" INTEGER NOT NULL DEFAULT 0,
+    "joursAutorises" INTEGER NOT NULL DEFAULT 0,
     "retardMinutes" INTEGER NOT NULL DEFAULT 0,
     "heuresSupMinutes" INTEGER NOT NULL DEFAULT 0,
     "absences" INTEGER NOT NULL DEFAULT 0,
@@ -1062,6 +1085,41 @@ CREATE TABLE IF NOT EXISTS "lignes_paie" (
     "pdfUrl" TEXT,
     CONSTRAINT "lignes_paie_periodeId_fkey" FOREIGN KEY ("periodeId") REFERENCES "periodes_paie" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "lignes_paie_employeId_fkey" FOREIGN KEY ("employeId") REFERENCES "employes" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "abonnements_org" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "plan" TEXT NOT NULL DEFAULT 'STANDARD',
+    "uniteLabel" TEXT NOT NULL DEFAULT 'logement',
+    "prixUnitaire" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "startsAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "endsAt" DATETIME,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "abonnements_org_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "factures_org" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "abonnementId" TEXT,
+    "mois" TEXT NOT NULL,
+    "montant" INTEGER NOT NULL DEFAULT 0,
+    "uniteCount" INTEGER NOT NULL DEFAULT 0,
+    "remise" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'IMPAYE',
+    "dueAt" DATETIME NOT NULL,
+    "payeAt" DATETIME,
+    "moyen" TEXT,
+    "reference" TEXT,
+    "note" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "factures_org_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "factures_org_abonnementId_fkey" FOREIGN KEY ("abonnementId") REFERENCES "abonnements_org" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateIndex
@@ -1311,6 +1369,9 @@ CREATE INDEX IF NOT EXISTS "EtatDesLieux_sejourId_idx" ON "EtatDesLieux"("sejour
 CREATE INDEX IF NOT EXISTS "organisations_type_idx" ON "organisations"("type");
 
 -- CreateIndex
+CREATE INDEX IF NOT EXISTS "organisations_status_idx" ON "organisations"("status");
+
+-- CreateIndex
 CREATE INDEX IF NOT EXISTS "membres_organisation_userId_idx" ON "membres_organisation"("userId");
 
 -- CreateIndex
@@ -1350,10 +1411,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS "eleves_carteCode_key" ON "eleves"("carteCode"
 CREATE INDEX IF NOT EXISTS "eleves_organisationId_classeId_idx" ON "eleves"("organisationId", "classeId");
 
 -- CreateIndex
+CREATE INDEX IF NOT EXISTS "personnes_autorisees_eleveId_idx" ON "personnes_autorisees"("eleveId");
+
+-- CreateIndex
 CREATE INDEX IF NOT EXISTS "tuteurs_eleveId_idx" ON "tuteurs"("eleveId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "declarations_absence_eleveId_date_key" ON "declarations_absence"("eleveId", "date");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "alertes_non_arrive_organisationId_date_statut_idx" ON "alertes_non_arrive"("organisationId", "date", "statut");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "alertes_non_arrive_eleveId_date_key" ON "alertes_non_arrive"("eleveId", "date");
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "abonnements_cantine_eleveId_statut_idx" ON "abonnements_cantine"("eleveId", "statut");
@@ -1368,6 +1438,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "employes_organisationId_userId_key" ON "emplo
 CREATE UNIQUE INDEX IF NOT EXISTS "affectations_employes_employeId_uniteId_key" ON "affectations_employes"("employeId", "uniteId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "indisponibilites_employes_employeId_date_key" ON "indisponibilites_employes"("employeId", "date");
+
+-- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "statut_boutique_jour_uniteId_date_key" ON "statut_boutique_jour"("uniteId", "date");
 
 -- CreateIndex
@@ -1375,4 +1448,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS "periodes_paie_organisationId_mois_key" ON "pe
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "lignes_paie_periodeId_employeId_key" ON "lignes_paie"("periodeId", "employeId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "abonnements_org_organisationId_key" ON "abonnements_org"("organisationId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "factures_org_status_idx" ON "factures_org"("status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "factures_org_organisationId_mois_key" ON "factures_org"("organisationId", "mois");
 

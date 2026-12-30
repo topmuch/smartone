@@ -55,7 +55,11 @@ type EleveRow = {
   firstName: string;
   lastName: string;
   photoUrl: string | null;
-  statut: "ABSENT" | "PRESENT" | "SORTI";
+  statut: "ABSENT" | "PRESENT" | "RETARD" | "SORTI";
+  statutDetail?: string;
+  retardMin?: number;
+  heureEntree?: string | null;
+  motifAbsence?: string | null;
   entreeAt: string | null;
   sortieAt: string | null;
   declareAbsence: boolean;
@@ -133,7 +137,12 @@ const STATUT_ALERTE_LABELS: Record<AlerteNonArriveDto["statut"], string> = {
   ARRIVEE: "Alerte levée — arrivé",
 };
 
-const STATUT_LABELS: Record<string, string> = { ABSENT: "Absent", PRESENT: "Présent", SORTI: "Sorti" };
+const STATUT_LABELS: Record<string, string> = {
+  ABSENT: "Absent",
+  PRESENT: "Présent",
+  RETARD: "En retard",
+  SORTI: "Sorti",
+};
 
 function StatCard({
   label,
@@ -168,10 +177,14 @@ function StatutBadge({ eleve }: { eleve: EleveRow }) {
   const cls =
     eleve.statut === "PRESENT"
       ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-      : eleve.statut === "SORTI"
-        ? "bg-stone-100 text-stone-700 border-stone-200"
-        : "bg-red-100 text-red-700 border-red-200";
-  return <Badge className={cls}>{STATUT_LABELS[eleve.statut]}</Badge>;
+      : eleve.statut === "RETARD"
+        ? "bg-yellow-100 text-yellow-800 border-yellow-300"
+        : eleve.statut === "SORTI"
+          ? "bg-stone-100 text-stone-700 border-stone-200"
+          : "bg-red-100 text-red-700 border-red-200";
+  const retardSuffix =
+    eleve.statut === "RETARD" && eleve.retardMin ? ` (+${eleve.retardMin} min)` : "";
+  return <Badge className={cls}>{STATUT_LABELS[eleve.statut] ?? eleve.statut}{retardSuffix}</Badge>;
 }
 
 function PhotoAvatar({ photoUrl, name, size = "size-10" }: { photoUrl: string | null; name: string; size?: string }) {

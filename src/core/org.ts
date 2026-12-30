@@ -50,7 +50,10 @@ export type OrgConfig = {
   horaires?: {
     ouvertureHour?: number; // boutique : heure d'ouverture attendue
     debutClasseHour?: number; // école : début des cours (legacy, remplacé par horairesEcole)
-    finClasseHour?: number;
+    debutClasseMinute?: number; // école : minutes du début des cours (0-59, défaut 0)
+    finClasseHour?: number; // école : fin des cours
+    finClasseMinute?: number; // école : minutes de la fin des cours (0-59, défaut 0)
+    toleranceRetardMin?: number; // école : tolérance de retard au-delà du début des cours (défaut 15)
   };
   /** École — emplois du temps jour par jour (clé = jour ISO "1"=lundi … "7"=dimanche). */
   horairesEcole?: {
