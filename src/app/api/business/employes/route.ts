@@ -9,8 +9,8 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { newTotpSecret } from "@/core/totp";
 import { resolveOrCreateAccount } from "@/core/credentials";
-import { jourSemaineIso, presencesDuJour, SALARY_TYPES } from "@/core/business";
-import { normalizePhone } from "@/lib/utils";
+import { jourIso, jourSemaineIso, LABELS_INDISPONIBILITE, presencesDuJour, SALARY_TYPES } from "@/core/business";
+import { formatNomPropre, normalizePhone } from "@/lib/utils";
 
 function orgIdFrom(request: Request): string | null {
   return new URL(request.url).searchParams.get("orgId");
@@ -57,27 +57,36 @@ export async function GET(request: Request) {
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
+  const jour = jourIso();
   const jourSemaine = jourSemaineIso();
-  const [employes, presences] = await Promise.all([
+  const [employes, presences, indisponibilitesJour] = await Promise.all([
     db.employe.findMany({
       where: { organisationId: orgId },
       orderBy: { createdAt: "asc" },
       include: {
-        user: { select: { id: true, name: true, phone: true } },
+        user: { select: { id: true, name: true, phone: true, email: true } },
         affectations: { include: { unite: { select: { id: true, name: true } } } },
       },
     }),
     presencesDuJour(orgId),
+    // Jours autorisés du jour : jamais « Absent » sur l'écran Employés non plus.
+    db.indisponibiliteEmploye.findMany({
+      where: { date: jour, employe: { organisationId: orgId, active: true } },
+      select: { id: true, employeId: true, type: true, note: true },
+    }),
   ]);
   const presencesById = new Map(presences.map((p) => [p.employeId, p]));
+  const indisponiblesById = new Map(indisponibilitesJour.map((i) => [i.employeId, i]));
 
   const rows = employes.map((e) => {
     const presence = presencesById.get(e.id) ?? null;
     const attendu = e.affectations.some((a) =>
       a.days.split(",").map((s) => s.trim()).includes(String(jourSemaine))
     );
-    let statutJour: "PRESENT" | "SORTI" | "ABSENT" | "A_VENIR";
-    if (presence?.present) statutJour = "PRESENT";
+    const indispo = indisponiblesById.get(e.id) ?? null;
+    let statutJour: "PRESENT" | "SORTI" | "ABSENT" | "A_VENIR" | "AUTORISE";
+    if (indispo && !presence?.present && !(presence && !presence.present && presence.sortieAt)) statutJour = "AUTORISE";
+    else if (presence?.present) statutJour = "PRESENT";
     else if (presence && !presence.present && presence.sortieAt) statutJour = "SORTI";
     else if (attendu) statutJour = "ABSENT";
     else statutJour = "A_VENIR";
@@ -85,12 +94,13 @@ export async function GET(request: Request) {
       id: e.id,
       name: e.user.name,
       phone: e.user.phone,
+      email: e.user.email,
+      photoUrl: e.selfieRefUrl ?? null,
       poste: e.poste,
       salaryType: e.salaryType,
       salaireBase: e.salaireBase,
       tauxHeureSup: e.tauxHeureSup,
       active: e.active,
-      selfieRefUrl: e.selfieRefUrl ? true : false,
       affectations: e.affectations.map((a) => ({
         uniteId: a.uniteId,
         uniteName: a.unite.name,
@@ -103,6 +113,11 @@ export async function GET(request: Request) {
         entreeAt: presence?.entreeAt?.toISOString() ?? null,
         sortieAt: presence?.sortieAt?.toISOString() ?? null,
         retardMinutes: presence?.retardMinutes ?? 0,
+        // Journée autorisée déclarée par le patron (badge + libellé exact).
+        indispoId: indispo?.id ?? null,
+        indispoType: indispo?.type ?? null,
+        indispoLabel: indispo ? LABELS_INDISPONIBILITE[indispo.type] ?? indispo.type : null,
+        indispoNote: indispo?.note ?? null,
       },
     };
   });
@@ -120,7 +135,8 @@ export async function POST(request: Request) {
   if (err) return err;
 
   const body = await request.json().catch(() => null);
-  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  // Nom forcé au format propre : « fATOU nIANG » devient « FATOU NIANG ».
+  const name = formatNomPropre(typeof body?.name === "string" ? body.name : "");
   const phoneRaw = typeof body?.phone === "string" ? body.phone : "";
   if (!name) return jsonError("Nom de l'employé requis", 400);
   if (!phoneRaw) return jsonError("Téléphone requis (partage WhatsApp des identifiants)", 400);
@@ -145,6 +161,10 @@ export async function POST(request: Request) {
   const resolution = await resolveOrCreateAccount({ name, phone });
   if (!resolution.ok) return jsonError(resolution.message, resolution.status);
   const account = resolution.user;
+  // Compte existant avec un nom mal formaté → réécrit au format propre.
+  if (account.name !== name) {
+    await db.user.update({ where: { id: account.id }, data: { name } });
+  }
 
   const membre = await db.membreOrganisation.findUnique({
     where: { organisationId_userId: { organisationId: orgId, userId: account.id } },

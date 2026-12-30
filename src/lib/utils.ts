@@ -24,6 +24,51 @@ export function normalizePhone(raw: string) {
   return phone;
 }
 
+// ─── Formatters Smart Business (noms, durées, jours, distances) ───
+
+/** Nom propre FORCÉ : « fATOU nIANG » → « FATOU NIANG » (majuscules, espaces simples). */
+export function formatNomPropre(name: string | null | undefined): string {
+  if (!name) return "";
+  return name.normalize("NFC").replace(/\s+/g, " ").trim().toUpperCase();
+}
+
+/** Durée humaine : 568 → « 9h28 », 65 → « 1h05 », 28 → « 28 min » — jamais « 628 min ». */
+export function formatDuree(minutes: number | null | undefined): string {
+  const m = Math.max(0, Math.round(minutes ?? 0));
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Distance lisible : 12 → « 12 m », 2300 → « 2,3 km ». */
+export function formatDistance(meters: number | null | undefined): string {
+  const m = Math.round(meters ?? 0);
+  if (m < 1000) return `${m} m`;
+  return `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+}
+
+const JOURS_COURTS = ["", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
+/** Jours lisibles : "1,2,3,4,5,6" ou [1..6] → « Lun - Sam » ; "1,3,5" → « Lun, Mer, Ven ». */
+export function joursLabel(days: string | number[] | null | undefined): string {
+  if (!days) return "";
+  const nums = [
+    ...new Set(
+      (Array.isArray(days) ? days : String(days).split(","))
+        .map((d) => Number(String(d).trim()))
+        .filter((n) => n >= 1 && n <= 7)
+    ),
+  ].sort((a, b) => a - b);
+  if (nums.length === 0) return "";
+  const first = nums[0] as number;
+  const last = nums[nums.length - 1] as number;
+  if (nums.length === last - first + 1) {
+    return nums.length === 1
+      ? JOURS_COURTS[first] ?? ""
+      : `${JOURS_COURTS[first]} - ${JOURS_COURTS[last]}`;
+  }
+  return nums.map((n) => JOURS_COURTS[n] ?? "").filter(Boolean).join(", ");
+}
+
 export function initials(name: string) {
   return name
     .split(/\s+/)

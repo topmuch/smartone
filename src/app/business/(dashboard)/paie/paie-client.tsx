@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Calculator,
+  CalendarClock,
   Clock,
   Download,
   FileText,
@@ -23,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, formatNomPropre } from "@/lib/utils";
 import { useBusinessOrg } from "../../use-orgs";
 
 type PeriodeLight = {
@@ -40,6 +41,7 @@ type LignePaie = {
   name: string;
   poste: string | null;
   joursTravailles: number;
+  joursAutorises: number;
   retardMinutes: number;
   heuresSupMinutes: number;
   absences: number;
@@ -279,7 +281,7 @@ export default function PaieClient() {
                   <CardContent className="space-y-2.5 px-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-stone-900">{l.name}</p>
+                        <p className="truncate text-sm font-bold text-stone-900">{formatNomPropre(l.name)}</p>
                         <p className="truncate text-xs text-muted-foreground">{l.poste ?? "Sans poste"}</p>
                       </div>
                       <p className="shrink-0 text-base font-extrabold text-emerald-800">
@@ -301,8 +303,14 @@ export default function PaieClient() {
                       </span>
                       <span className={cn("flex items-center gap-1.5", l.absences > 0 ? "font-semibold text-red-700" : "text-stone-700")}>
                         <UserRoundX className="size-3.5 text-stone-400" aria-hidden="true" />
-                        {l.absences} absence(s)
+                        {l.absences} absence(s) non autorisée(s)
                       </span>
+                      {(l.joursAutorises ?? 0) > 0 ? (
+                        <span className="flex items-center gap-1.5 font-semibold text-violet-700">
+                          <CalendarClock className="size-3.5 text-violet-400" aria-hidden="true" />
+                          {l.joursAutorises} jour(s) autorisé(s)
+                        </span>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-stone-100 pt-2 text-xs">
                       <span className="text-muted-foreground">
@@ -315,7 +323,7 @@ export default function PaieClient() {
                     {l.pdfUrl ? (
                       <a
                         href={l.pdfUrl}
-                        download={`fiche-paie-${l.name.replace(/\s+/g, "-").toLowerCase()}-${periodeChargee ?? mois}.pdf`}
+                        download={`fiche-paie-${formatNomPropre(l.name).replace(/\s+/g, "-").toLowerCase()}-${periodeChargee ?? mois}.pdf`}
                         className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"
                       >
                         <FileText className="size-3.5" aria-hidden="true" />
@@ -339,8 +347,8 @@ export default function PaieClient() {
           <CardContent className="flex items-start gap-2 px-4">
             <Wallet className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <p className="text-xs text-muted-foreground">
-              Règle de retenue : base = salaire − (salaire ÷ 26 × absences). Heures sup payées au taux configuré par employé.
-              Les fiches individuelles sont jointes à chaque ligne — imprimables ou partageables par WhatsApp.
+              Règle de retenue : base = salaire − (salaire ÷ 26 × absences non autorisées). Heures sup payées au taux configuré par employé.
+              Les jours autorisés (permission, congé, maladie, jour férié) sont exclus du calcul — aucune retenue. Les fiches individuelles sont jointes à chaque ligne.
             </p>
           </CardContent>
         </Card>

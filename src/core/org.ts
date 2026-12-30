@@ -61,7 +61,8 @@ export type OrgConfig = {
     nonArriveHour?: number; // école : heure d'alerte « enfant non arrivé » (prioritaire si définie)
     nonArriveMinute?: number;
     nonArriveToleranceMin?: number; // école : délai de tolérance après le début des cours (défaut 15)
-    absenceMinute?: number; // business : minutes après l'ouverture pour l'alerte absence (défaut 15)
+    absenceMinute?: number; // business : minutes après l'horaire de l'employé pour l'alerte absence (défaut 15)
+    ouvertureMinute?: number; // business : minutes après l'ouverture pour l'alerte « boutique non ouverte » (défaut 30)
   };
   features?: string[];
 };

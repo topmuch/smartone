@@ -8,11 +8,33 @@ import { db } from "@/lib/db";
 import { appendScan } from "@/core/scan-journal";
 import { haversineMeters, isWithinRadius, parseBoutiqueDetails } from "@/core/geofence";
 import { notifyOrgMembers, parseOrgConfig } from "@/core/org";
+import { isWhatsAppConfigured, sendWhatsApp } from "@/lib/whatsapp";
+import { formatNomPropre } from "@/lib/utils";
 
 /** Type de notification dédié au module business (alertes ouverture / absence). */
 export const NOTIF_BUSINESS = "BUSINESS";
 
 export const SALARY_TYPES = ["MENSUEL", "JOURNALIER", "HORAIRE"] as const;
+
+// ─── Jours d'indisponibilité déclarés par le patron ─────────
+/** Types de journée autorisée : pas d'alerte, pas de retenue paie. */
+export const TYPES_INDISPONIBILITE = ["PERMISSION", "CONGE", "MALADIE", "FERIE"] as const;
+export type TypeIndisponibilite = (typeof TYPES_INDISPONIBILITE)[number];
+
+export const LABELS_INDISPONIBILITE: Record<string, string> = {
+  PERMISSION: "Permission",
+  CONGE: "Congé",
+  MALADIE: "Maladie",
+  FERIE: "Jour férié",
+};
+
+// ─── Règles de retard (dashboard, pointage, journal) ────────
+/** Un retard n'est compté qu'au-delà de l'heure d'arrivée + 15 minutes. */
+export const TOLERANCE_RETARD_MIN = 15;
+/** Au-delà de 120 minutes : « Arrivée hors horaire » (rouge), non comptée comme un retard. */
+export const SEUIL_HORS_HORAIRE_MIN = 120;
+/** Alerte « boutique toujours fermée » : minutes après l'heure d'ouverture (défaut 30). */
+export const MARGE_ALERTE_OUVERTURE_MIN = 30;
 
 // ─── Horaires / dates (Africa/Dakar = UTC) ───────────────────
 
@@ -46,10 +68,10 @@ export function premierPrenom(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name.trim();
 }
 
-/** Parse deviceMeta en objet sûr (retard, distance hors zone…). */
+/** Parse deviceMeta en objet sûr (retard, hors horaire, distance hors zone…). */
 export function parseDeviceMeta(
   raw: string | null | undefined
-): { retardMinutes?: number; distanceM?: number; rayonM?: number } {
+): { retardMinutes?: number; distanceM?: number; rayonM?: number; horsHoraire?: boolean; ecartMinutes?: number } {
   try {
     const parsed = JSON.parse(raw || "{}");
     return typeof parsed === "object" && parsed ? parsed : {};
@@ -288,7 +310,10 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
   }
 
   // 4. Retard (ENTRY seulement) : vs affectation du jour, sinon horaire boutique.
+  //    TOLÉRANCE 15 min : un pointage en avance ou ≤ 15 min n'est JAMAIS un retard.
+  //    Au-delà de 120 min : « Arrivée hors horaire » — flag dédié, non compté comme retard.
   let retardMinutes: number | null = null;
+  let horsHoraire = false;
   if (direction === "ENTRY") {
     const ouvertureMin = await heureOuvertureMinutesDuJour(
       input.employe.id,
@@ -298,7 +323,11 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
     );
     if (ouvertureMin != null) {
       const ecart = minutesDuJour(now) - ouvertureMin;
-      if (ecart > 0) retardMinutes = ecart;
+      if (ecart > SEUIL_HORS_HORAIRE_MIN) {
+        horsHoraire = true;
+      } else if (ecart > TOLERANCE_RETARD_MIN) {
+        retardMinutes = ecart;
+      }
     }
   }
 
@@ -320,7 +349,9 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
     result: "ACCEPTED",
     reason: null,
     deviceMeta: JSON.stringify(
-      direction === "ENTRY" ? { retardMinutes: retardMinutes ?? 0 } : {}
+      direction === "ENTRY"
+        ? { retardMinutes: retardMinutes ?? 0, ...(horsHoraire ? { horsHoraire: true } : {}) }
+        : {}
     ),
   });
 
@@ -343,13 +374,13 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
       },
     });
     await notifyOrgMembers(input.unite.organisationId, {
-      title: `Boutique ${input.unite.name} ouverte à ${heureLabel}`,
+      title: `${input.unite.name} ouverte à ${heureLabel}`,
       body: `Premier pointage de ${prenom} à ${heureLabel}.`,
       type: NOTIF_BUSINESS,
       roles: ["PATRON", "MANAGER"],
       push: true,
     });
-    alerts.push(`Boutique ${input.unite.name} ouverte à ${heureLabel}`);
+    alerts.push(`${input.unite.name} ouverte à ${heureLabel}`);
   } else if (direction === "ENTRY" && statutExistant && statutExistant.statut !== "OUVERTE") {
     // Réouverture après fermeture dans la même journée (V1 : on met à jour l'ouverture).
     await db.statutBoutiqueJour.update({
@@ -367,13 +398,13 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
         data: { statut: "FERMEE", closedAt: now, closedByUserId: input.scannerUserId },
       });
       await notifyOrgMembers(input.unite.organisationId, {
-        title: `Boutique ${input.unite.name} fermée à ${heureLabel}`,
+        title: `${input.unite.name} fermée à ${heureLabel}`,
         body: `Dernier pointage : ${prenom} à ${heureLabel}.`,
         type: NOTIF_BUSINESS,
         roles: ["PATRON", "MANAGER"],
         push: true,
       });
-      alerts.push(`Boutique ${input.unite.name} fermée à ${heureLabel}`);
+      alerts.push(`${input.unite.name} fermée à ${heureLabel}`);
     }
   }
 
@@ -391,12 +422,49 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
 // ─── Planificateur : alertes ouverture / absence ─────────────
 
 /**
- * Pour chaque organisation BUSINESS active (throttlée par org via SweepState,
- * exécution minute par minute) :
- * - openHour + N min (config alertes.absenceMinute, défaut 15) : boutique
- *   toujours FERMEE → alerte PATRON/MANAGER (push) + flag alerteOuverture ;
- * - employés affectés aujourd'hui sans ENTRY → alerte individuelle (une seule
- *   fois par boutique et par jour : flag alerteAbsence).
+ * Numéros WhatsApp des patrons (et managers) de l'organisation — alertes temps réel.
+ * Le numéro est celui du compte SmartOne du patron (User.phone).
+ */
+async function patronsWhatsAppDeOrg(orgId: string): Promise<{ name: string; phone: string }[]> {
+  const membres = await db.membreOrganisation.findMany({
+    where: { organisationId: orgId, status: "ACTIVE", role: { in: ["PATRON", "MANAGER"] } },
+    include: { user: { select: { name: true, phone: true } } },
+  });
+  return membres
+    .map((m) => m.user)
+    .filter((u): u is { name: string; phone: string } => Boolean(u.phone));
+}
+
+/** Envoie une alerte WhatsApp réelle à chaque patron (Twilio). Journalise sans bloquer le sweep. */
+async function alerterPatronsWhatsApp(orgId: string, message: string): Promise<void> {
+  if (!isWhatsAppConfigured()) return;
+  const patrons = await patronsWhatsAppDeOrg(orgId);
+  for (const p of patrons) {
+    const res = await sendWhatsApp(p.phone, message);
+    if (!res.ok) console.error("[sweep-business] WhatsApp patron non envoyé:", res.error);
+  }
+}
+
+/**
+ * Planificateur d'alertes Smart Business (exécuté minute par minute, throttlé
+ * par organisation via SweepState) :
+ *
+ * 1. ALERTE ABSENCE AUTOMATIQUE — pour chaque employé affecté aujourd'hui qui
+ *    n'a PAS pointé : déclenchée à son horaire d'arrivée + tolérance
+ *    (config alertes.absenceMinute, défaut 15 → 9h00 + 15 = alerte à 9h16 env.)
+ *    « ⚠️ FATOU NIANG n'a pas pointé à Amina Boutique. Absence ou retard ? »
+ *    (notification in-app + push + WhatsApp réel au patron).
+ *
+ * 2. ALERTE BOUTIQUE NON OUVERTE — à l'heure d'ouverture + 30 min sans aucun
+ *    pointage d'entrée :
+ *    « 🚨 Amina Boutique n'est toujours pas ouverte » (+ WhatsApp patron).
+ *
+ * 3. JOURS AUTORISÉS — un employé en Permission / Congé / Maladie / Jour férié
+ *    (déclaré par le patron) ne déclenche AUCUNE alerte ; si toute l'équipe du
+ *    jour est autorisée, la boutique n'est pas non plus signalée « non ouverte ».
+ *
+ * Anti-doublon : flags alerteOuverture / alerteAbsence sur StatutBoutiqueJour
+ * (une seule rafale d'alertes par boutique et par jour).
  */
 export async function sweepBusinessAlerts(now: Date): Promise<void> {
   const orgs = await db.organisation.findMany({
@@ -419,33 +487,69 @@ export async function sweepBusinessAlerts(now: Date): Promise<void> {
     });
 
     const config = parseOrgConfig(org.config);
-    const absenceMinute = config.alertes?.absenceMinute ?? 15;
+    const absenceMinute = config.alertes?.absenceMinute ?? TOLERANCE_RETARD_MIN;
+    const ouvertureMinute = config.alertes?.ouvertureMinute ?? MARGE_ALERTE_OUVERTURE_MIN;
 
     const boutiques = await db.unite.findMany({
       where: { organisationId: org.id, type: "BOUTIQUE", active: true },
       select: { id: true, name: true, details: true },
     });
 
+    // Jours autorisés du jour pour cette organisation : employéId → type.
+    const indisponibilites = await db.indisponibiliteEmploye.findMany({
+      where: { date: jour, employe: { organisationId: org.id, active: true } },
+      select: { employeId: true, type: true },
+    });
+    const indisponibles = new Set(indisponibilites.map((i) => i.employeId));
+
     for (const boutique of boutiques) {
       const details = parseBoutiqueDetails(boutique.details);
       const horaire = details.horaireParJour[jourSemaine];
-      if (!horaire || typeof horaire.openHour !== "number") continue;
-      if (nowMin < horaire.openHour * 60 + absenceMinute) continue;
+
+      // Affectations du jour (employés actifs attendus dans CETTE boutique).
+      const affectations = await db.affectationEmploye.findMany({
+        where: {
+          uniteId: boutique.id,
+          days: { contains: jourSemaine },
+          employe: { active: true, organisationId: org.id },
+        },
+        include: { employe: { include: { user: { select: { id: true, name: true } } } } },
+      });
+      const affectationsActives = affectations.filter((a) => !indisponibles.has(a.employeId));
 
       let statut = await db.statutBoutiqueJour.findUnique({
         where: { uniteId_date: { uniteId: boutique.id, date: jour } },
       });
 
-      // 1. Boutique toujours fermée après l'heure d'ouverture + marge.
-      if ((!statut || statut.statut === "FERMEE") && !statut?.alerteOuverture) {
+      // ── 1. Alerte « boutique non ouverte » ─────────────────────
+      // Horaire de la boutique, sinon le plus tôt des affectations du jour.
+      const ouvertureAttendueMin = horaire
+        ? horaire.openHour * 60
+        : affectationsActives.length
+          ? Math.min(...affectationsActives.map((a) => a.startHour)) * 60
+          : null;
+      const equipeToutAutorisee = affectations.length > 0 && affectationsActives.length === 0;
+      const aDejaOuvert = Boolean(statut?.openedAt);
+      if (
+        ouvertureAttendueMin != null &&
+        !equipeToutAutorisee &&
+        !aDejaOuvert &&
+        nowMin >= ouvertureAttendueMin + ouvertureMinute &&
+        !statut?.alerteOuverture
+      ) {
         const heureLabel = labelHeure(now);
+        const ouvertureLabel = `${Math.floor(ouvertureAttendueMin / 60)}h`;
         await notifyOrgMembers(org.id, {
-          title: `Boutique ${boutique.name} toujours fermée à ${heureLabel}`,
-          body: `Ouverture attendue à ${horaire.openHour}h — aucun pointage d'entrée enregistré.`,
+          title: `🚨 ${boutique.name} n'est toujours pas ouverte`,
+          body: `Ouverture attendue à ${ouvertureLabel} — aucun pointage d'entrée à ${heureLabel}. Appelez votre employé maintenant.`,
           type: NOTIF_BUSINESS,
           roles: ["PATRON", "MANAGER"],
           push: true,
         });
+        await alerterPatronsWhatsApp(
+          org.id,
+          `🚨 ${boutique.name} n'est toujours pas ouverte.\nOuverture attendue à ${ouvertureLabel} — aucun pointage d'entrée à ${heureLabel}.\nSmartOne — Smart Business`
+        );
         statut = await db.statutBoutiqueJour.upsert({
           where: { uniteId_date: { uniteId: boutique.id, date: jour } },
           create: { uniteId: boutique.id, date: jour, statut: "FERMEE", alerteOuverture: true },
@@ -453,48 +557,59 @@ export async function sweepBusinessAlerts(now: Date): Promise<void> {
         });
       }
 
-      // 2. Employés affectés aujourd'hui qui n'ont pas pointé (une seule fois).
+      // ── 2. Alerte absence individuelle par employé ─────────────
+      // Déclenchée à SON horaire d'arrivée + tolérance (défaut 15 min).
       if (statut?.alerteAbsence) continue;
-      const affectations = await db.affectationEmploye.findMany({
-        where: {
-          uniteId: boutique.id,
-          days: { contains: jourSemaine },
-          employe: { active: true, organisationId: org.id },
-        },
-        include: { employe: { include: { user: { select: { name: true } } } } },
-      });
-      if (affectations.length > 0) {
-        const absents: string[] = [];
-        for (const aff of affectations) {
-          const entry = await db.scans.findFirst({
-            where: {
-              organisationId: org.id,
-              uniteId: boutique.id,
-              sujetType: "EMPLOYE",
-              sujetId: aff.employeId,
-              direction: "ENTRY",
-              result: "ACCEPTED",
-              serverTime: { gte: debut },
-            },
-            select: { id: true },
-          });
-          if (!entry) absents.push(premierPrenom(aff.employe.user.name));
+
+      const absents: { nom: string; startHour: number }[] = [];
+      let tousVerifies = affectationsActives.length > 0;
+      for (const aff of affectationsActives) {
+        const startMin = aff.startHour * 60;
+        if (nowMin < startMin + absenceMinute) {
+          tousVerifies = false; // employé pas encore concerné (ex. horaire 10h)
+          continue;
         }
-        if (absents.length > 0) {
-          await notifyOrgMembers(org.id, {
-            title: `Boutique ${boutique.name} : absence au pointage`,
-            body: absents.map((prenom) => `${prenom} n'a pas pointé à la boutique ${boutique.name}`).join(" · "),
-            type: NOTIF_BUSINESS,
-            roles: ["PATRON", "MANAGER"],
-            push: true,
-          });
-        }
+        const entry = await db.scans.findFirst({
+          where: {
+            organisationId: org.id,
+            uniteId: boutique.id,
+            sujetType: "EMPLOYE",
+            sujetId: aff.employeId,
+            direction: "ENTRY",
+            result: "ACCEPTED",
+            serverTime: { gte: debut },
+          },
+          select: { id: true },
+        });
+        if (!entry) absents.push({ nom: formatNomPropre(aff.employe.user.name), startHour: aff.startHour });
       }
-      await db.statutBoutiqueJour.upsert({
-        where: { uniteId_date: { uniteId: boutique.id, date: jour } },
-        create: { uniteId: boutique.id, date: jour, statut: "FERMEE", alerteAbsence: true },
-        update: { alerteAbsence: true },
-      });
+
+      // Une notification + un WhatsApp par employé absent (actionnable un par un).
+      for (const absent of absents) {
+        const heureLabel = labelHeure(now);
+        const horaireLabel = `${absent.startHour}h`;
+        await notifyOrgMembers(org.id, {
+          title: `⚠️ ${absent.nom} n'a pas pointé à ${boutique.name}`,
+          body: `Absence ou retard ? Horaire prévu : ${horaireLabel} — aucun pointage d'entrée à ${heureLabel}.`,
+          type: NOTIF_BUSINESS,
+          roles: ["PATRON", "MANAGER"],
+          push: true,
+        });
+        await alerterPatronsWhatsApp(
+          org.id,
+          `⚠️ ${absent.nom} n'a pas pointé à ${boutique.name}. Absence ou retard ?\nHoraire prévu : ${horaireLabel} — vérifié à ${heureLabel}.\nSmartOne — Smart Business`
+        );
+      }
+
+      // Flag anti-doublon : posé seulement quand TOUS les employés du jour ont
+      // dépassé leur seuil (employés à horaires différents alertés chacun à l'heure).
+      if (tousVerifies) {
+        await db.statutBoutiqueJour.upsert({
+          where: { uniteId_date: { uniteId: boutique.id, date: jour } },
+          create: { uniteId: boutique.id, date: jour, statut: "FERMEE", alerteAbsence: true },
+          update: { alerteAbsence: true },
+        });
+      }
     }
   }
 }

@@ -1363,6 +1363,7 @@ model Employe {
   createdAt      DateTime             @default(now())
   affectations   AffectationEmploye[]
   lignesPaie     LignePaie[]
+  indisponibilites IndisponibiliteEmploye[]
 
   @@unique([organisationId, userId])
   @@map("employes")
@@ -1381,6 +1382,22 @@ model AffectationEmploye {
 
   @@unique([employeId, uniteId])
   @@map("affectations_employes")
+}
+
+// Journée d'indisponibilité déclarée par le patron : PERMISSION | CONGE | MALADIE | FERIE.
+// Ce jour-là : aucune alerte d'absence, aucune retenue sur la paie (jour autorisé).
+model IndisponibiliteEmploye {
+  id              String  @id @default(cuid())
+  employeId       String
+  employe         Employe @relation(fields: [employeId], references: [id], onDelete: Cascade)
+  date            String // YYYY-MM-DD
+  type            String  @default("PERMISSION") // PERMISSION | CONGE | MALADIE | FERIE
+  note            String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  @@unique([employeId, date])
+  @@map("indisponibilites_employes")
 }
 
 // État journalier d'une boutique — grille vert/rouge du patron
@@ -1425,6 +1442,7 @@ model LignePaie {
   employeId        String
   employe          Employe     @relation(fields: [employeId], references: [id])
   joursTravailles  Int         @default(0)
+  joursAutorises   Int         @default(0) // permission/congé/maladie/férié — sans retenue
   retardMinutes    Int         @default(0)
   heuresSupMinutes Int         @default(0)
   absences         Int         @default(0)

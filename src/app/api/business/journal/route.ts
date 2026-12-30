@@ -2,11 +2,14 @@
 // Smart Business — Journal de scans unifié (preuves anti-triche)
 // GET ?orgId&uniteId?&employeId?&du=YYYY-MM-DD&au=YYYY-MM-DD
 // Entrées ET refus (reason exacte : HORS_ZONE, SELFIE_REQUIS, QR_EXPIRE…).
+// Chaque sortie est enrichie : durée travaillée du jour + heures sup ;
+// chaque scan : statut GPS avec distance vs boutique.
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { parseDeviceMeta } from "@/core/business";
+import { haversineMeters, parseBoutiqueDetails } from "@/core/geofence";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -48,32 +51,77 @@ export async function GET(request: Request) {
       : {}),
   };
 
-  const scans = await db.scans.findMany({
-    where,
-    orderBy: { serverTime: "desc" },
-    take: limit,
-    include: { unite: { select: { name: true } } },
-  });
+  const [scans, boutiques, affectations] = await Promise.all([
+    db.scans.findMany({ where, orderBy: { serverTime: "desc" }, take: limit, include: { unite: { select: { name: true } } } }),
+    // Coordonnées GPS des boutiques : distance du scan calculée côté serveur.
+    db.unite.findMany({ where: { organisationId: orgId, type: "BOUTIQUE" }, select: { id: true, details: true } }),
+    db.affectationEmploye.findMany({
+      where: { employe: { organisationId: orgId } },
+      select: { employeId: true, uniteId: true, endHour: true },
+    }),
+  ]);
+
+  const coordsParBoutique = new Map(
+    boutiques.map((b) => {
+      const d = parseBoutiqueDetails(b.details);
+      return [b.id, d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null] as const;
+    })
+  );
+  const endHourParCouple = new Map(affectations.map((a) => [`${a.employeId}|${a.uniteId}`, a.endHour]));
+
+  // Durée travaillée + heures sup des sorties : première ENTRÉE du jour → sortie.
+  const entreesParEmployeJour = new Map<string, Date>();
+  for (const s of [...scans].sort((a, b) => a.serverTime.getTime() - b.serverTime.getTime())) {
+    if (s.result !== "ACCEPTED" || !["ENTRY", "EXIT"].includes(s.direction)) continue;
+    const key = `${s.sujetId}|${s.serverTime.toISOString().slice(0, 10)}`;
+    if (s.direction === "ENTRY" && !entreesParEmployeJour.has(key)) {
+      entreesParEmployeJour.set(key, s.serverTime);
+    }
+  }
 
   return jsonOk({
-    scans: scans.map((s) => ({
-      id: s.id,
-      serverTime: s.serverTime.toISOString(),
-      direction: s.direction,
-      result: s.result,
-      reason: s.reason,
-      method: s.method,
-      personName: s.personName,
-      employeId: s.sujetId,
-      uniteName: s.unite?.name ?? null,
-      geoOk: s.geoOk,
-      // Position GPS enregistrée au moment du scan (contrôle patron :
-      // où était réellement l'employé, et où était le fraudeur en cas de refus HORS_ZONE).
-      gpsLat: s.gpsLat,
-      gpsLng: s.gpsLng,
-      retardMinutes: s.direction === "ENTRY" ? (parseDeviceMeta(s.deviceMeta).retardMinutes ?? 0) : null,
-      hasSelfie: Boolean(s.selfieUrl),
-      scannerName: s.scannerName,
-    })),
+    scans: scans.map((s) => {
+      const meta = parseDeviceMeta(s.deviceMeta);
+      const coords = coordsParBoutique.get(s.uniteId ?? "");
+      const distanceM =
+        s.gpsLat != null && s.gpsLng != null && coords
+          ? Math.round(haversineMeters(s.gpsLat, s.gpsLng, coords.lat, coords.lng))
+          : (meta.distanceM ?? null);
+      let dureeMinutes: number | null = null;
+      let supMinutes: number | null = null;
+      if (s.direction === "EXIT" && s.result === "ACCEPTED") {
+        const entree = entreesParEmployeJour.get(`${s.sujetId}|${s.serverTime.toISOString().slice(0, 10)}`);
+        if (entree) dureeMinutes = Math.round((s.serverTime.getTime() - entree.getTime()) / 60_000);
+        const endHour = endHourParCouple.get(`${s.sujetId}|${s.uniteId ?? ""}`);
+        if (endHour) {
+          supMinutes = Math.max(0, (s.serverTime.getUTCHours() * 60 + s.serverTime.getUTCMinutes()) - endHour * 60);
+        }
+      }
+      return {
+        id: s.id,
+        serverTime: s.serverTime.toISOString(),
+        direction: s.direction,
+        result: s.result,
+        reason: s.reason,
+        method: s.method,
+        personName: s.personName,
+        employeId: s.sujetId,
+        uniteName: s.unite?.name ?? null,
+        uniteLat: coords?.lat ?? null,
+        uniteLng: coords?.lng ?? null,
+        geoOk: s.geoOk,
+        // Position GPS enregistrée au moment du scan (contrôle patron :
+        // où était réellement l'employé, et où était le fraudeur en cas de refus HORS_ZONE).
+        gpsLat: s.gpsLat,
+        gpsLng: s.gpsLng,
+        distanceM,
+        retardMinutes: s.direction === "ENTRY" ? meta.retardMinutes ?? 0 : null,
+        horsHoraire: s.direction === "ENTRY" ? Boolean(meta.horsHoraire) : false,
+        dureeMinutes,
+        supMinutes,
+        hasSelfie: Boolean(s.selfieUrl),
+        scannerName: s.scannerName,
+      };
+    }),
   });
 }

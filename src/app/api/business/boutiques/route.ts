@@ -102,7 +102,8 @@ export async function POST(request: Request) {
   const details = JSON.stringify({
     lat: typeof body?.lat === "number" ? body.lat : null,
     lng: typeof body?.lng === "number" ? body.lng : null,
-    rayonM: typeof body?.rayonM === "number" && body.rayonM > 0 ? Math.round(body.rayonM) : 150,
+    // Contrôle GPS ACTIVÉ PAR DÉFAUT : rayon 50 m autour de la boutique.
+    rayonM: typeof body?.rayonM === "number" && body.rayonM > 0 ? Math.round(body.rayonM) : 50,
     horaireParJour,
   });
 
@@ -137,12 +138,23 @@ export async function PATCH(request: Request) {
   if (!boutique) return jsonError("Boutique introuvable", 404);
 
   const details = parseBoutiqueDetails(boutique.details);
+  // lat/lng null explicites = effacement du contrôle GPS (pointage sans vérification).
   const nextDetails = {
-    lat: typeof body?.lat === "number" ? body.lat : details.lat,
-    lng: typeof body?.lng === "number" ? body.lng : details.lng,
+    lat:
+      body?.lat === null
+        ? null
+        : typeof body?.lat === "number"
+          ? body.lat
+          : details.lat,
+    lng:
+      body?.lng === null
+        ? null
+        : typeof body?.lng === "number"
+          ? body.lng
+          : details.lng,
     rayonM:
       typeof body?.rayonM === "number" && body.rayonM > 0
-        ? Math.round(body.rayonM)
+        ? Math.min(2000, Math.max(10, Math.round(body.rayonM)))
         : details.rayonM,
     horaireParJour:
       body?.horaireParJour !== undefined ? normalizeHoraireParJour(body.horaireParJour) : details.horaireParJour,

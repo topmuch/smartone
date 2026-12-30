@@ -12,7 +12,8 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { buildPdf, formatFcfa, type PdfLine } from "@/lib/pdf";
-import { jourIso, parseDeviceMeta } from "@/core/business";
+import { jourIso, LABELS_INDISPONIBILITE, parseDeviceMeta } from "@/core/business";
+import { formatNomPropre } from "@/lib/utils";
 
 const MOIS_RE = /^\d{4}-\d{2}$/;
 
@@ -82,9 +83,10 @@ export async function GET(request: Request) {
     lignes: periode.lignes
       .map((l) => ({
         employeId: l.employeId,
-        name: l.employe.user.name,
+        name: formatNomPropre(l.employe.user.name),
         poste: l.employe.poste,
         joursTravailles: l.joursTravailles,
+        joursAutorises: l.joursAutorises,
         retardMinutes: l.retardMinutes,
         heuresSupMinutes: l.heuresSupMinutes,
         absences: l.absences,
@@ -141,6 +143,22 @@ export async function POST(request: Request) {
     select: { sujetId: true, uniteId: true, direction: true, serverTime: true, deviceMeta: true },
   });
 
+  // Jours autorisés du mois (Permission / Congé / Maladie / Férié) : ce jour-là
+  // l'employé n'est JAMAIS compté absent — aucune retenue sur le salaire.
+  const indisponibilites = await db.indisponibiliteEmploye.findMany({
+    where: {
+      employe: { organisationId: orgId },
+      date: { gte: jours[0] ?? "0000-00-00", lte: jours[jours.length - 1] ?? "9999-99-99" },
+    },
+    select: { employeId: true, date: true, type: true },
+  });
+  const indispoParEmploye = new Map<string, { date: string; type: string }[]>();
+  for (const i of indisponibilites) {
+    const list = indispoParEmploye.get(i.employeId) ?? [];
+    list.push({ date: i.date, type: i.type });
+    indispoParEmploye.set(i.employeId, list);
+  }
+
   const isoDay = (d: Date): number => (d.getUTCDay() === 0 ? 7 : d.getUTCDay());
 
   const lignes: {
@@ -150,6 +168,7 @@ export async function POST(request: Request) {
     joursTravailles: number;
     retardMinutes: number;
     heuresSupMinutes: number;
+    joursAutorises: number;
     absences: number;
     montantBase: number;
     montantSup: number;
@@ -181,17 +200,32 @@ export async function POST(request: Request) {
       heuresSupMinutes += Math.max(0, exitMin - aff.endHour * 60);
     }
 
-    // Absences : jours d'affectation du mois sans aucune entrée (hors jours futurs du mois en cours).
+    // Absences : jours d'affectation du mois sans aucune entrée (hors jours futurs
+    // du mois en cours). Les jours autorisés (permission/congé/maladie/férié)
+    // déclarés par le patron sont EXCLUS — pas d'alerte, pas de retenue.
+    const joursAutorises = new Set(
+      (indispoParEmploye.get(employe.id) ?? []).filter((i) => jours.includes(i.date)).map((i) => i.date)
+    );
     const joursAttendus = new Set<string>();
     for (const aff of employe.affectations) {
       const joursAff = aff.days.split(",").map((s) => s.trim());
       for (const jour of jours) {
         if (moisCourant === mois && jour > aujourdhui) continue;
+        if (joursAutorises.has(jour)) continue; // jour autorisé = jamais un jour d'absence attendu
         const date = new Date(`${jour}T00:00:00.000Z`);
         if (joursAff.includes(String(isoDay(date)))) joursAttendus.add(jour);
       }
     }
     const absences = [...joursAttendus].filter((j) => !joursAvecEntree.has(j)).length;
+
+    // Détail des jours autorisés (libellé exact dans la fiche PDF).
+    const parType = new Map<string, number>();
+    for (const i of indispoParEmploye.get(employe.id) ?? []) {
+      if (jours.includes(i.date)) parType.set(i.type, (parType.get(i.type) ?? 0) + 1);
+    }
+    const detailAutorises = [...parType.entries()]
+      .map(([t, n]) => `${LABELS_INDISPONIBILITE[t] ?? t} ×${n}`)
+      .join(", ");
 
     // Montants (FCFA).
     const montantBase = Math.max(0, employe.salaireBase - Math.round((employe.salaireBase / 26) * absences));
@@ -199,23 +233,25 @@ export async function POST(request: Request) {
     const montantTotal = montantBase + montantSup;
 
     // Fiche PDF individuelle (pièce jointe stockée sur la ligne de paie).
+    const nomPropre = formatNomPropre(employe.user.name);
     const fiche: PdfLine[] = [
       { type: "title", text: `Fiche de paie — ${mois}` },
-      { type: "subtitle", text: `${employe.user.name}${employe.poste ? ` — ${employe.poste}` : ""} · ${organisation.name}` },
+      { type: "subtitle", text: `${nomPropre}${employe.poste ? ` — ${employe.poste}` : ""} · ${organisation.name}` },
       { type: "rule" },
       { type: "kv", label: "Jours travaillés", value: `${joursAvecEntree.size} jour(s)` },
+      { type: "kv", label: "Jours autorisés (permission/congé/maladie/férié)", value: `${joursAutorises.size} jour(s)${detailAutorises ? ` — ${detailAutorises}` : ""} — sans retenue` },
       { type: "kv", label: "Retards cumulés", value: minutesEnHeures(retardMinutes) },
       { type: "kv", label: "Heures supplémentaires", value: minutesEnHeures(heuresSupMinutes) },
-      { type: "kv", label: "Absences", value: `${absences} jour(s)` },
+      { type: "kv", label: "Absences non autorisées", value: `${absences} jour(s)` },
       { type: "kv", label: `Salaire (${employe.salaryType.toLowerCase()})`, value: formatFcfa(employe.salaireBase) },
-      { type: "kv", label: "Montant de base (retenue absences)", value: formatFcfa(montantBase) },
+      { type: "kv", label: "Montant de base (retenue absences non autorisées)", value: formatFcfa(montantBase) },
       { type: "kv", label: "Heures supplémentaires", value: formatFcfa(montantSup) },
       { type: "space", h: 6 },
       { type: "text", text: `NET À PAYER : ${formatFcfa(montantTotal)}`, bold: true, size: 13, color: [0.024, 0.31, 0.23] },
       { type: "space", h: 4 },
       { type: "text", text: "Calculé automatiquement au réel depuis le journal de pointage SmartOne (anti-triche : selfie + GPS + QR rotatif)." },
     ];
-    const ficheUrl = pdfDataUrl(buildPdf(fiche, `SmartOne — Fiche de paie ${employe.user.name} — ${mois}`));
+    const ficheUrl = pdfDataUrl(buildPdf(fiche, `SmartOne — Fiche de paie ${nomPropre} — ${mois}`));
 
     const ligne = await db.lignePaie.upsert({
       where: { periodeId_employeId: { periodeId: periode.id, employeId: employe.id } },
@@ -223,6 +259,7 @@ export async function POST(request: Request) {
         periodeId: periode.id,
         employeId: employe.id,
         joursTravailles: joursAvecEntree.size,
+        joursAutorises: joursAutorises.size,
         retardMinutes,
         heuresSupMinutes,
         absences,
@@ -233,6 +270,7 @@ export async function POST(request: Request) {
       },
       update: {
         joursTravailles: joursAvecEntree.size,
+        joursAutorises: joursAutorises.size,
         retardMinutes,
         heuresSupMinutes,
         absences,
@@ -245,9 +283,10 @@ export async function POST(request: Request) {
 
     lignes.push({
       employeId: ligne.employeId,
-      name: employe.user.name,
+      name: nomPropre,
       poste: employe.poste,
       joursTravailles: ligne.joursTravailles,
+      joursAutorises: ligne.joursAutorises,
       retardMinutes: ligne.retardMinutes,
       heuresSupMinutes: ligne.heuresSupMinutes,
       absences: ligne.absences,
@@ -267,19 +306,20 @@ export async function POST(request: Request) {
     { type: "rule" },
     {
       type: "table",
-      headers: ["Employé", "Jours", "Retards", "H. sup", "Abs.", "Base", "Total"],
-      widths: [110, 45, 60, 55, 40, 80, 85],
+      headers: ["Employé", "Jours", "Retards", "H. sup", "Perm.", "Abs.", "Base", "Total"],
+      widths: [105, 38, 55, 50, 40, 38, 72, 78],
       rows: lignes.length
         ? lignes.map((l) => [
             l.name,
             `${l.joursTravailles}`,
             minutesEnHeures(l.retardMinutes),
             minutesEnHeures(l.heuresSupMinutes),
+            `${l.joursAutorises}`,
             `${l.absences}`,
             formatFcfa(l.montantBase).replace(" FCFA", ""),
             formatFcfa(l.montantTotal).replace(" FCFA", ""),
           ])
-        : [["Aucun employé actif", "-", "-", "-", "-", "-", "-"]],
+        : [["Aucun employé actif", "-", "-", "-", "-", "-", "-", "-"]],
     },
     { type: "space", h: 6 },
     {
@@ -287,7 +327,8 @@ export async function POST(request: Request) {
       text: `Total de la masse salariale : ${formatFcfa(lignes.reduce((sum, l) => sum + l.montantTotal, 0))}`,
       bold: true,
     },
-    { type: "text", text: "Montants en FCFA. Base = salaire − salaire÷26×absences. Sup = heures au-delà de l'horaire prévu × taux." },
+    { type: "text", text: "Montants en FCFA. Base = salaire − salaire÷26×absences non autorisées. Sup = heures au-delà de l'horaire prévu × taux." },
+    { type: "text", text: "Perm. = jours autorisés (permission, congé, maladie, jour férié) déclarés par le patron — jamais comptés absents, aucune retenue." },
   ];
   const recapUrl = pdfDataUrl(buildPdf(recap, `SmartOne — Paie ${organisation.name} — ${mois}`));
 

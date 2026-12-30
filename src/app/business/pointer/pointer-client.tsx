@@ -17,7 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { cn, formatDate, formatTime } from "@/lib/utils";
+import { cn, formatDate, formatDuree, formatTime } from "@/lib/utils";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 
 type BoutiqueResolve = {
@@ -300,7 +300,7 @@ export default function PointerClient({ initialU, initialCode }: { initialU: str
               <p className="text-4xl font-bold text-stone-900">{result.heure}</p>
               <p className="text-sm text-stone-700">{result.boutique.name} · selfie + GPS enregistrés</p>
               {result.retardMinutes != null && result.retardMinutes > 0 ? (
-                <Badge className="border-amber-300 bg-amber-500 text-white">Retard de {result.retardMinutes} min</Badge>
+                <Badge className="border-amber-300 bg-amber-500 text-white">Retard de {formatDuree(result.retardMinutes)}</Badge>
               ) : result.direction === "ENTRY" ? (
                 <Badge className="border-emerald-300 bg-emerald-100 text-emerald-800">À l&apos;heure</Badge>
               ) : null}

@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { QrImage } from "@/components/smartone/QrImage";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
-import { cn, formatDate, formatTime } from "@/lib/utils";
+import { cn, formatDate, formatDuree, formatTime } from "@/lib/utils";
 import { useBusinessOrg } from "../use-orgs";
 
 type Affectation = { uniteId: string; uniteName: string; days: string; startHour: number; endHour: number };
@@ -616,7 +616,7 @@ export default function EmployeClient() {
                   </div>
                   {h.retardMinutes && h.retardMinutes > 0 ? (
                     <Badge variant="outline" className="shrink-0 bg-amber-100 text-amber-800">
-                      +{h.retardMinutes} min
+                      Retard de {formatDuree(h.retardMinutes)}
                     </Badge>
                   ) : null}
                 </li>
@@ -673,7 +673,7 @@ export default function EmployeClient() {
                   <p className="text-3xl font-bold text-stone-900">{result.heure}</p>
                   <p className="text-sm text-stone-700">{result.boutique.name}</p>
                   {result.retardMinutes != null && result.retardMinutes > 0 ? (
-                    <Badge className="border-amber-300 bg-amber-500 text-white">Retard de {result.retardMinutes} min</Badge>
+                    <Badge className="border-amber-300 bg-amber-500 text-white">Retard de {formatDuree(result.retardMinutes)}</Badge>
                   ) : result.direction === "ENTRY" ? (
                     <Badge className="border-emerald-300 bg-emerald-100 text-emerald-800">À l&apos;heure</Badge>
                   ) : null}
