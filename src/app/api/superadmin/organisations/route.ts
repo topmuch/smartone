@@ -24,7 +24,18 @@ export async function GET(request: Request) {
     include: {
       membres: {
         where: { status: "ACTIVE" },
-        include: { user: { select: { id: true, name: true, phone: true } } },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              email: true,
+              role: true,
+              residenceId: true,
+            },
+          },
+        },
         orderBy: { createdAt: "asc" },
       },
       _count: { select: { eleves: true, unites: true, employes: true } },
@@ -40,8 +51,11 @@ export async function GET(request: Request) {
     createdAt: o.createdAt.toISOString(),
     config: parseOrgConfig(o.config),
     responsables: o.membres.map((m) => ({
+      userId: m.userId,
       name: m.user.name,
       phone: m.user.phone,
+      email: m.user.email,
+      isGeneratedEmail: Boolean(m.user.email?.endsWith("@smartone.pro")),
       role: m.role,
       roleLabel: ROLE_LABELS[m.role] ?? m.role,
     })),

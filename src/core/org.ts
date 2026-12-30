@@ -77,7 +77,7 @@ export function parseOrgConfig(config: string | null | undefined): OrgConfig {
 /** Liste des organisations (type, rôle) d'un utilisateur — écran « Mes organisations ». */
 export async function organisationsDuUser(userId: string) {
   const membres = await db.membreOrganisation.findMany({
-    where: { userId, status: "ACTIVE" },
+    where: { userId, status: "ACTIVE", organisation: { status: "ACTIVE" } },
     include: { organisation: true },
     orderBy: { createdAt: "asc" },
   });
@@ -139,6 +139,11 @@ export async function requireMembre(
   const membre = await getMembreOrganisation(orgId, userId);
   if (!membre || membre.status !== "ACTIVE") {
     return { membre: null, error: jsonError("Accès refusé : organisation inconnue ou membre inactif", 403) };
+  }
+  // Organisation suspendue par la plateforme : tout accès produit est bloqué
+  // (le superadmin passe toujours, il doit pouvoir inspecter).
+  if (membre.organisation.status === "SUSPENDED") {
+    return { membre: null, error: jsonError("Cette organisation est suspendue — accès bloqué par la plateforme", 403) };
   }
   if (roles.length > 0 && !roles.includes(membre.role)) {
     return { membre: null, error: jsonError("Rôle insuffisant pour cette action", 403) };

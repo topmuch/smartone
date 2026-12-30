@@ -166,7 +166,11 @@ export async function PATCH(request: Request) {
   if (typeof body.logo === "string" || body.logo === null) data.logo = body.logo;
   if (typeof body.address === "string" || body.address === null) data.address = body.address;
   if (body.config) data.config = JSON.stringify(body.config);
-  if (typeof body.status === "string") data.status = body.status;
+  // Statut : suspension / réactivation de l'organisation (Smart School / Smart Business).
+  if (typeof body.status === "string") {
+    if (!["ACTIVE", "SUSPENDED"].includes(body.status)) return jsonError("status invalide (ACTIVE ou SUSPENDED)", 400);
+    data.status = body.status;
+  }
   const org = await db.organisation.update({ where: { id: body.id }, data });
   return jsonOk({ id: org.id, updated: true });
 }
