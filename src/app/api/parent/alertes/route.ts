@@ -57,6 +57,7 @@ export async function GET(request: Request) {
         motif: a.motif,
         motifLabel: motifNonArriveLabel(a.motif),
         note: a.note,
+        justifAudioUrl: a.justifAudioUrl,
         triggeredAt: a.triggeredAt.toISOString(),
         resolvedAt: a.resolvedAt?.toISOString() ?? null,
       };

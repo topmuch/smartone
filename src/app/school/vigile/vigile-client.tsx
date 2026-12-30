@@ -9,6 +9,8 @@ import {
   BusFront,
   Camera,
   CameraOff,
+  Car,
+  CheckCircle2,
   Loader2,
   LogIn,
   LogOut,
@@ -23,6 +25,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -48,7 +58,7 @@ type Mode = "standard" | "cantine" | "bus";
 type ScanApiResponse = {
   status?: "ACCEPTED" | "REFUSED" | "ATTENTE_TUTEUR";
   reason?: string;
-  eleve?: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string } | null;
+  eleve?: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string; sortieAutonome?: boolean } | null;
   jour?: { entreeAt: string | null; sortieAt: string | null };
   tuteurs?: { id: string; name: string; phone: string; relation: string; photoUrl: string; peutRecuperer: boolean }[];
   abonnement?: { type: string; mois: string | null } | null;
@@ -84,6 +94,10 @@ export default function VigileClient() {
   const [buses, setBuses] = useState<{ id: string; name: string }[]>([]);
   const [busId, setBusId] = useState("");
   const [pending, setPending] = useState<PendingExit | null>(null);
+  // Validation de remise : le gardien sélectionne la photo de la personne
+  // présente devant lui, puis confirme (double scan sécurisé).
+  const [remiseTuteur, setRemiseTuteur] = useState<NonNullable<ScanApiResponse["tuteurs"]>[number] | null>(null);
+  const [remiseBusy, setRemiseBusy] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -316,7 +330,50 @@ export default function VigileClient() {
 
   function cancelPending() {
     setPending(null);
+    setRemiseTuteur(null);
     toast.info("Sortie en attente annulée.");
+  }
+
+  /** Validation de remise : sortie finalisée pour le tuteur choisi par le gardien. */
+  async function validateRemise() {
+    if (!pending || !remiseTuteur || remiseBusy) return;
+    setRemiseBusy(true);
+    try {
+      const res = await fetch("/api/school/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orgId,
+          direction: "EXIT",
+          code: `TUT-${remiseTuteur.id}`,
+          eleveId: pending.eleveId,
+          method: "MANUEL",
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as ScanApiResponse | null;
+      if (!res.ok || !data?.status) {
+        toast.error(data?.error ?? "Validation de la remise impossible");
+        return;
+      }
+      lastScanAtRef.current = Date.now();
+      setResult(data);
+      setResultDirection("EXIT");
+      resultOpenRef.current = true;
+      pushLog({
+        label: pending.eleveName,
+        detail:
+          data.status === "ACCEPTED"
+            ? `Sortie confirmée — remise à ${remiseTuteur.name}`
+            : (data.reason ?? "Refusé"),
+        status: data.status,
+      });
+      if (data.status === "ACCEPTED") setPending(null);
+      setRemiseTuteur(null);
+    } catch {
+      toast.error("Erreur réseau — vérifiez la connexion du téléphone.");
+    } finally {
+      setRemiseBusy(false);
+    }
   }
 
   if (!ready) {
@@ -489,7 +546,7 @@ export default function VigileClient() {
                 Sortie en attente — {pending.eleveName}
               </p>
               <p className="text-xs text-amber-800">
-                Scannez le QR « TUT-… » du tuteur qui récupère l&apos;enfant, puis validez visuellement avec la grille de photos.
+                Touchez la photo de la personne présente devant vous pour valider la remise, ou scannez son QR « TUT-… ».
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={cancelPending} className="shrink-0">
@@ -499,15 +556,60 @@ export default function VigileClient() {
           </div>
           <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Tuteurs autorisés">
             {pending.tuteurs.map((t) => (
-              <li key={t.id} className="flex flex-col items-center rounded-lg bg-white p-2 text-center ring-1 ring-amber-200">
-                <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-stone-200" />
-                <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
-                <p className="text-[10px] text-stone-500">{t.relation}</p>
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => setRemiseTuteur(t)}
+                  className="flex w-full flex-col items-center rounded-lg bg-white p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
+                  aria-label={`Valider la remise à ${t.name}`}
+                >
+                  <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-stone-200" />
+                  <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
+                  <p className="text-[10px] text-stone-500">{t.relation}</p>
+                </button>
               </li>
             ))}
           </ul>
         </div>
       ) : null}
+
+      {/* Validation de remise : confirmation visuelle par le gardien */}
+      <Dialog open={remiseTuteur !== null} onOpenChange={(v) => !v && setRemiseTuteur(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Valider la remise de {pending?.eleveName}</DialogTitle>
+            <DialogDescription>
+              Confirmez que la personne ci-dessous est bien présente devant vous et récupère l&apos;enfant.
+            </DialogDescription>
+          </DialogHeader>
+          {remiseTuteur ? (
+            <div className="flex flex-col items-center gap-2 py-1">
+              <img
+                src={remiseTuteur.photoUrl}
+                alt={`Photo de ${remiseTuteur.name}`}
+                className="size-28 rounded-2xl object-cover ring-2 ring-emerald-300"
+              />
+              <p className="text-base font-bold">{remiseTuteur.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {remiseTuteur.relation} · {remiseTuteur.phone}
+              </p>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemiseTuteur(null)} disabled={remiseBusy}>
+              Annuler
+            </Button>
+            <Button
+              onClick={() => void validateRemise()}
+              disabled={remiseBusy}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {remiseBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
+              Valider la remise
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Caméra */}
       <Card className="gap-3 py-4">
@@ -633,7 +735,18 @@ export default function VigileClient() {
       </Card>
 
       {/* Résultat plein écran */}
-      {result ? <ResultScreen result={result} direction={resultDirection} mode={pending ? "standard" : mode} onClose={closeResult} /> : null}
+      {result ? (
+        <ResultScreen
+          result={result}
+          direction={resultDirection}
+          mode={pending ? "standard" : mode}
+          onClose={closeResult}
+          onSelectTuteur={(t) => {
+            closeResult();
+            setRemiseTuteur(t);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -643,11 +756,13 @@ function ResultScreen({
   direction,
   mode,
   onClose,
+  onSelectTuteur,
 }: {
   result: ScanApiResponse;
   direction: Direction;
   mode: Mode;
   onClose: () => void;
+  onSelectTuteur: (t: NonNullable<ScanApiResponse["tuteurs"]>[number]) => void;
 }) {
   useEffect(() => {
     if (result.status === "ACCEPTED") {
@@ -744,6 +859,12 @@ function ResultScreen({
                 {eleve.carteCode}
               </span>
             ) : null}
+            {direction === "EXIT" && eleve?.sortieAutonome ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                Sortie autonome autorisée (parent)
+              </span>
+            ) : null}
           </div>
 
           {mode === "cantine" && result.abonnement ? (
@@ -777,15 +898,22 @@ function ResultScreen({
               <p className="mb-2 text-center text-sm font-bold text-amber-900">Tuteurs autorisés — vérifiez la personne</p>
               <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {result.tuteurs.map((t) => (
-                  <li key={t.id} className="flex flex-col items-center rounded-lg bg-amber-50 p-2 text-center">
-                    <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-amber-200" />
-                    <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
-                    <p className="text-[10px] text-stone-500">{t.relation}</p>
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTuteur(t)}
+                      className="flex w-full flex-col items-center rounded-lg bg-amber-50 p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
+                      aria-label={`Valider la remise à ${t.name}`}
+                    >
+                      <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-amber-200" />
+                      <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
+                      <p className="text-[10px] text-stone-500">{t.relation}</p>
+                    </button>
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-center text-xs font-medium text-amber-800">
-                Scannez ensuite le QR du tuteur (TUT-…) pour finaliser la sortie.
+              <p className="mt-2 text-center text-xs font-bold text-amber-800">
+                Sortie bloquée : touchez la photo de la personne présente devant vous (ou scannez son QR TUT-…).
               </p>
             </div>
           ) : null}

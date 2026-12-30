@@ -79,6 +79,7 @@ export async function GET(request: Request) {
         carteCode: e.carteCode,
         statut: e.statut,
         carteActive: e.carteActive,
+        sortieAutonome: e.sortieAutonome,
         classeId: e.classeId,
         classeName: e.classe.name,
         anneeLabel: e.annee?.label ?? null,

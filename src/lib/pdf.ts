@@ -2,7 +2,10 @@
  * Générateur PDF minimal sans dépendance externe.
  * Produit des documents A4 simples (titre, lignes, tableaux) avec polices
  * standard Helvetica encodées WinAnsi (accents français corrects).
+ * Le QR d'authenticité est dessiné en rectangles vectoriels (aucune image
+ * bitmap embarquée) — il reste net à l'impression et lisible au téléphone.
  */
+import { create as qrCreate, type QRCode } from "qrcode";
 
 export type PdfLine =
   | { type: "title"; text: string }
@@ -10,6 +13,7 @@ export type PdfLine =
   | { type: "text"; text: string; bold?: boolean; size?: number; color?: [number, number, number] }
   | { type: "kv"; label: string; value: string }
   | { type: "table"; headers: string[]; widths: number[]; rows: string[][]; rowColors?: ([number, number, number] | null)[] }
+  | { type: "qr"; text: string; label?: string }
   | { type: "rule" }
   | { type: "space"; h?: number };
 
@@ -172,6 +176,52 @@ class PdfBuilder {
     );
   }
 
+  /** QR code dessiné en rectangles (vectoriel) + légende centrée. */
+  qr(text: string, label?: string) {
+    let qr: QRCode;
+    try {
+      qr = qrCreate(text, { errorCorrectionLevel: "M" });
+    } catch {
+      return;
+    }
+    const count = qr.modules.size;
+    const data = qr.modules.data;
+    const quiet = 2; // modules de silence (bordure blanche)
+    const total = count + quiet * 2;
+    const qrSize = Math.min(116, PAGE_W - 2 * MARGIN);
+    const cell = qrSize / total;
+    const x0 = (PAGE_W - qrSize) / 2;
+    this.ensureSpace(qrSize + 36);
+    const yTop = this.y - qrSize;
+
+    // Cadre blanc + bordure fine
+    this.current.push(`1 1 1 rg ${x0.toFixed(2)} ${yTop.toFixed(2)} ${qrSize.toFixed(2)} ${qrSize.toFixed(2)} re f`);
+    this.current.push(`0.8 0.8 0.8 RG 0.6 w ${x0.toFixed(2)} ${yTop.toFixed(2)} ${qrSize.toFixed(2)} ${qrSize.toFixed(2)} re S`);
+    this.current.push(`0 0 0 rg`);
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (data[r * count + c]) {
+          const x = x0 + (c + quiet) * cell;
+          const y = yTop + qrSize - (r + 1 + quiet) * cell;
+          this.current.push(`${x.toFixed(2)} ${y.toFixed(2)} ${cell.toFixed(3)} ${cell.toFixed(3)} re f`);
+        }
+      }
+    }
+    this.y = yTop - 12;
+
+    if (label) {
+      this.ensureSpace(16);
+      const size = 8.5;
+      const wrapped = truncateForWidth(label, PAGE_W - 2 * MARGIN, size);
+      const width = wrapped.length * size * 0.5;
+      const x = Math.max(MARGIN, (PAGE_W - width) / 2);
+      this.current.push(
+        `BT /F1 ${size} Tf 0.42 0.42 0.42 rg 1 0 0 1 ${x.toFixed(2)} ${this.y.toFixed(2)} Tm (${pdfEscape(wrapped)}) Tj ET`
+      );
+      this.y -= size + 5;
+    }
+  }
+
   build(): Buffer {
     if (this.current.length > 0) this.pages.push(this.current.join("\n"));
     this.current = [];
@@ -234,6 +284,9 @@ export function buildPdf(content: PdfLine[], footer?: string): Buffer {
         break;
       case "table":
         b.table(line.headers, line.widths, line.rows, 9.5, line.rowColors);
+        break;
+      case "qr":
+        b.qr(line.text, line.label);
         break;
       case "rule":
         b.rule();

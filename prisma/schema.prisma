@@ -1228,6 +1228,7 @@ model Eleve {
   carteCode       String         @unique
   statut          String         @default("ACTIF") // ACTIF | SORTI
   carteActive     Boolean        @default(true) // QR actif : blocage / réactivation à tout moment
+  sortieAutonome  Boolean        @default(false) // Sortie seul autorisée — activable UNIQUEMENT par les parents (PWA)
   notes           String?
   createdAt       DateTime       @default(now())
   tuteurs         Tuteur[]
@@ -1286,6 +1287,7 @@ model AlerteNonArrive {
   statut           String    @default("OUVERTE") // OUVERTE | JUSTIFIEE | ARRIVEE
   motif            String?   // MALADE | EN_ROUTE | URGENCE (confirmation parent)
   note             String?   // précision libre du parent
+  justifAudioUrl   String?   // message vocal de justification (enregistré depuis la PWA parent)
   triggeredAt      DateTime  @default(now())
   resolvedAt       DateTime?
   resolvedByUserId String?

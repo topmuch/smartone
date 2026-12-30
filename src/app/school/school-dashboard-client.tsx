@@ -121,6 +121,8 @@ type AlerteNonArriveDto = {
   motif: string | null;
   motifLabel: string | null;
   note: string | null;
+  /** Message vocal de justification envoyé par le parent depuis sa PWA. */
+  justifAudioUrl: string | null;
   triggeredAt: string;
   resolvedAt: string | null;
 };
@@ -720,6 +722,18 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             « {a.motifLabel ?? "motif précisé"} »{a.note ? ` — ${a.note}` : ""}
                           </p>
                         ) : null}
+                        {a.justifAudioUrl ? (
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <Mic className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                            <audio
+                              controls
+                              preload="none"
+                              src={a.justifAudioUrl}
+                              className="h-8 max-w-[260px]"
+                              aria-label={`Message vocal de ${a.firstName} ${a.lastName}`}
+                            />
+                          </div>
+                        ) : null}
                       </div>
                       <Badge
                         className={cn(
@@ -795,12 +809,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                   variant="outline"
                   className="h-11 w-full"
                   disabled={eleveFilter === "ALL"}
+                  title="Journal infalsifiable : horodatage serveur, ID du gardien, personne de remise, chaîne de hash et QR de vérification d'authenticité"
                   onClick={() => {
                     const params = new URLSearchParams({ orgId, eleveId: eleveFilter });
                     window.open(`/api/school/journal/pdf?${params.toString()}`, "_blank");
                   }}
                 >
-                  Export PDF de l&apos;élève
+                  Export PDF (QR d&apos;authenticité)
                 </Button>
               </div>
             </CardContent>

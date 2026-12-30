@@ -148,6 +148,7 @@ export async function GET(request: Request) {
       classeName: e.classe.name,
       organisationId: e.organisationId,
       organisationName: e.organisation.name,
+      sortieAutonome: e.sortieAutonome,
       today: {
         statut: statutDuJour(jToday),
         entreeAt: jToday.entreeAt?.toISOString() ?? null,

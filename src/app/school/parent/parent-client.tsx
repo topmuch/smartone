@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -57,6 +58,8 @@ type EnfantDto = {
   classeName: string;
   organisationId: string;
   organisationName: string;
+  /** Sortie seul autorisée — activée UNIQUEMENT par les parents (cette bascule). */
+  sortieAutonome: boolean;
   today: {
     statut: "ABSENT" | "PRESENT" | "SORTI";
     entreeAt: string | null;
@@ -91,6 +94,7 @@ type AlerteNonArriveDto = {
   motif: string | null;
   motifLabel: string | null;
   note: string | null;
+  justifAudioUrl: string | null;
   triggeredAt: string;
   resolvedAt: string | null;
 };
@@ -121,6 +125,15 @@ export default function ParentClient({ userName }: { userName: string }) {
   const [alertes, setAlertes] = useState<AlerteNonArriveDto[]>([]);
   const [alerteNotes, setAlerteNotes] = useState<Record<string, string>>({});
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+
+  // Message vocal d'absence : enregistrement depuis l'onglet absence
+  const [voiceAlerteFor, setVoiceAlerteFor] = useState<string | null>(null);
+  const [voiceAlerteSec, setVoiceAlerteSec] = useState(0);
+  const alerteRecorderRef = useRef<AudioRecorder | null>(null);
+  const alerteTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Sortie autonome : bascule par enfant (parent uniquement)
+  const [sortieAutonomeBusy, setSortieAutonomeBusy] = useState<string | null>(null);
 
   // Absence
   const [absenceOpen, setAbsenceOpen] = useState(false);
@@ -255,6 +268,83 @@ export default function ParentClient({ userName }: { userName: string }) {
     }
   }
 
+  /** Message vocal d'absence : l'enregistrement est envoyé à la direction. */
+  async function startVoiceAlerte(alerteId: string) {
+    try {
+      const rec = new AudioRecorder();
+      await rec.start();
+      alerteRecorderRef.current = rec;
+      setVoiceAlerteFor(alerteId);
+      setVoiceAlerteSec(0);
+      alerteTimerRef.current = setInterval(() => {
+        setVoiceAlerteSec((s) => {
+          if (s >= 120) {
+            void stopVoiceAlerte();
+            return 120;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      toast.error("Microphone indisponible — autorisez l'accès au micro.");
+    }
+  }
+
+  async function stopVoiceAlerte() {
+    if (alerteTimerRef.current) {
+      clearInterval(alerteTimerRef.current);
+      alerteTimerRef.current = null;
+    }
+    const rec = alerteRecorderRef.current;
+    const alerteId = voiceAlerteFor;
+    alerteRecorderRef.current = null;
+    setVoiceAlerteFor(null);
+    if (!rec || !alerteId) return;
+    try {
+      const { blob } = await rec.stop();
+      const form = new FormData();
+      form.append("alerteId", alerteId);
+      form.append("audio", new Blob([blob], { type: "audio/webm" }), "justification.webm");
+      const res = await fetch("/api/parent/alertes/voix", { method: "POST", body: form });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Envoi du message vocal impossible");
+        return;
+      }
+      toast.success("Message vocal transmis à l'école — la direction pourra l'écouter");
+      void loadAlertes();
+    } catch {
+      toast.error("Enregistrement annulé");
+    } finally {
+      setVoiceAlerteSec(0);
+    }
+  }
+
+  /** Sortie autonome : activable uniquement par les parents (cette PWA). */
+  async function toggleSortieAutonome(enfant: EnfantDto, active: boolean) {
+    setSortieAutonomeBusy(enfant.eleveId);
+    try {
+      const res = await fetch("/api/parent/sortie-autonome", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eleveId: enfant.eleveId, active }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Modification impossible");
+        return;
+      }
+      setEnfants((prev) => prev.map((e) => (e.eleveId === enfant.eleveId ? { ...e, sortieAutonome: active } : e)));
+      toast.success(
+        active
+          ? `Sortie autonome activée : ${enfant.firstName} pourra sortir seul (coche verte pour le gardien)`
+          : `Sortie autonome désactivée : la sortie de ${enfant.firstName} sans adulte autorisé est bloquée`
+      );
+    } finally {
+      setSortieAutonomeBusy(null);
+    }
+  }
+
   async function marquerEcoute(messageId: string) {
     if (!orgId) return;
     setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, listenedByMe: true } : m)));
@@ -327,6 +417,8 @@ export default function ParentClient({ userName }: { userName: string }) {
     () => () => {
       if (timerRef.current) clearInterval(timerRef.current);
       recorderRef.current?.cancel();
+      if (alerteTimerRef.current) clearInterval(alerteTimerRef.current);
+      alerteRecorderRef.current?.cancel();
     },
     []
   );
@@ -420,6 +512,36 @@ export default function ParentClient({ userName }: { userName: string }) {
                     className="h-10 border-red-200 bg-white"
                     aria-label={`Précision pour ${a.firstName}`}
                   />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {voiceAlerteFor === a.id ? (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        className="h-10"
+                        onClick={() => void stopVoiceAlerte()}
+                      >
+                        <Square className="size-4" aria-hidden="true" />
+                        Arrêter et envoyer ({voiceAlerteSec} s)
+                        <MicOff className="size-4 animate-pulse" aria-hidden="true" />
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-10 gap-1 border-red-200 bg-white"
+                        disabled={voiceAlerteFor !== null || confirmingId !== null}
+                        onClick={() => void startVoiceAlerte(a.id)}
+                      >
+                        <Mic className="size-4" aria-hidden="true" />
+                        Message vocal à la direction
+                      </Button>
+                    )}
+                    {a.justifAudioUrl ? (
+                      <audio controls preload="none" src={a.justifAudioUrl} className="h-10 max-w-full flex-1" aria-label="Votre message vocal envoyé" />
+                    ) : null}
+                  </div>
                   <div className="grid gap-2 sm:grid-cols-3">
                     <Button
                       className="h-12 flex-col justify-center gap-0.5 bg-amber-500 px-1 text-white hover:bg-amber-600"
@@ -543,6 +665,28 @@ export default function ParentClient({ userName }: { userName: string }) {
                 {enfant.today.motifAbsence ? (
                   <span className="block text-xs font-normal">Motif déclaré : {enfant.today.motifAbsence}</span>
                 ) : null}
+              </div>
+
+              {/* Sortie autonome — activable UNIQUEMENT par les parents */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    Sortie autonome
+                    {enfant.sortieAutonome ? (
+                      <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Autorisée</Badge>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Pour les grands (collège / lycée) : autorisez {enfant.firstName} à sortir seul. Sans cette
+                    autorisation, la sortie sans adulte autorisé est bloquée au portail (coche verte pour le gardien).
+                  </p>
+                </div>
+                <Switch
+                  checked={enfant.sortieAutonome}
+                  onCheckedChange={(v) => void toggleSortieAutonome(enfant, v)}
+                  disabled={sortieAutonomeBusy === enfant.eleveId}
+                  aria-label={`Sortie autonome de ${enfant.firstName}`}
+                />
               </div>
 
               <details className="rounded-xl border p-3">

@@ -87,6 +87,8 @@ type EleveDto = {
   carteCode: string;
   statut: string;
   carteActive: boolean;
+  /** Sortie seul autorisée — activée UNIQUEMENT par les parents depuis leur PWA. */
+  sortieAutonome: boolean;
   classeId: string;
   classeName: string;
   anneeLabel: string | null;
@@ -442,31 +444,44 @@ export default function ElevesClient() {
     void reload();
   }
 
-  /** Réinitialise les identifiants du parent : nouveau mot de passe lisible, sessions invalidées. */
+  /** Réinitialise ou crée les identifiants du parent : mot de passe lisible, sessions invalidées. */
   async function resetCredentialsTuteur() {
     if (!orgId || !resetTuteur || resetSaving) return;
     setResetSaving(true);
+    const action = resetTuteur.hasAccount ? "reset" : "create";
     try {
       const res = await fetch("/api/school/tuteurs/credentials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action: "reset" }),
+        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action }),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: string;
-        credentials?: { login: string; password: string };
+        credentials?: { login: string; password: string } | null;
+        compteExistant?: boolean;
         space?: string;
       } | null;
-      if (!res.ok || !json?.credentials) {
-        toast.error(json?.error ?? "Réinitialisation impossible");
+      if (!res.ok) {
+        toast.error(json?.error ?? "Opération impossible");
         return;
       }
-      setCredentials({
-        name: resetTuteur.name,
-        phone: resetTuteur.phone,
-        credentials: json.credentials,
-      });
-      toast.success("Nouveaux identifiants générés — partagez-les au parent");
+      if (json?.credentials) {
+        setCredentials({
+          name: resetTuteur.name,
+          phone: resetTuteur.phone,
+          credentials: json.credentials,
+        });
+        toast.success(
+          action === "create"
+            ? "Compte PWA créé — partagez les identifiants au parent"
+            : "Nouveaux identifiants générés — partagez-les au parent"
+        );
+      } else if (json?.compteExistant) {
+        // Le numéro correspondait à un compte existant (mot de passe conservé).
+        toast.info(
+          "Compte existant rattaché — le mot de passe actuel est conservé. Utilisez Réinitialiser pour en générer un nouveau à partager."
+        );
+      }
       setResetTuteur(null);
       void reload();
     } finally {
@@ -659,6 +674,14 @@ export default function ElevesClient() {
                         {e.jour.statut === "PRESENT" ? (
                           <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Présent</Badge>
                         ) : null}
+                        {e.sortieAutonome ? (
+                          <Badge
+                            className="border-emerald-300 bg-emerald-50 text-emerald-800"
+                            title="Sortie seul autorisée — activée uniquement par les parents depuis leur PWA. Le gardien verra la coche verte."
+                          >
+                            Sortie autonome (parent)
+                          </Badge>
+                        ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Carte {e.carteCode} · matricule {e.matricule ?? "—"} · {e.anneeLabel ?? "année non définie"}
@@ -773,7 +796,18 @@ export default function ElevesClient() {
                               >
                                 <KeyRound className="size-4" aria-hidden="true" />
                               </Button>
-                            ) : null}
+                            ) : (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 text-amber-700"
+                                aria-label={`Créer le compte PWA de ${t.name}`}
+                                title="Créer le compte PWA du parent et générer ses identifiants (à partager par WhatsApp ou email)"
+                                onClick={() => setResetTuteur(t)}
+                              >
+                                <UserPlus className="size-4" aria-hidden="true" />
+                              </Button>
+                            )}
                             <Button
                               size="icon"
                               variant="ghost"
@@ -1162,15 +1196,19 @@ export default function ElevesClient() {
         </DialogContent>
       </Dialog>
 
-      {/* Réinitialisation des identifiants d'un parent existant */}
+      {/* Création / réinitialisation des identifiants d'un parent */}
       <Dialog open={resetTuteur !== null} onOpenChange={(v) => !v && setResetTuteur(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Réinitialiser les identifiants de {resetTuteur?.name}</DialogTitle>
+            <DialogTitle>
+              {resetTuteur?.hasAccount
+                ? `Réinitialiser les identifiants de ${resetTuteur?.name}`
+                : `Créer le compte PWA de ${resetTuteur?.name}`}
+            </DialogTitle>
             <DialogDescription>
-              Un nouveau mot de passe lisible sera généré (l&apos;identifiant de connexion est conservé)
-              et les sessions en cours seront déconnectées. Les nouveaux identifiants s&apos;afficheront
-              prêts à être partagés par WhatsApp ou email.
+              {resetTuteur?.hasAccount
+                ? "Un nouveau mot de passe lisible sera généré (l'identifiant de connexion est conservé) et les sessions en cours seront déconnectées. Les nouveaux identifiants s'afficheront prêts à être partagés par WhatsApp ou email."
+                : "Ce tuteur n'a pas encore de compte PWA : un compte sera créé (identifiant email + mot de passe lisible), prêt à être partagé par WhatsApp ou email. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1183,7 +1221,7 @@ export default function ElevesClient() {
               className="bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {resetSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <KeyRound className="size-4" aria-hidden="true" />}
-              Générer de nouveaux identifiants
+              {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Créer le compte et générer les identifiants"}
             </Button>
           </DialogFooter>
         </DialogContent>

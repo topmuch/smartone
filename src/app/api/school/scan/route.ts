@@ -368,7 +368,7 @@ export async function POST(request: Request) {
   }
 
   const sortieMode = sortieModeOfClasse(eleve.classe);
-  if (sortieMode === "TUTEUR_REQUIS") {
+  if (sortieMode === "TUTEUR_REQUIS" && !eleve.sortieAutonome) {
     const tuteurs = eleve.tuteurs
       .filter((t) => t.peutRecuperer)
       .map((t) => ({
@@ -390,7 +390,10 @@ export async function POST(request: Request) {
     );
   }
 
+  // Sortie acceptée : par un adulte autorisé (remise) ou autonome
+  // (classe AUTONOME, ou élève autorisé par ses parents — coche verte gardien).
   const now = new Date();
+  const autonome = eleve.sortieAutonome;
   await appendScan({
     organisationId: orgId,
     uniteId: eleve.classeId,
@@ -402,13 +405,26 @@ export async function POST(request: Request) {
     scannerName: user.name,
     method,
     result: "ACCEPTED",
+    deviceMeta: autonome ? JSON.stringify({ remise: "AUTONOME", autorisePar: "PARENT" }) : undefined,
   });
+  if (autonome) {
+    // Les parents (comptes PWA) sont informés de la sortie autonome.
+    const accountTuteurs = await db.tuteur.findMany({
+      where: { eleveId: eleve.id, userId: { not: null } },
+      select: { userId: true },
+    });
+    await notifyUsersSafe({
+      userIds: accountTuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v)),
+      title: `${eleve.firstName} est sorti seul à ${formatHHhMM(now)}`,
+      body: `${eleve.firstName} ${eleve.lastName} est parti seul — sortie autonome que vous avez autorisée depuis votre application. Heure : ${formatHHhMM(now)}.`,
+    });
+  }
   return jsonOk(
     ok({
       status: "ACCEPTED",
       eleve: eleveDto(eleve),
       jour: { entreeAt: jourState.entreeAt.toISOString(), sortieAt: now.toISOString() },
-      alerts: [],
+      alerts: autonome ? ["Sortie autonome autorisée par le parent — remise à un adulte non requise"] : [],
     })
   );
 }
@@ -421,6 +437,7 @@ type EleveWithClasse = {
   lastName: string;
   photoUrl: string | null;
   carteCode: string;
+  sortieAutonome: boolean;
   classe: { name: string };
 };
 
@@ -432,6 +449,7 @@ function eleveDto(eleve: EleveWithClasse) {
     photoUrl: eleve.photoUrl,
     classeName: eleve.classe.name,
     carteCode: eleve.carteCode,
+    sortieAutonome: eleve.sortieAutonome,
   };
 }
 
