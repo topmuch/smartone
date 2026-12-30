@@ -148,6 +148,7 @@ async function main() {
     classeId,
     firstName: "Fatou",
     lastName: "Diop",
+    sexe: "F",
     photoUrl: IMG,
     tuteurs: [{ name: "Astou DIOP", phone: parPhone, relation: "MERE", photoUrl: IMG, isPrimary: true }],
   });
@@ -160,6 +161,7 @@ async function main() {
     classeId,
     firstName: "Moussa",
     lastName: "Ndiaye",
+    sexe: "M",
     photoUrl: IMG,
     tuteurs: [{ name: "Awa NDIAYE", phone: "+22177100005" + DIG, relation: "PERE", photoUrl: IMG }],
   });
@@ -336,6 +338,7 @@ async function main() {
     classeId,
     firstName: "Awa",
     lastName: "Ba",
+    sexe: "F",
     photoUrl: IMG,
     tuteurs: [{ name: "Mariama BA", phone: "+22177100007" + DIG, relation: "TUTEUR", photoUrl: IMG }],
   });
@@ -385,6 +388,7 @@ async function main() {
     classeId,
     firstName: "Adama",
     lastName: "Ba",
+    sexe: "M",
     photoUrl: IMG,
     tuteurs: [{ name: "Mariama BA", phone: "+22177100006" + DIG, relation: "TUTEUR", photoUrl: IMG }],
   });

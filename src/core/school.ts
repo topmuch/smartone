@@ -486,6 +486,61 @@ export function finClasseMin(cfg: ReturnType<typeof parseOrgConfig>): number {
 }
 
 // ─────────────────────────────────────────────────────────────
+// STATUT D'UNE ENTRÉE SCANNÉE (bloc 2 — point 6/7) : une entrée validée par le
+// vigile est classée À L'HEURE (vert), EN RETARD (jaune/orange, minutes
+// calculées) ou HORS HORAIRE (orange — avant l'ouverture ou après la fermeture
+// de l'école). Réutilise scheduleStateFor (horaires classe > école > défaut),
+// debutClasseMin et toleranceRetard — aucune nouvelle source de vérité.
+// ─────────────────────────────────────────────────────────────
+
+export type StatutEntreeScan = "A_L_HEURE" | "RETARD" | "HORS_HORAIRE";
+
+export type StatutEntreeResult = { statut: StatutEntreeScan; retardMin: number };
+
+export function statutEntreeScan(
+  cfg: ReturnType<typeof parseOrgConfig>,
+  classeDetails?: string | null,
+  now: Date = new Date()
+): StatutEntreeResult {
+  const s = scheduleStateFor({ orgConfig: cfg, classeDetails, now });
+  // École fermée ce jour (emploi du temps organisation) ou scan avant
+  // l'ouverture / après la fermeture → entrée hors horaire.
+  if (!s.jourOuvert || s.nowMin < s.ouvertureMin || s.nowMin > s.fermetureMin) {
+    return { statut: "HORS_HORAIRE", retardMin: 0 };
+  }
+  const retard = s.nowMin - (debutClasseMin(cfg) + toleranceRetard(cfg));
+  if (retard > 0) return { statut: "RETARD", retardMin: retard };
+  return { statut: "A_L_HEURE", retardMin: 0 };
+}
+
+/** Téléphone MASQUÉ pour l'écran du vigile (bloc 2 — point 12) :
+ *  « +221 77 ••• •• 22 » — le numéro complet n'est JAMAIS envoyé au poste. */
+export function maskPhoneFr(phone: string | null | undefined): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "—";
+  const digits = raw.replace(/\D/g, "");
+  let cc = "+221";
+  let local = digits;
+  if (digits.startsWith("221") && digits.length > 9) {
+    local = digits.slice(3);
+  } else {
+    const m = raw.match(/^\+(\d{1,4})/);
+    if (m?.[1]) {
+      cc = `+${m[1]}`;
+      local = digits.slice(m[1].length);
+    }
+  }
+  if (local.length < 4) return `${cc} ••••`;
+  return `${cc} ${local.slice(0, 2)} ••• •• ${local.slice(-2)}`;
+}
+
+/** Accord de genre pour les messages d'entrée/sortie (bloc 2 — point 15) :
+ *  F → « e » (« arrivée », « récupérée »), M → « » (« arrivé », « récupéré »). */
+export function accordF(sexe: string | null | undefined): string {
+  return (sexe ?? "").toUpperCase() === "F" ? "e" : "";
+}
+
+// ─────────────────────────────────────────────────────────────
 // STATUT DÉTAILLÉ DU JOUR (règles 15/17/19) — affichage et compteurs.
 //   PRESENT   : arrivé (à l'heure) et pas encore sorti
 //   RETARD    : arrivé après début des cours + tolérance (retardMin calculé)
@@ -573,6 +628,55 @@ export async function notifyTuteursWhatsApp(
     }
   } catch (e) {
     console.error("[school] WhatsApp tuteurs échoué:", e);
+  }
+}
+
+/**
+ * Règle 19 (bloc 1) + bloc 2 point 8/16 — alerte d'entrée/sortie aux tuteurs
+ * d'un élève, avec PREUVE renvoyée au vigile : comptes PWA (in-app + push) et
+ * WhatsApp/SMS pour les tuteurs sans compte. Best-effort : jamais d'erreur
+ * bloquante, mais `envoyee` reflète le résultat réel pour l'affichage
+ * « 📲 [Nom] alerté(e) à [heure] » / « ⚠️ Alerte parent non envoyée ».
+ */
+export type AlerteParentProof = {
+  envoyee: boolean;
+  tuteur: string | null; // nom du tuteur principal
+  heure: string; // heure Dakar de l'envoi
+};
+
+export async function notifierParentsScanEleve(
+  eleveId: string,
+  titre: string
+): Promise<AlerteParentProof> {
+  const heure = formatHHhMM(new Date());
+  try {
+    const tuteurs = await db.tuteur.findMany({
+      where: { eleveId },
+      select: { id: true, userId: true, name: true, isPrimary: true },
+      orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+    });
+    const principal = tuteurs[0]?.name ?? null;
+    let envoyee = false;
+    const accountIds = tuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v));
+    if (accountIds.length > 0) {
+      await notifyUsers({
+        userIds: accountIds,
+        title: titre,
+        body: `${titre}. Message automatique SmartOne — heure horodatée par le serveur.`,
+        type: "CHILD_HOME",
+        push: true,
+      });
+      envoyee = true;
+    }
+    const sansCompte = tuteurs.filter((t) => !t.userId).map((t) => t.id);
+    if (sansCompte.length > 0) {
+      await notifyTuteursWhatsApp(eleveId, titre, { onlyIds: sansCompte });
+      envoyee = true;
+    }
+    return { envoyee, tuteur: principal, heure };
+  } catch (e) {
+    console.error("[school] alerte parents échouée:", e);
+    return { envoyee: false, tuteur: null, heure };
   }
 }
 

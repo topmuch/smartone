@@ -1229,6 +1229,7 @@ model Eleve {
   matricule        String?
   firstName        String
   lastName         String
+  sexe             String               @default("F") // M | F — obligatoire à la création (accord « récupéré(e) », bloc 2 pt 15)
   photoUrl         String?
   birthDate        String?
   carteCode        String               @unique

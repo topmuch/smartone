@@ -16,10 +16,32 @@ import { dakarDateStr, dayBounds, formatHHhMM } from "@/core/school";
 type ScanCantineResponse = {
   status: "ACCEPTED" | "REFUSED";
   reason?: string;
-  eleve: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string } | null;
+  eleve: { id: string; firstName: string; lastName: string; sexe: "M" | "F"; photoUrl: string | null; classeName: string; carteCode: string } | null;
   abonnement: { type: string; mois: string | null } | null;
   repasAt?: string;
+  /** Bloc 2 point 17 — solde affiché plein écran (assumption documentée). */
+  repasRestants?: number | null;
+  /** Bloc 2 point 17 — ISO du service déjà effectué aujourd'hui. */
+  dejaAt?: string;
 };
+
+/** Solde d'un abonnement MENSUEL : nombre de jours d'école (lun-ven) restants
+ *  dans le mois de Dakar. Le repas du jour est décompté une fois servi.
+ *  (Hypothèse assumée : l'abonnement mensuel est illimité — le « solde »
+ *  affiché au vigile correspond aux repas restants du mois courant.) */
+function repasRestantsMensuel(today: string): number {
+  const [y, m, d] = today.split("-").map(Number);
+  if (!y || !m || !d) return 0;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const end = new Date(Date.UTC(y, m, 0));
+  let count = 0;
+  while (date <= end) {
+    const dow = date.getUTCDay();
+    if (dow >= 1 && dow <= 5) count++;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return count;
+}
 
 /** Extrait le code utile d'un contenu de QR (accepte l'URL publique /e/<code>). */
 function extractCode(raw: string): string {
@@ -140,7 +162,8 @@ export async function POST(request: Request) {
       result: "REFUSED",
       reason: raison,
     });
-    return jsonOk({ status: "REFUSED", reason: raison, eleve: eleveInfo, abonnement: abonnementDto });
+    // Bloc 2 point 17 — motif affiché « Solde insuffisant » plein écran rouge.
+    return jsonOk({ status: "REFUSED", reason: raison, eleve: eleveInfo, abonnement: abonnementDto, repasRestants: 0 });
   }
 
   // Anti double-service : un seul repas ACCEPTED par jour.
@@ -175,7 +198,8 @@ export async function POST(request: Request) {
       reason: raison,
       eleve: eleveInfo,
       abonnement: abonnementDto,
-      repasAt: deja.serverTime.toISOString(),
+      dejaAt: deja.serverTime.toISOString(),
+      repasRestants: abonnement.type === "MENSUEL" ? repasRestantsMensuel(today) - 1 : 0,
     });
   }
 
@@ -199,6 +223,8 @@ export async function POST(request: Request) {
     eleve: eleveInfo,
     abonnement: abonnementDto,
     repasAt: now.toISOString(),
+    repasRestants:
+      abonnement.type === "MENSUEL" ? Math.max(0, repasRestantsMensuel(today) - 1) : 0,
   });
 }
 
@@ -206,6 +232,7 @@ function eleveDto(eleve: {
   id: string;
   firstName: string;
   lastName: string;
+  sexe: string;
   photoUrl: string | null;
   carteCode: string;
   classe: { name: string };
@@ -214,6 +241,7 @@ function eleveDto(eleve: {
     id: eleve.id,
     firstName: eleve.firstName,
     lastName: eleve.lastName,
+    sexe: eleve.sexe === "M" ? ("M" as const) : ("F" as const),
     photoUrl: eleve.photoUrl,
     classeName: eleve.classe.name,
     carteCode: eleve.carteCode,

@@ -81,6 +81,7 @@ type EleveDto = {
   id: string;
   firstName: string;
   lastName: string;
+  sexe: "M" | "F";
   matricule: string | null;
   birthDate: string | null;
   photoUrl: string | null;
@@ -184,13 +185,13 @@ export default function ElevesClient() {
 
   // Dialog « nouvel élève »
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ classeId: "", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null as string | null });
+  const [form, setForm] = useState({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null as string | null });
   const [tuteursForm, setTuteursForm] = useState<TuteurForm[]>([emptyTuteur(true)]);
   const [creating, setCreating] = useState(false);
 
   // Dialog « modifier élève »
   const [editEleve, setEditEleve] = useState<EleveDto | null>(null);
-  const [editForm, setEditForm] = useState({ firstName: "", lastName: "", matricule: "", classeId: "", statut: "ACTIF", photoUrl: null as string | null });
+  const [editForm, setEditForm] = useState({ firstName: "", lastName: "", sexe: "F", matricule: "", classeId: "", statut: "ACTIF", photoUrl: null as string | null });
   const [saving, setSaving] = useState(false);
 
   // Dialog « gestion des classes »
@@ -289,6 +290,7 @@ export default function ElevesClient() {
         body: JSON.stringify({
           orgId,
           classeId: form.classeId,
+          sexe: form.sexe,
           firstName: form.firstName.trim(),
           lastName: form.lastName.trim(),
           matricule: form.matricule.trim() || undefined,
@@ -310,7 +312,7 @@ export default function ElevesClient() {
       }
       toast.success(`Élève créé — carte QR ${json?.eleve?.carteCode ?? ""}`);
       setCreateOpen(false);
-      setForm({ classeId: "", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null });
+      setForm({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null });
       setTuteursForm([emptyTuteur(true)]);
       void reload();
     } finally {
@@ -330,6 +332,7 @@ export default function ElevesClient() {
           id: editEleve.id,
           firstName: editForm.firstName.trim(),
           lastName: editForm.lastName.trim(),
+          sexe: editForm.sexe,
           matricule: editForm.matricule.trim(),
           classeId: editForm.classeId,
           statut: editForm.statut,
@@ -705,6 +708,7 @@ export default function ElevesClient() {
                           setEditForm({
                             firstName: e.firstName,
                             lastName: e.lastName,
+                            sexe: e.sexe,
                             matricule: e.matricule ?? "",
                             classeId: e.classeId,
                             statut: e.statut,
@@ -867,6 +871,18 @@ export default function ElevesClient() {
               <Input id="new-last" value={form.lastName} onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))} className="h-11" />
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="new-sexe">Sexe (obligatoire)</Label>
+              <Select value={form.sexe} onValueChange={(v) => setForm((f) => ({ ...f, sexe: v }))}>
+                <SelectTrigger id="new-sexe" className="h-11">
+                  <SelectValue placeholder="Choisir le sexe" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="F">Fille</SelectItem>
+                  <SelectItem value="M">Garçon</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="new-birth">Date de naissance (optionnel)</Label>
               <Input id="new-birth" type="date" value={form.birthDate} onChange={(e) => setForm((f) => ({ ...f, birthDate: e.target.value }))} className="h-11" />
             </div>
@@ -985,6 +1001,18 @@ export default function ElevesClient() {
             <div className="space-y-1.5">
               <Label htmlFor="edit-mat">Matricule</Label>
               <Input id="edit-mat" value={editForm.matricule} onChange={(e) => setEditForm((f) => ({ ...f, matricule: e.target.value }))} className="h-11" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-sexe">Sexe</Label>
+              <Select value={editForm.sexe} onValueChange={(v) => setEditForm((f) => ({ ...f, sexe: v }))}>
+                <SelectTrigger id="edit-sexe" className="h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="F">Fille</SelectItem>
+                  <SelectItem value="M">Garçon</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="edit-classe">Classe</Label>

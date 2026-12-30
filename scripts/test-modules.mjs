@@ -87,7 +87,7 @@ check("classes listées", classes.status === 200 && (classes.data?.classes?.leng
 const classeCI = classes.data?.classes?.[0]?.id;
 
 const eleve1 = await api(directeur, "POST", `/api/school/eleves`, {
-  orgId: schoolId, classeId: classeCI, firstName: "Awa", lastName: "Ndiaye", matricule: "M001",
+  orgId: schoolId, classeId: classeCI, firstName: "Awa", lastName: "Ndiaye", matricule: "M001", sexe: "F",
   photoUrl: "data:image/png;base64,iVBORw0KGgo=",
   tuteurs: [{ name: "Fatou Ndiaye", phone: "+221774444444", relation: "MERE", photoUrl: "data:image/png;base64,iVBORw0KGgo=", isPrimary: true }],
 });
@@ -96,7 +96,7 @@ check("élève 1 créé avec carteCode", eleveOk(eleve1), JSON.stringify(eleve1.
 const carte1 = eleve1.data?.eleve?.carteCode;
 
 const eleve2 = await api(directeur, "POST", `/api/school/eleves`, {
-  orgId: schoolId, classeId: classeCI, firstName: "Omar", lastName: "Sylla",
+  orgId: schoolId, classeId: classeCI, firstName: "Omar", lastName: "Sylla", sexe: "M",
   photoUrl: "data:image/png;base64,iVBORw0KGgo=",
   tuteurs: [{ name: "Cheikh Sylla", phone: "+221776666666", relation: "PERE", photoUrl: "data:image/png;base64,iVBORw0KGgo=" }],
 });
@@ -104,7 +104,7 @@ check("élève 2 créé", eleveOk(eleve2), "");
 const carte2 = eleve2.data?.eleve?.carteCode;
 
 const eleve3 = await api(directeur, "POST", `/api/school/eleves`, {
-  orgId: schoolId, classeId: classeCI, firstName: "Bineta", lastName: "Fall",
+  orgId: schoolId, classeId: classeCI, firstName: "Bineta", lastName: "Fall", sexe: "F",
   photoUrl: "data:image/png;base64,iVBORw0KGgo=",
   tuteurs: [{ name: "Ndeye Fall", phone: "+221777777777", relation: "MERE", photoUrl: "data:image/png;base64,iVBORw0KGgo=" }],
 });

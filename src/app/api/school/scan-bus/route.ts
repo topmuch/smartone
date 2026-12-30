@@ -9,15 +9,17 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
-import { dayBounds, dakarDateStr } from "@/core/school";
+import { accordF, dayBounds, dakarDateStr, formatHHhMM, notifierParentsScanEleve } from "@/core/school";
 
 type ScanBusResponse = {
   status: "ACCEPTED" | "REFUSED";
   reason?: string;
-  eleve: { id: string; firstName: string; lastName: string; photoUrl: string | null; classeName: string; carteCode: string } | null;
+  eleve: { id: string; firstName: string; lastName: string; sexe: "M" | "F"; photoUrl: string | null; classeName: string; carteCode: string } | null;
   bus: { id: string; name: string } | null;
   arret?: string | null;
   sens?: "MONTÉE" | "DESCENTE";
+  scanAt?: string;
+  alerteParent?: { envoyee: boolean; tuteur: string | null; heure: string } | null;
 };
 
 /** Extrait le code utile d'un contenu de QR (accepte l'URL publique /e/<code>). */
@@ -131,12 +133,23 @@ export async function POST(request: Request) {
     deviceMeta: JSON.stringify({ busId: bus.id, busName: bus.name, sens: isDescente ? "DESCENTE" : "MONTÉE", arret: affectation.arret }),
   });
 
+  // Bloc 2 point 18 — alerte aux parents à CHAQUE scan bus (montée ET descente),
+  // via le moteur d'alertes partagé du core (règle 19), avec preuve d'envoi.
+  const ef = accordF(eleve.sexe);
+  const heure = formatHHhMM(now);
+  const titreBus = isDescente
+    ? `🚌 ${eleve.firstName} ${eleve.lastName} est descendu${ef} du bus ${bus.name} à ${heure}`
+    : `🚌 ${eleve.firstName} ${eleve.lastName} est monté${ef} dans le bus ${bus.name} à ${heure}`;
+  const alerteParent = await notifierParentsScanEleve(eleve.id, titreBus);
+
   return jsonOk({
     status: "ACCEPTED",
     eleve: eleveDto(eleve),
     bus,
     arret: affectation.arret,
     sens: isDescente ? "DESCENTE" : "MONTÉE",
+    scanAt: now.toISOString(),
+    alerteParent,
   });
 }
 
@@ -144,6 +157,7 @@ function eleveDto(eleve: {
   id: string;
   firstName: string;
   lastName: string;
+  sexe: string;
   photoUrl: string | null;
   carteCode: string;
   classe: { name: string };
@@ -152,6 +166,7 @@ function eleveDto(eleve: {
     id: eleve.id,
     firstName: eleve.firstName,
     lastName: eleve.lastName,
+    sexe: eleve.sexe === "M" ? ("M" as const) : ("F" as const),
     photoUrl: eleve.photoUrl,
     classeName: eleve.classe.name,
     carteCode: eleve.carteCode,

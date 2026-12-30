@@ -1,14 +1,21 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — LE SCAN VIGILE (GARDIEN | DIRECTEUR de l'organisation).
-// Deux formes :
-//   a) code « ELV-XXXXXX »  → scan élève (ENTRY | EXIT) avec règles de sortie
-//   b) code « TUT-<tuteurId> » → finalise une sortie TUTEUR_REQUIS (qr tuteur)
-// Chaque scan (accepté OU refusé) écrit dans le journal unifié via appendScan
-// (horodatage serveur). Les refus notables notifient les directeurs.
+// Bloc 2 — détection AUTOMATIQUE entrée/sortie (point 1) :
+//   a) code « ELV-XXXXXX » → si l'élève n'a pas d'entrée en cours aujourd'hui
+//      le scan est une ENTRÉE, sinon une SORTIE (direction « AUTO » par
+//      défaut ; ENTRY/EXIT restent disponibles en mode secours).
+//   b) code « TUT-<tuteurId> » / « AUT-<personneAutoriseeId> » → finalise une
+//      sortie TUTEUR_REQUIS directement (point 13 — pas d'écran de sélection).
+//   c) action « ANNULER_SORTIE » → annule une sortie en attente (point 10).
+// Chaque événement (accepté OU refusé) écrit dans le journal unifié via
+// appendScan (horodatage serveur). Les réponses portent :
+//   • entryStatut / retardMin (point 6/7 — à l'heure, retard X min, hors horaire)
+//   • alerteParent = preuve d'envoi aux tuteurs (point 8/16)
+//   • recuperateur (photo du tuteur pour la sortie confirmée — point 13)
+//   • téléphones MASQUÉS (point 12) et accords « récupéré(e) » (point 15).
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { notifyUsers } from "@/lib/notify";
 import { requireMembre, notifyOrgMembers, parseOrgConfig } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
 import {
@@ -18,24 +25,37 @@ import {
   jourStateForEleves,
   sortieModeOfClasse,
   relationLabel,
-  notifyTuteursWhatsApp,
+  maskPhoneFr,
+  accordF,
+  statutEntreeScan,
+  notifierParentsScanEleve,
 } from "@/core/school";
 
 type ScanResponse = {
   status: "ACCEPTED" | "REFUSED" | "ATTENTE_TUTEUR";
   reason?: string;
+  annulee?: boolean;
   eleve: {
     id: string;
     firstName: string;
     lastName: string;
+    sexe: "M" | "F";
     photoUrl: string | null;
     classeName: string;
     carteCode: string;
   } | null;
   jour: { entreeAt: string | null; sortieAt: string | null };
+  /** Point 6/7 — statut de l'entrée du jour calculé côté serveur. */
+  entryStatut?: "A_L_HEURE" | "RETARD" | "HORS_HORAIRE";
+  retardMin?: number;
+  /** Point 8/16 — preuve d'alerte aux parents affichée au vigile. */
+  alerteParent?: { envoyee: boolean; tuteur: string | null; heure: string } | null;
+  /** Point 13 — personne qui récupère (photo affichée à la sortie confirmée). */
+  recuperateur?: { type: "TUTEUR" | "AUTORISE"; id: string; name: string; photoUrl: string; relation: string } | null;
   tuteurs?: { id: string; name: string; phone: string; relation: string; photoUrl: string; peutRecuperer: boolean }[];
-  /** Liste fusionnée (règle 18) : tuteurs + personnes autorisées à récupérer. */
-  personnes?: { type: "TUTEUR" | "AUTORISE"; id: string; name: string; relation: string; photoUrl: string }[];
+  /** Liste fusionnée (règle 18) : tuteurs + personnes autorisées à récupérer
+   *  — téléphones MASQUÉS (point 12). */
+  personnes?: { type: "TUTEUR" | "AUTORISE"; id: string; name: string; relation: string; photoUrl: string; phone?: string }[];
   alerts: string[];
 };
 
@@ -62,12 +82,17 @@ export async function POST(request: Request) {
   if (error) return error;
 
   const body = await request.json().catch(() => null);
-  const direction = body?.direction;
-  if (direction !== "ENTRY" && direction !== "EXIT") {
-    return jsonError("direction invalide : ENTRY ou EXIT attendu", 400);
+  const rawDirection = body?.direction;
+  // Point 1 — détection automatique : direction absente ou « AUTO ». Les
+  // valeurs ENTRY/EXIT restent réservées au mode secours du poste de vigile.
+  const directionValide = rawDirection === undefined || rawDirection === null || rawDirection === "AUTO" || rawDirection === "ENTRY" || rawDirection === "EXIT";
+  if (!directionValide) {
+    return jsonError("direction invalide : ENTRY, EXIT ou AUTO attendu", 400);
   }
+  const direction: "ENTRY" | "EXIT" | "AUTO" = rawDirection ?? "AUTO";
+  const action = typeof body?.action === "string" ? body.action : "";
   const rawCode = typeof body?.code === "string" ? body.code.trim() : "";
-  if (!rawCode) return jsonError("code requis", 400);
+  if (action !== "ANNULER_SORTIE" && !rawCode) return jsonError("code requis", 400);
   const code = extractCode(rawCode);
   const method = body?.method === "MANUEL" ? "MANUEL" : "QR_STATIQUE";
 
@@ -88,12 +113,52 @@ export async function POST(request: Request) {
 
   const today = dakarDateStr();
 
+  // ── ACTION — annulation d'une sortie en attente (point 10) :
+  // l'élève est remis en statut Présent (aucune sortie n'a été enregistrée)
+  // et l'annulation est tracée dans le journal infalsifiable.
+  if (action === "ANNULER_SORTIE") {
+    const eleveId = typeof body?.eleveId === "string" ? body.eleveId : "";
+    if (!eleveId) return jsonError("eleveId requis", 400);
+    const eleve = await db.eleve.findFirst({
+      where: { id: eleveId, organisationId: orgId },
+      include: { classe: true },
+    });
+    if (!eleve) return jsonError("Élève introuvable dans cette école", 404);
+    const jourState = (await jourStateForEleves(orgId, [eleve.id], today)).get(eleve.id);
+    await appendScan({
+      organisationId: orgId,
+      uniteId: eleve.classeId,
+      direction: "EXIT",
+      sujetType: "ELEVE",
+      sujetId: eleve.id,
+      personName: `${eleve.firstName} ${eleve.lastName}`,
+      scannerUserId: user.id,
+      scannerName: user.name,
+      method,
+      result: "REFUSED",
+      reason: "Sortie en attente annulée par le vigile — élève reste présent",
+      deviceMeta: JSON.stringify({ annulation: true }),
+    });
+    return jsonOk(
+      ok({
+        status: "ACCEPTED",
+        annulee: true,
+        reason: "Sortie annulée",
+        eleve: eleveDto(eleve),
+        jour: jourToDto(jourState),
+        alerts: [`${eleve.firstName} ${eleve.lastName} reste présent${accordF(eleve.sexe)} dans l'école`],
+      })
+    );
+  }
+
   // ── FORME B — QR remise « TUT-<tuteurId> » ou « AUT-<personneAutoriseeId> » :
-  // finalise une sortie TUTEUR_REQUIS (règle 18 : la personne est obligatoirement
-  // dans la liste des personnes autorisées de l'élève).
+  // finalise DIRECTEMENT la sortie TUTEUR_REQUIS (point 13 : pas de sélection
+  // de photo — l'écran « Sortie confirmée » affiche la photo du récupérateur).
   const upperCode = code.toUpperCase();
   if (upperCode.startsWith("TUT-") || upperCode.startsWith("AUT-")) {
-    if (direction !== "EXIT") return jsonError("Le QR tuteur/personne autorisée finalise une sortie : direction EXIT attendue", 400);
+    if (direction === "ENTRY") {
+      return jsonError("Le QR tuteur/personne autorisée finalise une sortie : direction EXIT ou AUTO attendue", 400);
+    }
     const remiseId = code.slice(4).trim();
     const typeRecup: "TUTEUR" | "AUTORISE" = upperCode.startsWith("TUT-") ? "TUTEUR" : "AUTORISE";
     const tuteur = typeRecup === "TUTEUR"
@@ -203,11 +268,13 @@ export async function POST(request: Request) {
       deviceMeta: JSON.stringify({ recupType: typeRecup, recupId: fiche.id, recupName: fiche.name, recupRelation: fiche.relation }),
     });
 
-    // Règle 19 — alerte de sortie aux tuteurs avec heure exacte + récupérateur.
+    // Règle 19 — alerte de sortie aux tuteurs avec heure exacte + récupérateur,
+    // accordée au sexe de l'élève (point 15), avec preuve d'envoi (point 16).
     const nomEleve = `${eleve.firstName} ${eleve.lastName}`;
     const nowLabel = formatHHhMM(now);
-    const titreSortie = `🔵 ${nomEleve} est sorti(e) à ${nowLabel}, récupéré(e) par ${fiche.name}`;
-    await notifierParentsScan(orgId, eleve.id, titreSortie);
+    const ef = accordF(eleve.sexe);
+    const titreSortie = `🔵 ${nomEleve} est sorti${ef} à ${nowLabel}, récupéré${ef} par ${fiche.name}`;
+    const alerteParent = await notifierParentsScanEleve(eleve.id, titreSortie);
 
     return jsonOk(
       ok({
@@ -217,7 +284,15 @@ export async function POST(request: Request) {
           entreeAt: jourState?.entreeAt?.toISOString() ?? null,
           sortieAt: now.toISOString(),
         },
-        alerts: [`Sortie confirmée — récupéré par ${fiche.name}`],
+        recuperateur: {
+          type: typeRecup,
+          id: fiche.id,
+          name: fiche.name,
+          photoUrl: fiche.photoUrl,
+          relation: relationLabel(fiche.relation),
+        },
+        alerteParent,
+        alerts: [`Sortie confirmée — récupéré${ef} par ${fiche.name}`],
       })
     );
   }
@@ -234,7 +309,7 @@ export async function POST(request: Request) {
   if (!eleve) {
     await appendScan({
       organisationId: orgId,
-      direction,
+      direction: direction === "AUTO" ? "ENTRY" : direction,
       sujetType: "ELEVE",
       sujetId: `INCONNU:${code.slice(0, 60)}`,
       personName: code.slice(0, 40) || "Code inconnu",
@@ -250,7 +325,7 @@ export async function POST(request: Request) {
     await appendScan({
       organisationId: orgId,
       uniteId: eleve.classeId,
-      direction,
+      direction: direction === "AUTO" ? "ENTRY" : direction,
       sujetType: "ELEVE",
       sujetId: eleve.id,
       personName: `${eleve.firstName} ${eleve.lastName}`,
@@ -269,7 +344,7 @@ export async function POST(request: Request) {
     await appendScan({
       organisationId: orgId,
       uniteId: eleve.classeId,
-      direction,
+      direction: direction === "AUTO" ? "ENTRY" : direction,
       sujetType: "ELEVE",
       sujetId: eleve.id,
       personName: `${eleve.firstName} ${eleve.lastName}`,
@@ -294,7 +369,11 @@ export async function POST(request: Request) {
   const jourState = (await jourStateForEleves(orgId, [eleve.id], today)).get(eleve.id);
   const pendingEntry = Boolean(jourState?.entreeAt && (!jourState?.sortieAt || jourState.sortieAt < jourState.entreeAt));
 
-  if (direction === "ENTRY") {
+  // Point 1 — détection automatique : l'élève est déjà présent → SORTIE,
+  // sinon → ENTRÉE. Le mode secours peut forcer ENTRY/EXIT explicitement.
+  const effDirection: "ENTRY" | "EXIT" = direction === "AUTO" ? (pendingEntry ? "EXIT" : "ENTRY") : direction;
+
+  if (effDirection === "ENTRY") {
     if (pendingEntry && jourState?.entreeAt) {
       const reason = `Déjà entré à ${formatHHhMM(jourState.entreeAt)}`;
       await appendScan({
@@ -329,15 +408,22 @@ export async function POST(request: Request) {
     });
     // Une alerte « enfant non arrivé » ouverte aujourd'hui ? L'entrée la lève.
     const alerteLevee = await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
-    // Règle 19 — chaque entrée notifie les tuteurs avec l'heure exacte.
-    const nomEleveEntree = `${eleve.firstName} ${eleve.lastName}`;
-    const titreEntree = `✅ ${nomEleveEntree} est arrivé(e) à l'école à ${formatHHhMM(now)}`;
-    await notifierParentsScan(orgId, eleve.id, titreEntree);
+    // Point 6/7 — statut de l'entrée (horaires classe > école, tolérance retard).
+    const org = await db.organisation.findUnique({ where: { id: orgId }, select: { config: true } });
+    const statut = statutEntreeScan(parseOrgConfig(org?.config ?? "{}"), eleve.classe.details, now);
+    // Règle 19 — chaque entrée notifie les tuteurs (accord de genre, point 15)
+    // avec preuve d'envoi pour l'écran du vigile (point 8).
+    const ef = accordF(eleve.sexe);
+    const titreEntree = `✅ ${eleve.firstName} ${eleve.lastName} est arrivé${ef} à l'école à ${formatHHhMM(now)}`;
+    const alerteParent = await notifierParentsScanEleve(eleve.id, titreEntree);
     return jsonOk(
       ok({
         status: "ACCEPTED",
         eleve: eleveDto(eleve),
         jour: { entreeAt: now.toISOString(), sortieAt: jourState?.sortieAt?.toISOString() ?? null },
+        entryStatut: statut.statut,
+        retardMin: statut.retardMin,
+        alerteParent,
         alerts: alerteLevee ? ["Arrivée enregistrée — l'alerte « non arrivé » du jour est levée"] : [],
       })
     );
@@ -386,24 +472,26 @@ export async function POST(request: Request) {
   const sortieMode = sortieModeOfClasse(eleve.classe);
   if (sortieMode === "TUTEUR_REQUIS" && !eleve.sortieAutonome) {
     // Règle 18 — liste fusionnée : tuteurs autorisés + personnes autorisées.
+    // Point 12 — téléphones MASQUÉS : le numéro complet ne quitte jamais le serveur.
     const tuteursRecup = eleve.tuteurs
       .filter((t) => t.peutRecuperer)
       .map((t) => ({
         id: t.id,
         name: t.name,
-        phone: t.phone,
+        phone: maskPhoneFr(t.phone),
         relation: relationLabel(t.relation),
         photoUrl: t.photoUrl,
         peutRecuperer: t.peutRecuperer,
       }));
     const personnes = [
-      ...tuteursRecup.map((t) => ({ type: "TUTEUR" as const, id: t.id, name: t.name, relation: t.relation, photoUrl: t.photoUrl })),
+      ...tuteursRecup.map((t) => ({ type: "TUTEUR" as const, id: t.id, name: t.name, relation: t.relation, photoUrl: t.photoUrl, phone: t.phone })),
       ...eleve.personnesAutorisees.map((p) => ({
         type: "AUTORISE" as const,
         id: p.id,
         name: p.name,
         relation: p.relation,
         photoUrl: p.photoUrl,
+        phone: maskPhoneFr(p.phone),
       })),
     ];
     return jsonOk(
@@ -438,18 +526,20 @@ export async function POST(request: Request) {
     result: "ACCEPTED",
     deviceMeta: autonome ? JSON.stringify({ remise: "AUTONOME", autorisePar: "PARENT" }) : undefined,
   });
-  if (autonome) {
-    // Règle 19 — les parents sont informés de la sortie autonome (heure exacte).
-    const nomEleveSortie = `${eleve.firstName} ${eleve.lastName}`;
-    const titreAutonome = `🔵 ${nomEleveSortie} est sorti(e) seul(e) à ${formatHHhMM(now)} (sortie autonome)`;
-    await notifierParentsScan(orgId, eleve.id, titreAutonome);
-  }
+  const ef = accordF(eleve.sexe);
+  const alerteParent = autonome
+    ? await notifierParentsScanEleve(
+        eleve.id,
+        `🔵 ${eleve.firstName} ${eleve.lastName} est sorti${ef} seul${ef} à ${formatHHhMM(now)} (sortie autonome)`
+      )
+    : null;
   return jsonOk(
     ok({
       status: "ACCEPTED",
       eleve: eleveDto(eleve),
       jour: { entreeAt: jourState.entreeAt.toISOString(), sortieAt: now.toISOString() },
-      alerts: autonome ? ["Sortie autonome autorisée par le parent — remise à un adulte non requise"] : [],
+      alerteParent,
+      alerts: autonome ? [`Sortie autonome autorisée par le parent — ${eleve.firstName} rentre seul${ef}`] : [],
     })
   );
 }
@@ -460,6 +550,7 @@ type EleveWithClasse = {
   id: string;
   firstName: string;
   lastName: string;
+  sexe: string;
   photoUrl: string | null;
   carteCode: string;
   sortieAutonome: boolean;
@@ -471,6 +562,7 @@ function eleveDto(eleve: EleveWithClasse) {
     id: eleve.id,
     firstName: eleve.firstName,
     lastName: eleve.lastName,
+    sexe: eleve.sexe === "M" ? ("M" as const) : ("F" as const),
     photoUrl: eleve.photoUrl,
     classeName: eleve.classe.name,
     carteCode: eleve.carteCode,
@@ -485,38 +577,4 @@ function jourToDto(jour: JourState) {
     entreeAt: jour?.entreeAt?.toISOString() ?? null,
     sortieAt: jour?.sortieAt?.toISOString() ?? null,
   };
-}
-
-async function notifyUsersSafe(opts: { userIds: string[]; title: string; body: string }) {
-  try {
-    await notifyUsers({ ...opts, type: "CHILD_HOME", push: true });
-  } catch (e) {
-    console.error("[school-scan] notification parents échouée:", e);
-  }
-}
-
-/** Règle 19 — alerte d'entrée/sortie : comptes PWA (in-app + push) pour les
- *  tuteurs liés à un compte, WhatsApp (fallback SMS) pour les autres.
- *  Best-effort : jamais d'erreur renvoyée au vigile. */
-async function notifierParentsScan(orgId: string, eleveId: string, titre: string) {
-  try {
-    const tuteurs = await db.tuteur.findMany({
-      where: { eleveId },
-      select: { id: true, userId: true },
-    });
-    const accountIds = tuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v));
-    if (accountIds.length > 0) {
-      await notifyUsersSafe({
-        userIds: accountIds,
-        title: titre,
-        body: `${titre}. Message automatique SmartOne — heure horodatée par le serveur.`,
-      });
-    }
-    const sansCompte = tuteurs.filter((t) => !t.userId).map((t) => t.id);
-    if (sansCompte.length > 0) {
-      await notifyTuteursWhatsApp(eleveId, titre, { onlyIds: sansCompte });
-    }
-  } catch (e) {
-    console.error("[school-scan] alerte parents échouée:", e);
-  }
 }

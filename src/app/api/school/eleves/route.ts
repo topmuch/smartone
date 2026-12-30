@@ -73,6 +73,7 @@ export async function GET(request: Request) {
         id: e.id,
         firstName: e.firstName,
         lastName: e.lastName,
+        sexe: e.sexe === "M" ? "M" : "F",
         matricule: e.matricule,
         birthDate: e.birthDate,
         photoUrl: e.photoUrl,
@@ -117,6 +118,9 @@ export async function POST(request: Request) {
   if (!orgId || !classeId || !firstName || !lastName) {
     return jsonError("orgId, classeId, firstName et lastName requis", 400);
   }
+  // Sexe OBLIGATOIRE à la création (accord « récupéré(e) » à la sortie).
+  const sexe = body?.sexe === "M" ? "M" : body?.sexe === "F" ? "F" : null;
+  if (!sexe) return jsonError("Le sexe de l'élève est obligatoire (M ou F)", 400);
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
   if (err) return err;
 
@@ -164,6 +168,7 @@ export async function POST(request: Request) {
       anneeScolaireId: annee?.id ?? null,
       firstName,
       lastName,
+      sexe,
       matricule: typeof body?.matricule === "string" && body.matricule.trim() ? body.matricule.trim() : null,
       birthDate: typeof body?.birthDate === "string" && body.birthDate ? body.birthDate : null,
       photoUrl,
@@ -203,6 +208,7 @@ export async function PATCH(request: Request) {
   const data: Record<string, unknown> = {};
   if (typeof body?.firstName === "string" && body.firstName.trim()) data.firstName = body.firstName.trim();
   if (typeof body?.lastName === "string" && body.lastName.trim()) data.lastName = body.lastName.trim();
+  if (body?.sexe === "M" || body?.sexe === "F") data.sexe = body.sexe;
   if (typeof body?.matricule === "string") data.matricule = body.matricule.trim() || null;
   if (typeof body?.birthDate === "string") data.birthDate = body.birthDate || null;
   if (typeof body?.notes === "string") data.notes = body.notes;
