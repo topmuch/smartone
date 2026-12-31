@@ -6,6 +6,7 @@
 // serveur, journal infalsifiable) — direction « BUS ».
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
+import { desactiverUrgenceSiActive } from "@/core/cameleon";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
@@ -135,6 +136,9 @@ export async function POST(request: Request) {
     result: "ACCEPTED",
     deviceMeta: JSON.stringify({ busId: bus.id, busName: bus.name, sens: isDescente ? "DESCENTE" : "MONTÉE", arret: affectation.arret }),
   });
+
+  // Mode caméléon : l'enfant est scanné (montée/descente) → urgence coupée.
+  await desactiverUrgenceSiActive(eleve.id, "SCAN").catch(() => undefined);
 
   // Bloc 2 point 18 — alerte aux parents à CHAQUE scan bus (montée ET descente),
   // via le moteur d'alertes partagé du core (règle 19), avec preuve d'envoi.

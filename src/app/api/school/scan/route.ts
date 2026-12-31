@@ -14,6 +14,7 @@
 //   • recuperateur (photo du tuteur pour la sortie confirmée — point 13)
 //   • téléphones MASQUÉS (point 12) et accords « récupéré(e) » (point 15).
 // ─────────────────────────────────────────────────────────────
+import { desactiverUrgenceSiActive } from "@/core/cameleon";
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre, notifyOrgMembers, parseOrgConfig } from "@/core/org";
@@ -411,6 +412,8 @@ export async function POST(request: Request) {
     });
     // Une alerte « enfant non arrivé » ouverte aujourd'hui ? L'entrée la lève.
     const alerteLevee = await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
+    // Mode caméléon : l'enfant est scanné → le mode urgence se coupe automatiquement.
+    await desactiverUrgenceSiActive(eleve.id, "SCAN").catch(() => undefined);
     // Point 6/7 — statut de l'entrée (horaires classe > école, tolérance retard).
     const org = await db.organisation.findUnique({ where: { id: orgId }, select: { config: true } });
     const statut = statutEntreeScan(parseOrgConfig(org?.config ?? "{}"), eleve.classe.details, now);
@@ -529,6 +532,8 @@ export async function POST(request: Request) {
     result: "ACCEPTED",
     deviceMeta: autonome ? JSON.stringify({ remise: "AUTONOME", autorisePar: "PARENT" }) : undefined,
   });
+  // Sortie enregistrée : le mode caméléon se coupe immédiatement.
+  await desactiverUrgenceSiActive(eleve.id, "SCAN").catch(() => undefined);
   const ef = accordF(eleve.sexe);
   const alerteParent = autonome
     ? await notifierParentsScanEleve(

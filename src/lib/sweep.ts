@@ -8,6 +8,7 @@ import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { isPushConfigured } from "@/lib/push";
 import { generateCommandeCode } from "@/lib/qr";
 import { sweepSchoolAlerts } from "@/core/school";
+import { sweepCameleon } from "@/core/cameleon";
 import { sweepBusinessAlerts } from "@/core/business";
 
 const SWEEP_KEY = "main";
@@ -44,6 +45,7 @@ export async function runSweep(): Promise<void> {
     sejourLifecycle(now),
     sweepBusinessAlerts(now),
     sweepSchoolAlerts(now), // Smart School : alerte « élève non arrivé » (best-effort, try/catch interne)
+    sweepCameleon(now), // Smart School : caméléon + veilles de fermeture (best-effort, try/catch interne)
   ]);
 }
 

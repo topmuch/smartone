@@ -76,6 +76,7 @@ export async function GET(request: Request) {
         sexe: e.sexe === "M" ? "M" : "F",
         matricule: e.matricule,
         birthDate: e.birthDate,
+        allergies: e.allergies,
         photoUrl: e.photoUrl,
         carteCode: e.carteCode,
         statut: e.statut,
@@ -171,6 +172,7 @@ export async function POST(request: Request) {
       sexe,
       matricule: typeof body?.matricule === "string" && body.matricule.trim() ? body.matricule.trim() : null,
       birthDate: typeof body?.birthDate === "string" && body.birthDate ? body.birthDate : null,
+      allergies: typeof body?.allergies === "string" && body.allergies.trim() ? body.allergies.trim().slice(0, 200) : null,
       photoUrl,
       carteCode,
       tuteurs: { create: tuteursData },
@@ -212,6 +214,7 @@ export async function PATCH(request: Request) {
   if (typeof body?.matricule === "string") data.matricule = body.matricule.trim() || null;
   if (typeof body?.birthDate === "string") data.birthDate = body.birthDate || null;
   if (typeof body?.notes === "string") data.notes = body.notes;
+  if (typeof body?.allergies === "string") data.allergies = body.allergies.trim().slice(0, 200) || null;
   const photo = validPhoto(body?.photoUrl);
   if (photo !== undefined && photo !== null) data.photoUrl = photo;
   if (body?.statut === "ACTIF" || body?.statut === "SORTI") data.statut = body.statut;

@@ -1128,6 +1128,7 @@ model Organisation {
   employes        Employe[]
   periodesPaie    PeriodePaie[]
   buses           Bus[]
+  joursFermeture  JourFermeture[]
   abonnementOrg   AbonnementOrg?
   facturesOrg     FactureOrg[]
 
@@ -1251,6 +1252,7 @@ model MessagesVocaux {
   organisation   Organisation      @relation(fields: [organisationId], references: [id])
   senderUserId   String
   sender         User              @relation(fields: [senderUserId], references: [id])
+  senderRole     String            @default("SCHOOL") // SCHOOL | PARENT — sens du message
   title          String?
   durationSec    Int               @default(0)
   fileUrl        String
@@ -1314,6 +1316,13 @@ model Eleve {
   statut           String               @default("ACTIF") // ACTIF | SORTI
   carteActive      Boolean              @default(true) // QR actif : blocage / réactivation à tout moment
   sortieAutonome   Boolean              @default(false) // Sortie seul autorisée — activable UNIQUEMENT par les parents (PWA)
+  allergies        String? // allergies graves — visibles en permanence sur la carte scannée
+  // Mode caméléon d'urgence : activé automatiquement après l'heure limite sans
+  // scan de sortie, ou manuellement par le parent. Coupé à tout scan ou
+  // confirmation « Mon enfant est rentré ».
+  urgenceActive    Boolean              @default(false)
+  urgenceSource    String? // AUTO | PARENT
+  urgenceActiveAt  DateTime?
   notes            String?
   createdAt        DateTime             @default(now())
   tuteurs          Tuteur[]
@@ -1347,32 +1356,42 @@ model PersonneAutorisee {
 
 // ★ PERSONNES AUTORISÉES À RÉCUPÉRER — photo obligatoire, affichée au vigile
 model Tuteur {
-  id            String   @id @default(cuid())
-  eleveId       String
-  eleve         Eleve    @relation(fields: [eleveId], references: [id])
-  userId        String? // si le tuteur a un compte PWA
-  user          User?    @relation(fields: [userId], references: [id])
-  name          String
-  phone         String // WhatsApp
-  relation      String   @default("PARENT") // PERE | MERE | TUTEUR | AUTRE
-  photoUrl      String
-  isPrimary     Boolean  @default(false)
-  peutRecuperer Boolean  @default(true)
-  createdAt     DateTime @default(now())
+  id              String   @id @default(cuid())
+  eleveId         String
+  eleve           Eleve    @relation(fields: [eleveId], references: [id])
+  userId          String? // si le tuteur a un compte PWA
+  user            User?    @relation(fields: [userId], references: [id])
+  name            String
+  phone           String // WhatsApp
+  relation        String   @default("PARENT") // PERE | MERE | TUTEUR | AUTRE
+  photoUrl        String
+  isPrimary       Boolean  @default(false)
+  peutRecuperer   Boolean  @default(true)
+  // Carte caméléon : autorisation explicite d'afficher ce contact (téléphone +
+  // WhatsApp) en mode urgence après l'heure limite. Défaut : décoché.
+  urgenceContact  Boolean  @default(false)
+  createdAt       DateTime @default(now())
 
   @@index([eleveId])
   @@map("tuteurs")
 }
 
 model DeclarationAbsence {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   eleveId          String
-  eleve            Eleve    @relation(fields: [eleveId], references: [id])
-  date             String // YYYY-MM-DD
-  motif            String?
+  eleve            Eleve     @relation(fields: [eleveId], references: [id])
+  date             String // YYYY-MM-DD (une ligne par jour : source de vérité unique)
+  motif            String? // MALADE | RDV_MEDICAL | RAISON_FAMILIALE | EN_ROUTE | URGENCE | AUTRE
+  commentaire      String? // précision libre du parent
   declaredByUserId String?
-  declaredBy       User?    @relation(fields: [declaredByUserId], references: [id])
-  createdAt        DateTime @default(now())
+  declaredBy       User?     @relation(fields: [declaredByUserId], references: [id])
+  audioUrl         String? // message vocal joint à la déclaration (≤ 2 min)
+  vueAt            DateTime? // accusé de réception « Marquer comme vu » côté école
+  vueByUserId      String?
+  statut           String    @default("ACTIVE") // ACTIVE | ANNULEE
+  annuleAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@unique([eleveId, date])
   @@map("declarations_absence")
@@ -1438,6 +1457,26 @@ model AffectationBus {
 
   @@unique([busId, eleveId])
   @@map("affectations_bus")
+}
+
+// Calendrier des jours de fermeture propre à chaque école : jours fériés du
+// Sénégal (préchargés), fêtes religieuses à date variable (ajustables par la
+// direction), vacances scolaires, fermetures exceptionnelles.
+// Un jour fermé : aucune alerte non-arrivée, aucun absent comptabilisé,
+// pas de cantine facturée, pas de bus — bandeau affiché des deux côtés.
+model JourFermeture {
+  id              String       @id @default(cuid())
+  organisationId  String
+  organisation    Organisation @relation(fields: [organisationId], references: [id])
+  type            String // FERIE | RELIGIEUX | VACANCES | EXCEPTIONNEL
+  label           String
+  startDate       String // YYYY-MM-DD (inclusive)
+  endDate         String // YYYY-MM-DD (inclusive)
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+
+  @@index([organisationId, startDate])
+  @@map("jours_fermeture")
 }
 
 // ═════════════════════════════════════════════════════════════

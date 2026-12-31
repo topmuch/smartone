@@ -8,6 +8,8 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, type JourEleve } from "@/core/school";
+import { bandeauFermeture } from "@/core/cameleon";
+import { MOTIFS_DECLARATION_LABELS } from "@/core/school";
 import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const JOURS_HISTORIQUE = 30;
@@ -40,6 +42,18 @@ function periodeBounds(periode: string, anchor: string): { du: string; au: strin
     return { du: `${y}-01-01`, au: `${y}-12-31`, max: 366 };
   }
   return { du: addDays(anchor, -(JOURS_HISTORIQUE - 1)), au: anchor, max: JOURS_HISTORIQUE };
+}
+
+/** Seuil d'âge minimal pour la sortie autonome (config école, défaut 15). */
+function sortieAutonomeMinAge(config: string): number {
+  try {
+    const parsed = JSON.parse(config) as { sortieAutonomeMinAge?: unknown };
+    const v = Number(parsed.sortieAutonomeMinAge);
+    if (Number.isFinite(v) && v >= 1 && v <= 25) return Math.round(v);
+  } catch {
+    // config absente ou invalide → défaut
+  }
+  return 15;
 }
 
 export async function GET(request: Request) {
@@ -93,9 +107,20 @@ export async function GET(request: Request) {
     }),
     db.declarationAbsence.findMany({
       where: { eleveId: { in: childIds }, date: { gte: du, lte: au } },
-      select: { eleveId: true, date: true, motif: true },
+      select: { eleveId: true, date: true, motif: true, statut: true, commentaire: true, audioUrl: true, vueAt: true, createdAt: true, declaredBy: { select: { name: true } } },
     }),
   ]);
+
+  // Source de vérité : toute alerte OUVERTE dont l'absence est déclarée est
+  // levée à la lecture (le parent ne doit JAMAIS voir une alerte rouge
+  // contradictoire avec l'état « Absence déclarée » affiché à l'école).
+  const declActives = absences.filter((a) => a.statut === "ACTIVE" && a.date === today);
+  for (const a of declActives) {
+    const alerte = await db.alerteNonArrive.findUnique({ where: { eleveId_date: { eleveId: a.eleveId, date: today } } });
+    if (alerte && alerte.statut === "OUVERTE") {
+      await db.alerteNonArrive.update({ where: { id: alerte.id }, data: { statut: "JUSTIFIEE", resolvedAt: new Date() } });
+    }
+  }
 
   // État du jour : jourStateForEleves est scopée par organisation (élèves répartis par école)
   const idsByOrg = new Map<string, string[]>();
@@ -110,6 +135,20 @@ export async function GET(request: Request) {
     for (const [k, v] of part) jourAujourdhui.set(k, v);
   }
 
+  // Motifs lisibles (source de vérité partagée) : remplace les codes par les libellés.
+  for (const [, v] of jourAujourdhui) {
+    if (v.motifAbsence) {
+      v.motifAbsence = (MOTIFS_DECLARATION_LABELS as Record<string, string>)[v.motifAbsence] ?? v.motifAbsence;
+    }
+  }
+
+  // Seuil de sortie autonome par école (config organisation).
+  const orgConfigs = new Map<string, string>();
+  for (const org of idsByOrg.keys()) {
+    const o = await db.organisation.findUnique({ where: { id: org }, select: { config: true } });
+    orgConfigs.set(org, o?.config ?? "{}");
+  }
+
   // Historique : entrée/sortie par enfant et par jour
   type JourLigne = { entreeAt: Date | null; sortieAt: Date | null };
   const hist = new Map<string, JourLigne>();
@@ -120,7 +159,8 @@ export async function GET(request: Request) {
     else line.sortieAt = s.serverTime;
     hist.set(key, line);
   }
-  const absenceByEleveDate = new Map(absences.map((a) => [`${a.eleveId}|${a.date}`, a.motif]));
+  const absenceByEleveDate = new Map(absences.filter((a) => a.statut === "ACTIVE").map((a) => [`${a.eleveId}|${a.date}`, a.motif]));
+  const declarationFull = new Map(absences.filter((a) => a.statut === "ACTIVE").map((a) => [`${a.eleveId}|${a.date}`, a]));
 
   const enfantsDto = enfants.map((e) => {
     const jToday = jourAujourdhui.get(e.id) ?? { entreeAt: null, sortieAt: null, declareAbsence: false, motifAbsence: null };
@@ -148,25 +188,52 @@ export async function GET(request: Request) {
     }
     jours.sort((a, b) => (a.date < b.date ? 1 : -1));
 
+    const declToday = declarationFull.get(`${e.id}|${today}`);
+    // Sortie autonome : visible côté parent UNIQUEMENT si l'élève a l'âge /
+    // le niveau requis par le seuil défini par l'école (défaut : 15 ans).
+    const seuil = sortieAutonomeMinAge(orgConfigs.get(e.organisationId) ?? "{}");
+    let age: number | null = null;
+    if (e.birthDate) {
+      const b = new Date(e.birthDate);
+      if (!Number.isNaN(b.getTime())) {
+        age = Math.floor((Date.now() - b.getTime()) / (365.25 * 86_400_000));
+      }
+    }
     return {
       eleveId: e.id,
       firstName: e.firstName,
       lastName: e.lastName,
+      sexe: e.sexe,
       photoUrl: e.photoUrl,
       classeName: e.classe.name,
       organisationId: e.organisationId,
       organisationName: e.organisation.name,
       sortieAutonome: e.sortieAutonome,
+      sortieAutonomeEligible: age !== null ? age >= seuil : false,
+      sortieAutonomeSeuil: seuil,
+      urgenceActive: e.urgenceActive,
+      urgenceSource: e.urgenceSource,
       today: {
         statut: statutDuJour(jToday),
         entreeAt: jToday.entreeAt?.toISOString() ?? null,
         sortieAt: jToday.sortieAt?.toISOString() ?? null,
         declareAbsence: jToday.declareAbsence,
         motifAbsence: jToday.motifAbsence,
+        // Un seul état cohérent pour la carte : déclaration avec heure + accusé.
+        declaration: declToday
+          ? {
+              createdAt: declToday.createdAt.toISOString(),
+              vueAt: declToday.vueAt?.toISOString() ?? null,
+              commentaire: declToday.commentaire,
+              audioUrl: declToday.audioUrl,
+              declaredByName: declToday.declaredBy?.name ?? null,
+            }
+          : null,
       },
       jours: jours.slice(0, max),
     };
   });
 
-  return jsonOk({ periode: { du, au, libelle: periode || "30j" }, enfants: enfantsDto });
+  const bandeau = journalOrgId ? await bandeauFermeture(journalOrgId) : null;
+  return jsonOk({ periode: { du, au, libelle: periode || "30j" }, bandeau, enfants: enfantsDto });
 }

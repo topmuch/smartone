@@ -39,6 +39,17 @@ function minutesToHHMM(total: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+function sortieAutonomeMinAge(config: string | null | undefined): number {
+  try {
+    const parsed = JSON.parse(config ?? "{}") as { sortieAutonomeMinAge?: unknown };
+    const v = Number(parsed.sortieAutonomeMinAge);
+    if (Number.isFinite(v) && v >= 1 && v <= 25) return Math.round(v);
+  } catch {
+    // défaut
+  }
+  return 15;
+}
+
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
@@ -74,6 +85,7 @@ export async function GET(request: Request) {
       alerteHour: cfg.alertes?.nonArriveHour ?? 8,
       alerteMinute: cfg.alertes?.nonArriveMinute ?? 30,
       contactPhone: cfg.contact?.phone ?? null,
+      sortieAutonomeMinAge: sortieAutonomeMinAge(org.config),
     },
     // Réglages simplifiés (règle 14) — valeurs par défaut pré-remplies.
     reglages: {
@@ -184,6 +196,18 @@ export async function PATCH(request: Request) {
   if (typeof body?.contactPhone === "string") {
     const phone = body.contactPhone.trim();
     nextConfig.contact = { ...(cfg.contact ?? {}), phone: phone || undefined };
+  }
+
+  // ── Numéro d'astreinte (contact caméléon quand le parent n'est pas autorisé) ──
+  if (typeof body?.urgencePhone === "string") {
+    const phone = body.urgencePhone.trim();
+    nextConfig.contact = { ...(cfg.contact ?? {}), urgencePhone: phone || undefined };
+  }
+
+  // ── Seuil de sortie autonome (âge minimal, défini par l'école) ──
+  if (typeof body?.sortieAutonomeMinAge === "number") {
+    const seuil = Math.max(1, Math.min(25, Math.round(body.sortieAutonomeMinAge)));
+    nextConfig.sortieAutonomeMinAge = seuil;
   }
 
   await db.organisation.update({ where: { id: orgId }, data: { config: JSON.stringify(nextConfig) } });

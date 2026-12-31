@@ -10,8 +10,11 @@ import path from "path";
 import { db } from "@/lib/db";
 import { notifyUsers } from "@/lib/notify";
 import { membreUserIdsOfOrg, parseOrgConfig } from "@/core/org";
+import { DAKAR_TZ, dakarHourMinute, dakarDateStr, formatHHhMM, dakarDayOfWeek, parseHHMM, minutesToHHMM, dayBounds } from "@/core/time-dakar";
+import { estJourFerme, etatCameleonEleve, fermetureLe } from "@/core/cameleon";
 
-export const DAKAR_TZ = "Africa/Dakar";
+// Helpers temps Dakar extraits dans time-dakar.ts (ré-exportés pour compat).
+export { DAKAR_TZ, dakarHourMinute, dakarDateStr, formatHHhMM, dakarDayOfWeek, parseHHMM, minutesToHHMM, dayBounds } from "@/core/time-dakar";
 
 /** Alphabet sans caractères ambigus (même convention que le core organisations). */
 export const ALPHANUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -24,70 +27,6 @@ export type SortieMode = "TUTEUR_REQUIS" | "AUTONOME";
 export type HoraireClasse = { ouverture?: string | null; fermeture?: string | null };
 
 export type ClasseDetails = { niveau?: string | null; sortieMode?: SortieMode; horaires?: HoraireClasse | null };
-
-// ─────────────────────────────────────────────────────────────
-// Heure / date Dakar (UTC+0 — on garde Intl pour la conformité affichage)
-// ─────────────────────────────────────────────────────────────
-
-export function dakarHourMinute(d: Date): { hour: number; minute: number } {
-  const parts = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: DAKAR_TZ,
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(d);
-  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
-  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
-  return { hour: Number.isFinite(hour) ? hour : 0, minute: Number.isFinite(minute) ? minute : 0 };
-}
-
-/** Date du jour en heure Dakar : YYYY-MM-DD. */
-export function dakarDateStr(d: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: DAKAR_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
-}
-
-/** Heure lisible « 8h03 » en heure Dakar. */
-export function formatHHhMM(d: Date): string {
-  const parts = new Intl.DateTimeFormat("fr-FR", {
-    timeZone: DAKAR_TZ,
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(d);
-  const h = parts.find((p) => p.type === "hour")?.value ?? "0";
-  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
-  return `${Number(h)}h${m}`;
-}
-
-/** Jour ISO de la semaine en heure Dakar : 1=lundi … 7=dimanche. */
-export function dakarDayOfWeek(d: Date = new Date()): number {
-  const label = new Intl.DateTimeFormat("en-US", { timeZone: DAKAR_TZ, weekday: "short" }).format(d);
-  const map: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
-  return map[label] ?? 1;
-}
-
-/** « 08:30 » → 510 minutes depuis minuit. null si invalide. */
-export function parseHHMM(value: string | null | undefined): number | null {
-  if (typeof value !== "string") return null;
-  const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h > 23 || min > 59) return null;
-  return h * 60 + min;
-}
-
-/** 510 → « 08:30 ». */
-export function minutesToHHMM(minutes: number): string {
-  const h = Math.floor(minutes / 60) % 24;
-  const m = minutes % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
 
 // ─────────────────────────────────────────────────────────────
 // Divers helpers métier
@@ -151,11 +90,6 @@ export type JourEleve = {
   motifAbsence: string | null;
 };
 
-export function dayBounds(date: string): { start: Date; end: Date } {
-  const start = new Date(`${date}T00:00:00.000Z`);
-  const end = new Date(start.getTime() + 86_400_000);
-  return { start, end };
-}
 
 /**
  * État du jour pour un lot d'élèves : dernière entrée ACCEPTED, dernière sortie
@@ -339,13 +273,25 @@ export type PublicJour = {
 };
 
 export type PublicEleveData = {
-  mode: "ECOLE" | "SECOURS" | "DESACTIVE";
-  org: { name: string; logo: string | null; neighborhood: string | null; themePrimary: string; phone: string | null };
-  eleve: { firstName: string; classeName: string; anneeLabel: string | null } | null;
-  jour: { entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean } | null;
+  mode: "ECOLE" | "CAMELEON" | "SECOURS" | "DESACTIVE";
+  org: {
+    name: string;
+    logo: string | null;
+    neighborhood: string | null;
+    themePrimary: string;
+    phone: string | null;
+    /** Numéro d'astreinte école : contact caméléon quand le parent n'est pas autorisé. */
+    astreintePhone: string | null;
+  };
+  eleve: { firstName: string; classeName: string; anneeLabel: string | null; photoUrl: string | null; allergies: string | null; sexe: string } | null;
+  jour: { entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motifAbsence: string | null } | null;
   jourLabel: string | null;
+  /** Jour férié / vacances / fermeture : bandeau affiché à la place de l'état du jour. */
+  ferme: { type: string; label: string } | null;
   /** Fiche de secours (hors horaires) : contacts des parents + WhatsApp prérempli. */
   tuteurs: { name: string; phone: string; relation: string }[];
+  /** Mode caméléon : contact direct (parent autorisé) sinon null → contact école. */
+  urgenceContact: { name: string; phone: string; relation: string } | null;
   /** Heures effectives utilisées pour la bascule (affichées en mode école). */
   horaires: { ouverture: string; fermeture: string; bascule: string; source: ScheduleState["source"] } | null;
 };
@@ -353,9 +299,10 @@ export type PublicEleveData = {
 function jourLabelFor(j: PublicJour, duringClass: boolean): string {
   const entreePending = j.entreeAt && (!j.sortieAt || j.sortieAt < j.entreeAt);
   if (duringClass) {
+    // Priorité aux scans réels : la déclaration n'écrase jamais une présence enregistrée.
     if (entreePending && j.entreeAt) return `entré à ${formatHHhMM(new Date(j.entreeAt))}`;
-    if (j.declareAbsence) return "absence déclarée aujourd'hui";
     if (j.entreeAt && j.sortieAt) return `entré à ${formatHHhMM(new Date(j.entreeAt))}, sorti à ${formatHHhMM(new Date(j.sortieAt))}`;
+    if (j.declareAbsence) return "absence déclarée aujourd'hui";
     return "pas encore arrivé";
   }
   if (entreePending && j.entreeAt) return `encore à l'école, entré à ${formatHHhMM(new Date(j.entreeAt))}`;
@@ -364,8 +311,8 @@ function jourLabelFor(j: PublicJour, duringClass: boolean): string {
   return "aucun passage enregistré aujourd'hui";
 }
 
-/** Données publiques d'une carte élève (mode caméléon selon les horaires de classe). */
-export async function getPublicEleveData(code: string): Promise<PublicEleveData | null> {
+/** Données publiques d'une carte élève — caméléon : ECOLE / CAMELEON / SECOURS. */
+export async function getPublicEleveData(code: string, now: Date = new Date()): Promise<PublicEleveData | null> {
   const clean = code.trim().toUpperCase();
   if (!/^ELV-[A-Z0-9]{4,10}$/.test(clean)) return null;
   const eleve = await db.eleve.findUnique({
@@ -387,18 +334,28 @@ export async function getPublicEleveData(code: string): Promise<PublicEleveData 
       neighborhood: eleve.organisation.neighborhood,
       themePrimary: cfg.theme?.primary ?? "#065f46",
       phone: cfg.contact?.phone ?? null,
+      astreintePhone: cfg.contact?.urgencePhone ?? cfg.contact?.phone ?? null,
     },
   };
 
   // Carte désactivée par la direction : aucune information sur l'élève.
   if (!eleve.carteActive || eleve.statut !== "ACTIF") {
-    return { mode: "DESACTIVE", ...base, eleve: null, jour: null, jourLabel: null, tuteurs: [], horaires: null };
+    return {
+      mode: "DESACTIVE",
+      ...base,
+      eleve: null,
+      jour: null,
+      jourLabel: null,
+      ferme: null,
+      tuteurs: [],
+      urgenceContact: null,
+      horaires: null,
+    };
   }
 
-  const schedule = scheduleStateFor({ orgConfig: cfg, classeDetails: eleve.classe.details });
-  const duringClass = schedule.modeEcole;
+  const schedule = scheduleStateFor({ orgConfig: cfg, classeDetails: eleve.classe.details, now });
 
-  const today = dakarDateStr(new Date());
+  const today = dakarDateStr(now);
   const jour = await jourStateForEleves(eleve.organisationId, [eleve.id], today);
   const state = jour.get(eleve.id) ?? { entreeAt: null, sortieAt: null, declareAbsence: false, motifAbsence: null };
   const publicJour: PublicJour = {
@@ -407,23 +364,44 @@ export async function getPublicEleveData(code: string): Promise<PublicEleveData 
     declareAbsence: state.declareAbsence,
   };
 
-  const tuteurs = duringClass
-    ? []
-    : eleve.tuteurs
-        .filter((t) => t.peutRecuperer)
-        .map((t) => ({ name: t.name, phone: t.phone, relation: relationLabel(t.relation) }));
+  // Calendrier : jour fermé (férié, vacances, fermeture exceptionnelle).
+  const fermeture = await fermetureLe(eleve.organisationId, today);
+  const ferme = fermeture ? { type: fermeture.type, label: fermeture.label } : null;
+
+  // Mode caméléon : urgence active (auto ou parent) PRIORITAIRE, puis heures
+  // de classe, puis bascule auto après l'heure limite sans sortie, puis secours.
+  const cameleon = await etatCameleonEleve(eleve.id, eleve.organisationId, schedule, now);
+  let mode: PublicEleveData["mode"];
+  if (cameleon.mode === "CAMELEON") mode = "CAMELEON";
+  else if (ferme) mode = "ECOLE"; // jour fermé : fiche école + bandeau « école fermée »
+  else mode = cameleon.mode; // ECOLE pendant les cours, SECOURS sinon
+
+  // Contact caméléon : le parent désigné ayant autorisé l'affichage, sinon l'école.
+  const autorises = eleve.tuteurs
+    .filter((t) => t.urgenceContact && t.peutRecuperer)
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+  const urgenceContact = autorises[0]
+    ? { name: autorises[0].name, phone: autorises[0].phone, relation: relationLabel(autorises[0].relation) }
+    : null;
+
+  const tuteurs = mode === "SECOURS" ? eleve.tuteurs.filter((t) => t.peutRecuperer).map((t) => ({ name: t.name, phone: t.phone, relation: relationLabel(t.relation) })) : [];
 
   return {
-    mode: duringClass ? "ECOLE" : "SECOURS",
+    mode,
     ...base,
     eleve: {
       firstName: eleve.firstName,
       classeName: eleve.classe.name,
       anneeLabel: eleve.annee?.label ?? null,
+      photoUrl: eleve.photoUrl,
+      allergies: eleve.allergies,
+      sexe: eleve.sexe,
     },
-    jour: publicJour,
-    jourLabel: jourLabelFor(publicJour, duringClass),
+    jour: { ...publicJour, motifAbsence: state.motifAbsence },
+    jourLabel: jourLabelFor(publicJour, mode === "ECOLE"),
+    ferme,
     tuteurs,
+    urgenceContact,
     horaires: {
       ouverture: minutesToHHMM(schedule.ouvertureMin),
       fermeture: minutesToHHMM(schedule.fermetureMin),
@@ -443,6 +421,18 @@ export async function getPublicEleveData(code: string): Promise<PublicEleveData 
 // l'entrée de l'élève est scannée.
 // Clé SweepState : school-nonarrive-<orgId> (création gated 1×/jour).
 // ─────────────────────────────────────────────────────────────
+
+/** Motifs de déclaration anticipée « Prévenir l'école ». */
+export const MOTIFS_DECLARATION_LABELS = {
+  MALADE: "Enfant malade",
+  RDV_MEDICAL: "Rendez-vous médical",
+  RAISON_FAMILIALE: "Raison familiale",
+  EN_ROUTE: "En route / Retard",
+  URGENCE: "Urgence",
+  AUTRE: "Autre",
+} as const;
+
+export const MOTIFS_DECLARATION = Object.keys(MOTIFS_DECLARATION_LABELS);
 
 /** Motifs de confirmation parent (un clic depuis la PWA). */
 export const MOTIFS_NON_ARRIVE = {
@@ -732,6 +722,10 @@ export async function sweepSchoolAlerts(now: Date = new Date()): Promise<void> {
   try {
     const orgs = await db.organisation.findMany({ where: { type: "SCHOOL", status: "ACTIVE" }, select: { id: true, name: true, config: true } });
     for (const org of orgs) {
+      // Calendrier des fermetures : jour férié / vacances / fermeture → aucune
+      // alerte non-arrivée, aucun absent comptabilisé, aucun élève attendu.
+      const todayCheck = dakarDateStr(now);
+      if (await estJourFerme(org.id, todayCheck)) continue;
       const cfg = parseOrgConfig(org.config);
       // Heure limite d'alerte : configurée explicitement (alertes.nonArrive*) →
       // sinon début des cours du jour + délai de tolérance (défaut 15 min).

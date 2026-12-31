@@ -1,20 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+// ─────────────────────────────────────────────────────────────
+// PARENT PWA — de VRAIS onglets (Suivi · Prévenir l'école · Où est [prénom] ?
+// · Messagerie · Cantine · Bus), affichés selon les modules actifs de l'école.
+// Source de vérité unique : /api/parent/journal (même table que l'école).
+// ─────────────────────────────────────────────────────────────
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Bus,
   CalendarX2,
   Car,
   CheckCircle2,
+  Clock,
+  Eye,
   Loader2,
+  MapPin,
   Mic,
   MicOff,
+  Play,
   School,
+  ShieldAlert,
+  ShieldCheck,
   Siren,
   Square,
   Thermometer,
+  Trash2,
+  Utensils,
   Volume2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -55,18 +69,23 @@ type EnfantDto = {
   eleveId: string;
   firstName: string;
   lastName: string;
+  sexe: string;
   photoUrl: string | null;
   classeName: string;
   organisationId: string;
   organisationName: string;
-  /** Sortie seul autorisée — activée UNIQUEMENT par les parents (cette bascule). */
   sortieAutonome: boolean;
+  sortieAutonomeEligible: boolean;
+  sortieAutonomeSeuil: number;
+  urgenceActive: boolean;
+  urgenceSource: string | null;
   today: {
     statut: "ABSENT" | "PRESENT" | "SORTI";
     entreeAt: string | null;
     sortieAt: string | null;
     declareAbsence: boolean;
     motifAbsence: string | null;
+    declaration: { createdAt: string; vueAt: string | null; commentaire: string | null; audioUrl: string | null; declaredByName: string | null } | null;
   };
   jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null }[];
 };
@@ -78,6 +97,8 @@ type MessageVocal = {
   fileUrl: string;
   broadcast: string;
   senderName: string;
+  senderRole?: string;
+  isMine?: boolean;
   listenedByMe: boolean;
   createdAt: string;
   reponses: { id: string; senderName: string; isMine: boolean; durationSec: number; fileUrl: string; createdAt: string }[];
@@ -100,59 +121,148 @@ type AlerteNonArriveDto = {
   resolvedAt: string | null;
 };
 
-function etatDuJourLabel(enfant: EnfantDto): string {
+type DeclarationDto = {
+  id: string;
+  eleveId: string;
+  date: string;
+  motif: string | null;
+  commentaire: string | null;
+  audioUrl: string | null;
+  statut: string;
+  vueAt: string | null;
+  createdAt: string;
+  declaredByName: string | null;
+};
+
+type BandeauFermeture = {
+  type: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  quand: "AUJOURDHUI" | "DEMAIN" | "A_VENIR";
+};
+
+type EtapeFrise = { key: string; label: string; heure: string | null; iso: string | null };
+
+type OuEstDto = {
+  eleve: { firstName: string; sexe: string; classeName: string };
+  date: string;
+  ferme: { type: string; label: string } | null;
+  frise: EtapeFrise[];
+  busPosition: { lat: number; lng: number; heure: string; busName: string | null } | null;
+  urgence: { active: boolean; source: string | null };
+};
+
+type TuteurUrgence = { id: string; name: string; relation: string; phone: string; isPrimary: boolean; urgenceContact: boolean; isMe: boolean };
+
+const MOTIFS = [
+  { value: "MALADE", label: "Enfant malade" },
+  { value: "RDV_MEDICAL", label: "Rendez-vous médical" },
+  { value: "RAISON_FAMILIALE", label: "Raison familiale" },
+  { value: "EN_ROUTE", label: "En route / Retard" },
+  { value: "URGENCE", label: "Urgence" },
+  { value: "AUTRE", label: "Autre (précisez)" },
+] as const;
+
+const MOTIF_LABELS: Record<string, string> = Object.fromEntries(MOTIFS.map((m) => [m.value, m.label]));
+
+function dakarToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dakar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+/** État unique et cohérent de la carte enfant (une seule ligne d'état). */
+function etatCarteEnfant(enfant: EnfantDto): { label: string; className: string } {
   const t = enfant.today;
-  if (t.declareAbsence) return "Absence déclarée";
-  if (t.statut === "PRESENT" && t.entreeAt) return `Entré à ${formatHeureDakar(t.entreeAt)} — pas encore sorti`;
   if (t.statut === "SORTI") {
-    return `Entré à ${formatHeureDakar(t.entreeAt)}, sorti à ${formatHeureDakar(t.sortieAt)}`;
+    return {
+      label: `Rentrée : sorti${enfant.sexe === "F" ? "e" : ""} de l'école à ${formatHeureDakar(t.sortieAt ?? t.entreeAt ?? "")}`,
+      className: "border-stone-200 bg-stone-50 text-stone-800",
+    };
   }
-  return "Pas encore arrivé à l'école";
+  if (t.statut === "PRESENT") {
+    return { label: `Présente : arrivé${enfant.sexe === "F" ? "e" : ""} à ${formatHeureDakar(t.entreeAt ?? "")}`, className: "border-emerald-200 bg-emerald-50 text-emerald-900" };
+  }
+  if (t.declareAbsence) {
+    const heure = t.declaration ? formatHeureDakar(t.declaration.createdAt) : "";
+    return {
+      label: `Absence déclarée${heure ? ` à ${heure}` : ""}${t.motifAbsence ? ` — ${t.motifAbsence}` : ""}`,
+      className: "border-amber-200 bg-amber-50 text-amber-900",
+    };
+  }
+  return { label: "Pas encore arrivé à l'école", className: "border-red-200 bg-red-50 text-red-800" };
 }
 
 export default function ParentClient({ userName, moduleStates }: { userName: string; moduleStates?: Record<string, boolean> }) {
-  const mod = (key: string, fallback = true) => moduleStates ? moduleStates[key] !== false : fallback;
+  const mod = (key: string, fallback = true) => (moduleStates ? moduleStates[key] !== false : fallback);
   const modPresence = mod("presence");
   const modPrevenir = mod("prevenir");
+  const modOuEst = mod("ou_est_enfant");
   const modBoiteVocale = mod("boite_vocale");
+  const modCantine = mod("cantine");
+  const modBus = mod("bus");
   const modSortie = mod("sortie_autonome");
   const router = useRouter();
+
   const [ready, setReady] = useState(false);
   const [orgs, setOrgs] = useState<SchoolOrg[]>([]);
   const [orgId, setOrgId] = useState("");
+  const [tab, setTab] = useState("suivi");
 
   const [enfants, setEnfants] = useState<EnfantDto[]>([]);
+  const [selectedEleveId, setSelectedEleveId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [bandeau, setBandeau] = useState<BandeauFermeture | null>(null);
 
   const [messages, setMessages] = useState<MessageVocal[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
 
-  // Alertes « enfant non arrivé » : confirmation en un clic
   const [alertes, setAlertes] = useState<AlerteNonArriveDto[]>([]);
   const [alerteNotes, setAlerteNotes] = useState<Record<string, string>>({});
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  // Message vocal d'absence : enregistrement depuis l'onglet absence
-  const [voiceAlerteFor, setVoiceAlerteFor] = useState<string | null>(null);
-  const [voiceAlerteSec, setVoiceAlerteSec] = useState(0);
-  const alerteRecorderRef = useRef<AudioRecorder | null>(null);
-  const alerteTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [periode, setPeriode] = useState<"jour" | "semaine" | "mois" | "annee">("semaine");
 
-  // Sortie autonome : bascule par enfant (parent uniquement)
-  const [sortieAutonomeBusy, setSortieAutonomeBusy] = useState<string | null>(null);
+  // Prévenir l'école — déclaration anticipée
+  const [declarations, setDeclarations] = useState<DeclarationDto[]>([]);
+  const [declEnfantId, setDeclEnfantId] = useState("");
+  const [declMotif, setDeclMotif] = useState<string>("MALADE");
+  const [declTypeDate, setDeclTypeDate] = useState<"aujourdhui" | "demain" | "periode">("aujourdhui");
+  const [declDu, setDeclDu] = useState(dakarToday());
+  const [declAu, setDeclAu] = useState(dakarToday());
+  const [declCommentaire, setDeclCommentaire] = useState("");
+  const [declSending, setDeclSending] = useState(false);
+  // Enregistrement vocal de la déclaration (≤ 2 min)
+  const [declAudio, setDeclAudio] = useState<{ blob: Blob; sec: number; url: string } | null>(null);
+  const [declRecording, setDeclRecording] = useState(false);
+  const [declRecordSec, setDeclRecordSec] = useState(0);
+  const declRecorderRef = useRef<AudioRecorder | null>(null);
+  const declTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Absence
-  const [absenceOpen, setAbsenceOpen] = useState(false);
-  const [absenceEnfant, setAbsenceEnfant] = useState<EnfantDto | null>(null);
-  const [absenceDate, setAbsenceDate] = useState("");
-  const [absenceMotif, setAbsenceMotif] = useState("");
-  const [absenceSaving, setAbsenceSaving] = useState(false);
+  // Où est l'enfant
+  const [ouEst, setOuEst] = useState<OuEstDto | null>(null);
+  const [ouEstLoading, setOuEstLoading] = useState(false);
 
-  // Réponse vocale
+  // Urgence caméléon
+  const [tuteursUrgence, setTuteursUrgence] = useState<TuteurUrgence[]>([]);
+  const [urgenceBusy, setUrgenceBusy] = useState(false);
+
+  // Cantine / Bus
+  const [cantine, setCantine] = useState<{ abonnements: { id: string; type: string; mois: string | null }[]; passages: { at: string; label: string }[] } | null>(null);
+  const [busData, setBusData] = useState<{ bus: { name: string; chauffeur: string | null; phone: string | null; arret: string | null } | null; passages: { at: string; label: string }[]; busPosition: { lat: number; lng: number; heure: string } | null } | null>(null);
+
+  // Réponse vocale à un message de l'école
   const [replyingFor, setReplyingFor] = useState<string | null>(null);
   const [replySec, setReplySec] = useState(0);
   const recorderRef = useRef<AudioRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Envoi spontané parent → école
+  const [sendingSpont, setSendingSpont] = useState(false);
+  const [spontSec, setSpontSec] = useState(0);
+  const spontRecorderRef = useRef<AudioRecorder | null>(null);
+  const spontTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const [sortieAutonomeBusy, setSortieAutonomeBusy] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -175,7 +285,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     };
   }, [router]);
 
-  const [periode, setPeriode] = useState<"jour" | "semaine" | "mois" | "annee">("semaine");
+  const enfantSelectionne = useMemo(() => enfants.find((e) => e.eleveId === selectedEleveId) ?? enfants[0], [enfants, selectedEleveId]);
 
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
@@ -183,13 +293,28 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     try {
       const res = await fetch(`/api/parent/journal?orgId=${orgId}&periode=${periode}`);
       if (res.ok) {
-        const json = (await res.json()) as { enfants: EnfantDto[] };
+        const json = (await res.json()) as { enfants: EnfantDto[]; bandeau: BandeauFermeture | null };
         setEnfants(json.enfants);
+        setBandeau(json.bandeau ?? null);
+        setSelectedEleveId((prev) => (json.enfants.some((e) => e.eleveId === prev) ? prev : (json.enfants[0]?.eleveId ?? "")));
       }
     } finally {
       setLoading(false);
     }
   }, [orgId, periode]);
+
+  const loadDeclarations = useCallback(async () => {
+    if (!orgId) return;
+    try {
+      const res = await fetch(`/api/school/absences?orgId=${orgId}`);
+      if (res.ok) {
+        const json = (await res.json()) as { declarations: DeclarationDto[] };
+        setDeclarations(json.declarations);
+      }
+    } catch {
+      // best-effort
+    }
+  }, [orgId]);
 
   const loadMessages = useCallback(async () => {
     if (!orgId) return;
@@ -218,39 +343,204 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     }
   }, [orgId]);
 
+  const loadOuEst = useCallback(async (eleveId: string) => {
+    if (!eleveId) return;
+    setOuEstLoading(true);
+    try {
+      const res = await fetch(`/api/parent/ou-est?eleveId=${eleveId}`);
+      if (res.ok) setOuEst((await res.json()) as OuEstDto);
+    } finally {
+      setOuEstLoading(false);
+    }
+  }, []);
+
+  const loadCantine = useCallback(async (eleveId: string) => {
+    if (!eleveId) return;
+    try {
+      const res = await fetch(`/api/parent/cantine?eleveId=${eleveId}`);
+      if (res.ok) setCantine(await res.json());
+    } catch {
+      // best-effort
+    }
+  }, []);
+
+  const loadBus = useCallback(async (eleveId: string) => {
+    if (!eleveId) return;
+    try {
+      const res = await fetch(`/api/parent/bus?eleveId=${eleveId}`);
+      if (res.ok) setBusData(await res.json());
+    } catch {
+      // best-effort
+    }
+  }, []);
+
+  const loadUrgence = useCallback(async (eleveId: string) => {
+    if (!eleveId) return;
+    try {
+      const res = await fetch(`/api/parent/urgence?eleveId=${eleveId}`);
+      if (res.ok) {
+        const json = (await res.json()) as { tuteurs: TuteurUrgence[] };
+        setTuteursUrgence(json.tuteurs);
+      }
+    } catch {
+      // best-effort
+    }
+  }, []);
+
   useEffect(() => {
     void loadJournal();
     void loadMessages();
     void loadAlertes();
-  }, [loadJournal, loadMessages, loadAlertes]);
+    void loadDeclarations();
+  }, [loadJournal, loadMessages, loadAlertes, loadDeclarations]);
 
-  async function declarerAbsence() {
-    if (!orgId || !absenceEnfant) return;
-    if (!absenceDate) {
+  // Rafraîchit les données de l'onglet actif toutes les 10 s
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (tab === "suivi") {
+        void loadJournal();
+        void loadAlertes();
+      } else if (tab === "prevenir") {
+        void loadDeclarations();
+      } else if (tab === "ou-est" && selectedEleveId) {
+        void loadOuEst(selectedEleveId);
+      } else if (tab === "messagerie") {
+        void loadMessages();
+      } else if (tab === "cantine" && selectedEleveId) {
+        void loadCantine(selectedEleveId);
+      } else if (tab === "bus" && selectedEleveId) {
+        void loadBus(selectedEleveId);
+      }
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [tab, selectedEleveId, loadJournal, loadAlertes, loadDeclarations, loadMessages, loadOuEst, loadCantine, loadBus]);
+
+  useEffect(() => {
+    if (tab === "ou-est" && selectedEleveId) void loadOuEst(selectedEleveId);
+    if (tab === "cantine" && selectedEleveId) void loadCantine(selectedEleveId);
+    if (tab === "bus" && selectedEleveId) void loadBus(selectedEleveId);
+    if (tab === "ou-est" && selectedEleveId) void loadUrgence(selectedEleveId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, selectedEleveId]);
+
+  // ── Déclaration anticipée : vocal ≤ 2 min ──
+  async function startDeclRecord() {
+    try {
+      const rec = new AudioRecorder();
+      await rec.start();
+      declRecorderRef.current = rec;
+      setDeclRecording(true);
+      setDeclRecordSec(0);
+      declTimerRef.current = setInterval(() => {
+        setDeclRecordSec((s) => {
+          if (s >= 120) {
+            void stopDeclRecord();
+            return 120;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      toast.error("Microphone indisponible — autorisez l'accès au micro.");
+    }
+  }
+
+  async function stopDeclRecord() {
+    if (declTimerRef.current) {
+      clearInterval(declTimerRef.current);
+      declTimerRef.current = null;
+    }
+    const rec = declRecorderRef.current;
+    declRecorderRef.current = null;
+    setDeclRecording(false);
+    if (!rec) return;
+    try {
+      const { blob, durationSec } = await rec.stop();
+      setDeclAudio({ blob, sec: durationSec, url: URL.createObjectURL(blob) });
+      toast.success(`Message vocal enregistré (${durationSec} s) — joignez-le à votre déclaration.`);
+    } catch {
+      toast.error("Enregistrement annulé");
+    } finally {
+      setDeclRecordSec(0);
+    }
+  }
+
+  function supprimerDeclAudio() {
+    declRecorderRef.current?.cancel();
+    setDeclAudio(null);
+  }
+
+  async function envoyerDeclaration() {
+    if (!orgId || !enfantSelectionne) return;
+    const du = declTypeDate === "aujourdhui" ? dakarToday() : declTypeDate === "demain" ? dakarDemain() : declDu;
+    const au = declTypeDate === "periode" ? declAu : du;
+    if (!du) {
       toast.error("Choisissez la date de l'absence.");
       return;
     }
-    setAbsenceSaving(true);
+    if (declTypeDate === "periode" && au < du) {
+      toast.error("Période invalide : la fin est avant le début.");
+      return;
+    }
+    setDeclSending(true);
     try {
       const res = await fetch("/api/school/absences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, eleveId: absenceEnfant.eleveId, date: absenceDate, motif: absenceMotif.trim() }),
+        body: JSON.stringify({ orgId, eleveId: enfantSelectionne.eleveId, du, au, motif: declMotif, commentaire: declCommentaire.trim() }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; declarations?: { id: string }[] } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Déclaration impossible");
         return;
       }
-      toast.success(`Absence de ${absenceEnfant.firstName} déclarée pour le ${formatDateDakar(absenceDate)}`);
-      setAbsenceOpen(false);
-      setAbsenceMotif("");
+      // Vocal joint si enregistré
+      if (declAudio && json?.declarations?.length) {
+        const form = new FormData();
+        form.append("declarationIds", JSON.stringify(json.declarations.map((d) => d.id)));
+        form.append("audio", new Blob([declAudio.blob], { type: "audio/webm" }), "declaration.webm");
+        form.append("durationSec", String(declAudio.sec));
+        const resV = await fetch("/api/school/absences/voix", { method: "POST", body: form });
+        if (!resV.ok) {
+          const jv = (await resV.json().catch(() => null)) as { error?: string } | null;
+          toast.warning(`Déclaration envoyée, mais le vocal a été refusé : ${jv?.error ?? "erreur"}`);
+        }
+      }
+      toast.success(`Déclaration envoyée à l'école pour ${enfantSelectionne.firstName} — aucune alerte « non arrivé » pour ${declTypeDate === "periode" ? `la période du ${du} au ${au}` : du === dakarToday() ? "aujourd'hui" : du === dakarDemain() ? "demain" : du}.`);
+      setDeclCommentaire("");
+      setDeclAudio(null);
+      void loadDeclarations();
       void loadJournal();
     } finally {
-      setAbsenceSaving(false);
+      setDeclSending(false);
     }
   }
 
+  async function annulerDeclaration(d: DeclarationDto) {
+    try {
+      const res = await fetch("/api/school/absences", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eleveId: d.eleveId, du: d.date, au: d.date }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Annulation impossible");
+        return;
+      }
+      toast.success(`Déclaration annulée pour le ${formatDateDakar(d.date)} — l'école est notifiée.`);
+      void loadDeclarations();
+      void loadJournal();
+    } catch {
+      toast.error("Annulation impossible");
+    }
+  }
+
+  function dakarDemain(): string {
+    return new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  }
+
+  // ── Alertes non-arrivée (flux historique préservé : confirmation en 1 clic) ──
   async function confirmerAlerte(alerte: AlerteNonArriveDto, motif: "MALADE" | "EN_ROUTE" | "URGENCE") {
     if (!orgId || confirmingId) return;
     setConfirmingId(`${alerte.id}:${motif}`);
@@ -274,83 +564,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     }
   }
 
-  /** Message vocal d'absence : l'enregistrement est envoyé à la direction. */
-  async function startVoiceAlerte(alerteId: string) {
-    try {
-      const rec = new AudioRecorder();
-      await rec.start();
-      alerteRecorderRef.current = rec;
-      setVoiceAlerteFor(alerteId);
-      setVoiceAlerteSec(0);
-      alerteTimerRef.current = setInterval(() => {
-        setVoiceAlerteSec((s) => {
-          if (s >= 120) {
-            void stopVoiceAlerte();
-            return 120;
-          }
-          return s + 1;
-        });
-      }, 1000);
-    } catch {
-      toast.error("Microphone indisponible — autorisez l'accès au micro.");
-    }
-  }
-
-  async function stopVoiceAlerte() {
-    if (alerteTimerRef.current) {
-      clearInterval(alerteTimerRef.current);
-      alerteTimerRef.current = null;
-    }
-    const rec = alerteRecorderRef.current;
-    const alerteId = voiceAlerteFor;
-    alerteRecorderRef.current = null;
-    setVoiceAlerteFor(null);
-    if (!rec || !alerteId) return;
-    try {
-      const { blob } = await rec.stop();
-      const form = new FormData();
-      form.append("alerteId", alerteId);
-      form.append("audio", new Blob([blob], { type: "audio/webm" }), "justification.webm");
-      const res = await fetch("/api/parent/alertes/voix", { method: "POST", body: form });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (!res.ok) {
-        toast.error(json?.error ?? "Envoi du message vocal impossible");
-        return;
-      }
-      toast.success("Message vocal transmis à l'école — la direction pourra l'écouter");
-      void loadAlertes();
-    } catch {
-      toast.error("Enregistrement annulé");
-    } finally {
-      setVoiceAlerteSec(0);
-    }
-  }
-
-  /** Sortie autonome : activable uniquement par les parents (cette PWA). */
-  async function toggleSortieAutonome(enfant: EnfantDto, active: boolean) {
-    setSortieAutonomeBusy(enfant.eleveId);
-    try {
-      const res = await fetch("/api/parent/sortie-autonome", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eleveId: enfant.eleveId, active }),
-      });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (!res.ok) {
-        toast.error(json?.error ?? "Modification impossible");
-        return;
-      }
-      setEnfants((prev) => prev.map((e) => (e.eleveId === enfant.eleveId ? { ...e, sortieAutonome: active } : e)));
-      toast.success(
-        active
-          ? `Sortie autonome activée : ${enfant.firstName} pourra sortir seul (coche verte pour le gardien)`
-          : `Sortie autonome désactivée : la sortie de ${enfant.firstName} sans adulte autorisé est bloquée`
-      );
-    } finally {
-      setSortieAutonomeBusy(null);
-    }
-  }
-
+  // ── Messagerie : réponses + envoi spontané ──
   async function marquerEcoute(messageId: string) {
     if (!orgId) return;
     setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, listenedByMe: true } : m)));
@@ -419,12 +633,142 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     }
   }
 
+  async function startSpont() {
+    try {
+      const rec = new AudioRecorder();
+      await rec.start();
+      spontRecorderRef.current = rec;
+      setSendingSpont(true);
+      setSpontSec(0);
+      spontTimerRef.current = setInterval(() => {
+        setSpontSec((s) => {
+          if (s >= 180) {
+            void stopSpont();
+            return 180;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      toast.error("Microphone indisponible — autorisez l'accès au micro.");
+    }
+  }
+
+  async function stopSpont() {
+    if (spontTimerRef.current) {
+      clearInterval(spontTimerRef.current);
+      spontTimerRef.current = null;
+    }
+    const rec = spontRecorderRef.current;
+    spontRecorderRef.current = null;
+    setSendingSpont(false);
+    if (!rec || !orgId) return;
+    try {
+      const { blob, durationSec } = await rec.stop();
+      const form = new FormData();
+      form.append("orgId", orgId);
+      form.append("action", "send");
+      form.append("audio", new Blob([blob], { type: "audio/webm" }), "message.webm");
+      form.append("durationSec", String(durationSec));
+      if (selectedEleveId) form.append("eleveId", selectedEleveId);
+      const res = await fetch("/api/parent/messages-vocaux", { method: "POST", body: form });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Envoi impossible");
+        return;
+      }
+      toast.success(`Message vocal envoyé à la direction (${durationSec} s)`);
+      void loadMessages();
+    } catch {
+      toast.error("Enregistrement annulé");
+    } finally {
+      setSpontSec(0);
+    }
+  }
+
+  // ── Sortie autonome (seulement si l'élève a l'âge/niveau requis) ──
+  async function toggleSortieAutonome(enfant: EnfantDto, active: boolean) {
+    setSortieAutonomeBusy(enfant.eleveId);
+    try {
+      const res = await fetch("/api/parent/sortie-autonome", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eleveId: enfant.eleveId, active }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Modification impossible");
+        return;
+      }
+      setEnfants((prev) => prev.map((e) => (e.eleveId === enfant.eleveId ? { ...e, sortieAutonome: active } : e)));
+      toast.success(
+        active
+          ? `Sortie autonome activée : ${enfant.firstName} pourra sortir seul${enfant.sexe === "F" ? "e" : ""} (coche verte pour le gardien)`
+          : `Sortie autonome désactivée : la sortie de ${enfant.firstName} sans adulte autorisé est bloquée`
+      );
+    } finally {
+      setSortieAutonomeBusy(null);
+    }
+  }
+
+  // ── Urgence caméléon ──
+  async function toggleUrgence(action: "active" | "rentré") {
+    if (!enfantSelectionne || !orgId) return;
+    setUrgenceBusy(true);
+    try {
+      const res = await fetch("/api/parent/urgence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eleveId: enfantSelectionne.eleveId, action }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Action impossible");
+        return;
+      }
+      toast.success(
+        action === "active"
+          ? `Mode urgence activé : tout scan de la carte de ${enfantSelectionne.firstName} vous alerte immédiatement.`
+          : `${enfantSelectionne.firstName} est rentré${enfantSelectionne.sexe === "F" ? "e" : ""} — la carte redevient normale immédiatement.`
+      );
+      void loadJournal();
+      void loadOuEst(enfantSelectionne.eleveId);
+    } finally {
+      setUrgenceBusy(false);
+    }
+  }
+
+  async function toggleUrgenceContact(tuteur: TuteurUrgence) {
+    try {
+      const res = await fetch("/api/parent/urgence-contact", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tuteurId: tuteur.id, urgenceContact: !tuteur.urgenceContact }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Modification impossible");
+        return;
+      }
+      setTuteursUrgence((prev) => prev.map((t) => (t.id === tuteur.id ? { ...t, urgenceContact: !tuteur.urgenceContact } : t)));
+      toast.success(
+        !tuteur.urgenceContact
+          ? "Autorisé : en cas d'urgence après l'heure limite, votre numéro et WhatsApp apparaîtront sur la carte de votre enfant."
+          : "Autorisation retirée : la carte contactera l'école (ou le numéro d'astreinte)."
+      );
+    } catch {
+      toast.error("Modification impossible");
+    }
+  }
+
   useEffect(
     () => () => {
       if (timerRef.current) clearInterval(timerRef.current);
       recorderRef.current?.cancel();
-      if (alerteTimerRef.current) clearInterval(alerteTimerRef.current);
-      alerteRecorderRef.current?.cancel();
+      if (spontTimerRef.current) clearInterval(spontTimerRef.current);
+      spontRecorderRef.current?.cancel();
+      if (declTimerRef.current) clearInterval(declTimerRef.current);
+      declRecorderRef.current?.cancel();
     },
     []
   );
@@ -432,6 +776,18 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   if (!ready) {
     return <div className="mx-auto max-w-2xl p-6 text-sm text-muted-foreground">Chargement de votre espace parent…</div>;
   }
+
+  // Onglets : uniquement les modules actifs de l'école.
+  const onglets = [
+    { key: "suivi", label: "Suivi", icon: School, visible: modPresence },
+    { key: "prevenir", label: "Prévenir l'école", icon: CalendarX2, visible: modPrevenir },
+    { key: "ou-est", label: enfantSelectionne ? `Où est ${enfantSelectionne.firstName} ?` : "Où est l'enfant ?", icon: MapPin, visible: modOuEst },
+    { key: "messagerie", label: "Messagerie", icon: Mic, visible: modBoiteVocale },
+    { key: "cantine", label: "Cantine", icon: Utensils, visible: modCantine },
+    { key: "bus", label: "Bus", icon: Bus, visible: modBus },
+  ].filter((o) => o.visible);
+  const ongletActif = onglets.find((o) => o.key === tab) ?? onglets[0];
+  const ongletKey = ongletActif?.key ?? "suivi";
 
   const todayLabel = new Intl.DateTimeFormat("fr-FR", {
     timeZone: "Africa/Dakar",
@@ -474,385 +830,758 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
         </div>
       </div>
 
-      {/* Sélecteur de période du tableau de présence */}
-      <div className="flex items-center gap-1 rounded-xl border bg-white p-1" role="group" aria-label="Période du tableau de présence">
-        {([
-          { value: "jour", label: "Jour" },
-          { value: "semaine", label: "Semaine" },
-          { value: "mois", label: "Mois" },
-          { value: "annee", label: "Année" },
-        ] as const).map((p) => (
+      {/* Bandeau fermeture : même information côté école et côté parent */}
+      {bandeau ? (
+        <div className={cn(
+          "rounded-xl border p-3 text-sm font-semibold",
+          bandeau.quand === "AUJOURDHUI" ? "border-amber-300 bg-amber-100 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900"
+        )}>
+          {bandeau.quand === "AUJOURDHUI"
+            ? `École fermée aujourd'hui — ${bandeau.label} : pas de classe, pas de cantine, pas de bus.`
+            : bandeau.quand === "DEMAIN"
+              ? `École fermée demain, ${bandeau.label} — reprise normale le lendemain.`
+              : `Prochaine fermeture : ${bandeau.label} du ${bandeau.startDate} au ${bandeau.endDate}.`}
+        </div>
+      ) : null}
+
+      {/* Sélecteur d'enfant (si plusieurs) */}
+      {enfants.length > 1 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Choisir l'enfant">
+          {enfants.map((e) => (
+            <button
+              key={e.eleveId}
+              type="button"
+              onClick={() => setSelectedEleveId(e.eleveId)}
+              className={cn(
+                "flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors",
+                e.eleveId === selectedEleveId ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-foreground hover:border-emerald-600"
+              )}
+            >
+              {e.firstName}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* VRAIS ONGLETS */}
+      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6" role="tablist" aria-label="Onglets de l'espace parent">
+        {onglets.map((o) => (
           <button
-            key={p.value}
+            key={o.key}
             type="button"
-            onClick={() => setPeriode(p.value)}
+            role="tab"
+            aria-selected={ongletKey === o.key}
+            onClick={() => setTab(o.key)}
             className={cn(
-              "h-9 flex-1 rounded-lg text-sm font-semibold transition-colors",
-              periode === p.value ? "bg-emerald-600 text-white" : "text-stone-600 hover:bg-stone-100"
+              "flex min-h-[62px] flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-[11px] font-bold leading-tight transition-colors",
+              ongletKey === o.key ? "border-emerald-700 bg-emerald-700 text-white shadow" : "border-border bg-white text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
             )}
-            aria-pressed={periode === p.value}
           >
-            {p.label}
+            <o.icon className="size-4" aria-hidden="true" />
+            <span className="text-center">{o.label}</span>
           </button>
         ))}
       </div>
 
-      {/* Alertes « enfant non arrivé » — confirmation en un clic */}
-      {alertes.length > 0 && (
-        <div className="space-y-3">
-          {alertes
-            .filter((a) => a.statut === "OUVERTE")
-            .map((a) => (
-              <Card key={a.id} className="border-red-300 bg-red-50">
-                <CardContent className="space-y-3 p-4">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="font-bold text-red-900">
-                        Alerte : {a.firstName} {a.lastName} n&apos;est pas arrivé à l&apos;école
-                      </p>
-                      <p className="mt-0.5 text-xs text-red-800">
-                        {a.classeName} · déclenchée à {formatHeureDakar(a.triggeredAt)} — aucune entrée scannée ce
-                        matin et aucune absence déclarée. Merci de confirmer la situation en un clic :
-                      </p>
+      {/* ─────────── ONGLET SUIVI ─────────── */}
+      {ongletKey === "suivi" ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-1 rounded-xl border bg-white p-1" role="group" aria-label="Période du tableau de présence">
+            {([
+              { value: "jour", label: "Jour" },
+              { value: "semaine", label: "Semaine" },
+              { value: "mois", label: "Mois" },
+              { value: "annee", label: "Année" },
+            ] as const).map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => setPeriode(p.value)}
+                className={cn(
+                  "h-9 flex-1 rounded-lg text-sm font-semibold transition-colors",
+                  periode === p.value ? "bg-emerald-600 text-white" : "text-stone-600 hover:bg-stone-100"
+                )}
+                aria-pressed={periode === p.value}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Alertes « enfant non arrivé » — confirmation en un clic (flux préservé) */}
+          {alertes.filter((a) => a.statut === "OUVERTE").length > 0 && (
+            <div className="space-y-3">
+              {alertes
+                .filter((a) => a.statut === "OUVERTE")
+                .map((a) => (
+                  <Card key={a.id} className="border-red-300 bg-red-50">
+                    <CardContent className="space-y-3 p-4">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="font-bold text-red-900">
+                            Alerte : {a.firstName} {a.lastName} n&apos;est pas arrivé{a.firstName.toLowerCase().endsWith("e") && a.firstName !== "Fatou" ? "" : ""} à l&apos;école
+                          </p>
+                          <p className="mt-0.5 text-xs text-red-800">
+                            {a.classeName} · déclenchée à {formatHeureDakar(a.triggeredAt)} — aucune entrée scannée ce matin et aucune absence déclarée. Merci de confirmer la situation en un clic :
+                          </p>
+                        </div>
+                      </div>
+                      <Input
+                        value={alerteNotes[a.id] ?? ""}
+                        onChange={(e) => setAlerteNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                        placeholder="Précision (optionnelle) : rendez-vous médical, transport en retard…"
+                        className="h-10 border-red-200 bg-white"
+                        aria-label={`Précision pour ${a.firstName}`}
+                      />
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <Button
+                          className="h-12 flex-col justify-center gap-0.5 bg-amber-500 px-1 text-white hover:bg-amber-600"
+                          disabled={confirmingId !== null}
+                          onClick={() => void confirmerAlerte(a, "MALADE")}
+                        >
+                          {confirmingId === `${a.id}:MALADE` ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Thermometer className="size-4" aria-hidden="true" />}
+                          <span className="whitespace-normal text-center text-xs leading-tight">Enfant malade</span>
+                        </Button>
+                        <Button
+                          className="h-12 flex-col justify-center gap-0.5 bg-sky-600 px-1 text-white hover:bg-sky-700"
+                          disabled={confirmingId !== null}
+                          onClick={() => void confirmerAlerte(a, "EN_ROUTE")}
+                        >
+                          {confirmingId === `${a.id}:EN_ROUTE` ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Car className="size-4" aria-hidden="true" />}
+                          <span className="whitespace-normal text-center text-xs leading-tight">En route / Retard</span>
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          className="h-12 flex-col justify-center gap-0.5 px-1"
+                          disabled={confirmingId !== null}
+                          onClick={() => void confirmerAlerte(a, "URGENCE")}
+                        >
+                          {confirmingId === `${a.id}:URGENCE` ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Siren className="size-4" aria-hidden="true" />}
+                          <span className="whitespace-normal text-center text-[11px] leading-tight">Urgence : l&apos;enfant a quitté la maison</span>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              {alertes
+                .filter((a) => a.statut !== "OUVERTE")
+                .map((a) => (
+                  <div key={a.id} className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                    <span>
+                      {a.statut === "JUSTIFIEE"
+                        ? `Confirmation transmise à l'école pour ${a.firstName} : « ${a.motifLabel ?? "motif précisé"} »${a.note ? ` — ${a.note}` : ""}.`
+                        : `${a.firstName} ${a.lastName} est arrivé${a.firstName.toLowerCase().endsWith("e") ? "e" : ""} à l'école — alerte levée.`}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {/* Cartes enfants — UN SEUL état cohérent */}
+          {loading ? (
+            <div className="space-y-3">
+              {[0, 1].map((i) => (
+                <div key={i} className="h-32 animate-pulse rounded-xl bg-stone-100" />
+              ))}
+            </div>
+          ) : enfants.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center text-sm text-muted-foreground">
+                Aucun enfant lié à votre compte. Contactez la direction de l&apos;école pour rattacher votre téléphone au dossier de votre enfant.
+              </CardContent>
+            </Card>
+          ) : (
+            enfants.map((enfant) => {
+              const etat = etatCarteEnfant(enfant);
+              return (
+                <Card key={enfant.eleveId}>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center justify-between text-base">
+                      <span className="flex items-center gap-2">
+                        {enfant.photoUrl ? (
+                          <img src={enfant.photoUrl} alt={`Photo de ${enfant.firstName}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
+                        ) : (
+                          <span className="flex size-10 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600">
+                            {initials(`${enfant.firstName} ${enfant.lastName}`)}
+                          </span>
+                        )}
+                        <span>
+                          {enfant.firstName} {enfant.lastName}
+                          <span className="ml-1 text-xs font-medium text-muted-foreground">{enfant.classeName}</span>
+                        </span>
+                      </span>
+                      {modPrevenir ? (
+                        <Button size="sm" variant="outline" className="h-9 gap-1 text-amber-800 hover:bg-amber-50" onClick={() => { setSelectedEleveId(enfant.eleveId); setTab("prevenir"); }}>
+                          <CalendarX2 className="size-4" aria-hidden="true" />
+                          Prévenir
+                        </Button>
+                      ) : null}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className={cn("rounded-xl border p-3 text-sm font-semibold", etat.className)}>
+                      {etat.label}
+                      {enfant.today.declaration?.vueAt ? (
+                        <span className="mt-1 block text-xs font-normal text-emerald-700">
+                          <Eye className="mr-1 inline size-3" aria-hidden="true" />
+                          Vue par l&apos;école à {formatHeureDakar(enfant.today.declaration.vueAt)}
+                        </span>
+                      ) : enfant.today.declaration ? (
+                        <span className="mt-1 block text-xs font-normal text-stone-500">
+                          Envoyée à {formatHeureDakar(enfant.today.declaration.createdAt)} — en attente de lecture par l&apos;école
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* Sortie autonome : seulement si l'élève a l'âge/niveau requis par l'école */}
+                    {modSortie && enfant.sortieAutonomeEligible ? (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 text-sm font-semibold">
+                            Sortie autonome
+                            {enfant.sortieAutonome ? <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Autorisée</Badge> : null}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Pour les grands : autorisez {enfant.firstName} à sortir seul{enfant.sexe === "F" ? "e" : ""}. Sans cette autorisation, la sortie sans adulte autorisé est bloquée au portail.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={enfant.sortieAutonome}
+                          onCheckedChange={(v) => void toggleSortieAutonome(enfant, v)}
+                          disabled={sortieAutonomeBusy === enfant.eleveId}
+                          aria-label={`Sortie autonome de ${enfant.firstName}`}
+                        />
+                      </div>
+                    ) : null}
+
+                    <details className="rounded-xl border p-3">
+                      <summary className="cursor-pointer text-sm font-semibold">
+                        {periode === "jour" ? "Tableau de présence du jour" : periode === "semaine" ? "Tableau de présence de la semaine" : periode === "mois" ? "Tableau de présence du mois" : "Tableau de présence de l'année"}
+                      </summary>
+                      {enfant.jours.length === 0 ? (
+                        <p className="mt-2 text-xs text-muted-foreground">Aucun passage enregistré sur la période.</p>
+                      ) : (
+                        <ul className="mt-2 max-h-60 divide-y divide-stone-100 overflow-y-auto">
+                          {enfant.jours.map((j) => (
+                            <li key={j.date} className="flex items-center justify-between gap-2 py-2 text-sm">
+                              <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
+                              <span className="text-right text-xs font-medium text-stone-800">
+                                {j.declareAbsence && !j.entreeAt ? (
+                                  <span className="text-amber-800">Absence déclarée{j.motif ? ` — ${j.motif}` : ""}</span>
+                                ) : (
+                                  <>
+                                    {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
+                                    {j.sortieAt ? ` · Sortie ${formatHeureDakar(j.sortieAt)}` : ""}
+                                  </>
+                                )}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      ) : null}
+
+      {/* ─────────── ONGLET PRÉVENIR L'ÉCOLE ─────────── */}
+      {ongletKey === "prevenir" ? (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Déclarer en avance — sans attendre une alerte</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {enfants.length > 0 ? (
+                <>
+                  <div className="space-y-1.5">
+                    <Label>Enfant concerné</Label>
+                    <Select value={selectedEleveId} onValueChange={setSelectedEleveId}>
+                      <SelectTrigger className="h-11 w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {enfants.map((e) => (
+                          <SelectItem key={e.eleveId} value={e.eleveId}>
+                            {e.firstName} {e.lastName} ({e.classeName})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Motif</Label>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {MOTIFS.map((m) => (
+                        <button
+                          key={m.value}
+                          type="button"
+                          onClick={() => setDeclMotif(m.value)}
+                          className={cn(
+                            "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
+                            declMotif === m.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                          )}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <Input
-                    value={alerteNotes[a.id] ?? ""}
-                    onChange={(e) => setAlerteNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                    placeholder="Précision (optionnelle) : rendez-vous médical, transport en retard…"
-                    className="h-10 border-red-200 bg-white"
-                    aria-label={`Précision pour ${a.firstName}`}
-                  />
-                  <div className="flex flex-wrap items-center gap-2">
-                    {voiceAlerteFor === a.id ? (
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        className="h-10"
-                        onClick={() => void stopVoiceAlerte()}
-                      >
+
+                  {declMotif === "AUTRE" ? (
+                    <Input placeholder="Précisez le motif (texte libre)…" value={declCommentaire} onChange={(e) => setDeclCommentaire(e.target.value)} className="h-11" />
+                  ) : null}
+
+                  <div className="space-y-1.5">
+                    <Label>Date</Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { value: "aujourdhui", label: "Aujourd'hui" },
+                        { value: "demain", label: "Demain" },
+                        { value: "periode", label: "Du… au…" },
+                      ] as const).map((t) => (
+                        <button
+                          key={t.value}
+                          type="button"
+                          onClick={() => setDeclTypeDate(t.value)}
+                          className={cn(
+                            "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
+                            declTypeDate === t.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                          )}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    {declTypeDate === "periode" ? (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <div>
+                          <Label htmlFor="decl-du" className="text-xs">Du</Label>
+                          <Input id="decl-du" type="date" value={declDu} onChange={(e) => setDeclDu(e.target.value)} className="h-11" />
+                        </div>
+                        <div>
+                          <Label htmlFor="decl-au" className="text-xs">Au</Label>
+                          <Input id="decl-au" type="date" value={declAu} onChange={(e) => setDeclAu(e.target.value)} className="h-11" />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {declMotif !== "AUTRE" ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="decl-commentaire">Commentaire (facultatif)</Label>
+                      <Textarea id="decl-commentaire" value={declCommentaire} onChange={(e) => setDeclCommentaire(e.target.value)} placeholder="Ex : température élevée ce matin, rendez-vous ophtalmo à 9h…" rows={2} />
+                    </div>
+                  ) : null}
+
+                  <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                    <p className="flex items-center gap-1.5 text-sm font-semibold">
+                      <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                      Message vocal (facultatif — 2 minutes maximum)
+                    </p>
+                    {declRecording ? (
+                      <Button type="button" variant="destructive" className="h-11 w-full" onClick={() => void stopDeclRecord()}>
                         <Square className="size-4" aria-hidden="true" />
-                        Arrêter et envoyer ({voiceAlerteSec} s)
+                        Arrêter l&apos;enregistrement ({declRecordSec} s)
                         <MicOff className="size-4 animate-pulse" aria-hidden="true" />
                       </Button>
                     ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-10 gap-1 border-red-200 bg-white"
-                        disabled={voiceAlerteFor !== null || confirmingId !== null}
-                        onClick={() => void startVoiceAlerte(a.id)}
-                      >
-                        <Mic className="size-4" aria-hidden="true" />
-                        Message vocal à la direction
-                      </Button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button type="button" variant="outline" className="h-11" onClick={() => void startDeclRecord()} disabled={Boolean(declAudio)}>
+                          <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                          Enregistrer
+                        </Button>
+                        {declAudio ? (
+                          <>
+                            <Button type="button" variant="outline" className="h-11" onClick={supprimerDeclAudio}>
+                              <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+                              Supprimer
+                            </Button>
+                            <audio controls preload="metadata" src={declAudio.url} className="col-span-2 h-10 w-full" aria-label="Réécouter votre message" />
+                          </>
+                        ) : null}
+                      </div>
                     )}
-                    {a.justifAudioUrl ? (
-                      <audio controls preload="none" src={a.justifAudioUrl} className="h-10 max-w-full flex-1" aria-label="Votre message vocal envoyé" />
-                    ) : null}
+                    <p className="text-xs text-muted-foreground">L&apos;école reçoit votre déclaration et le vocal ensemble.</p>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Button
-                      className="h-12 flex-col justify-center gap-0.5 bg-amber-500 px-1 text-white hover:bg-amber-600"
-                      disabled={confirmingId !== null}
-                      onClick={() => void confirmerAlerte(a, "MALADE")}
-                    >
-                      {confirmingId === `${a.id}:MALADE` ? (
-                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Thermometer className="size-4" aria-hidden="true" />
-                      )}
-                      <span className="whitespace-normal text-center text-xs leading-tight">Enfant malade</span>
+
+                  <Button onClick={() => void envoyerDeclaration()} disabled={declSending} className="h-12 w-full bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700">
+                    {declSending ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : null}
+                    Envoyer la déclaration à l&apos;école
+                  </Button>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Aucun enfant rattaché à votre compte pour cette école.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Mes déclarations : état horodaté (source de vérité partagée) */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Mes déclarations</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {declarations.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Aucune déclaration pour le moment.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {declarations.slice(0, 20).map((d) => {
+                    const enfant = enfants.find((e) => e.eleveId === d.eleveId);
+                    const annulable = d.statut === "ACTIVE" && d.date >= dakarToday();
+                    return (
+                      <li key={d.id} className={cn("rounded-xl border p-3", d.statut === "ANNULEE" ? "border-stone-200 bg-stone-50 opacity-70" : "border-stone-200 bg-white")}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-semibold">
+                            {formatDateDakar(d.date)} — {enfant?.firstName ?? "Enfant"}
+                            {d.statut === "ANNULEE" ? <Badge className="ml-2 border-stone-300 bg-stone-100 text-stone-600">Annulée</Badge> : null}
+                          </p>
+                          <span className="text-xs text-muted-foreground">{MOTIF_LABELS[d.motif ?? ""] ?? d.motif}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-stone-700">
+                          Envoyée à {formatHeureDakar(d.createdAt)}
+                          {d.vueAt ? (
+                            <span className="ml-1 font-semibold text-emerald-700">· Vue par l&apos;école à {formatHeureDakar(d.vueAt)}</span>
+                          ) : (
+                            <span className="ml-1 text-amber-700">· en attente de lecture</span>
+                          )}
+                        </p>
+                        {d.commentaire ? <p className="mt-0.5 text-xs italic text-muted-foreground">« {d.commentaire} »</p> : null}
+                        {d.audioUrl ? <audio controls preload="none" src={d.audioUrl} className="mt-1.5 h-9 w-full" aria-label="Votre message vocal" /> : null}
+                        {annulable ? (
+                          <Button type="button" variant="outline" size="sm" className="mt-2 h-9 text-red-700 hover:bg-red-50" onClick={() => void annulerDeclaration(d)}>
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            Annuler cette déclaration
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {/* ─────────── ONGLET OÙ EST [PRÉNOM] ? ─────────── */}
+      {ongletKey === "ou-est" ? (
+        <div className="space-y-4">
+          {ouEstLoading && !ouEst ? (
+            <div className="h-64 animate-pulse rounded-xl bg-stone-100" />
+          ) : ouEst ? (
+            <>
+              {ouEst.ferme ? (
+                <div className="rounded-xl border border-amber-300 bg-amber-100 p-3 text-sm font-semibold text-amber-900">
+                  École fermée — {ouEst.ferme.label}. Aucune présence attendue aujourd&apos;hui.
+                </div>
+              ) : null}
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Journée de {ouEst.eleve.firstName} — frise horodatée des scans réels</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ol className="space-y-0">
+                    {ouEst.frise.map((etape, i) => (
+                      <li key={etape.key} className="relative flex gap-3 pb-4 last:pb-0">
+                        {i < ouEst.frise.length - 1 ? <span className="absolute left-[13px] top-7 h-full w-0.5 bg-stone-200" aria-hidden="true" /> : null}
+                        <span className={cn(
+                          "z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2",
+                          etape.heure ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-300 bg-white text-stone-400"
+                        )}>
+                          {etape.heure ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <Clock className="size-3.5" aria-hidden="true" />}
+                        </span>
+                        <div className="min-w-0 flex-1 pt-0.5">
+                          <p className={cn("text-sm", etape.heure ? "font-semibold text-stone-800" : "text-muted-foreground")}>{etape.label}</p>
+                          <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>{etape.heure ?? "en attente"}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </CardContent>
+              </Card>
+
+              {/* Bus GPS : uniquement si le module bus est actif et une position récente existe */}
+              {ouEst.busPosition ? (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Bus className="size-4 text-emerald-700" aria-hidden="true" />
+                      Position du bus {ouEst.busPosition.busName ? `— ${ouEst.busPosition.busName}` : ""} (à {ouEst.busPosition.heure})
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <iframe
+                      title="Position du bus scolaire"
+                      src={`https://maps.google.com/maps?q=${ouEst.busPosition.lat},${ouEst.busPosition.lng}&z=15&output=embed`}
+                      className="h-56 w-full rounded-xl border"
+                      loading="lazy"
+                    />
+                  </CardContent>
+                </Card>
+              ) : null}
+
+              {/* Urgence caméléon : état + réglage autorisation */}
+              <Card className={ouEst.urgence.active ? "border-red-300 bg-red-50" : ""}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <ShieldAlert className={cn("size-4", ouEst.urgence.active ? "text-red-600" : "text-stone-500")} aria-hidden="true" />
+                    Carte caméléon — urgence
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {ouEst.urgence.active ? (
+                    <div className="rounded-xl border border-red-300 bg-red-100 p-3">
+                      <p className="text-sm font-bold text-red-900">
+                        Mode urgence ACTIVÉ {ouEst.urgence.source === "AUTO" ? "automatiquement (pas de scan de sortie après l'heure limite)" : "manuellement"}.
+                      </p>
+                      <p className="mt-1 text-xs text-red-800">La carte affiche maintenant un contact direct. Dès qu&apos;un scan arrive, le mode se coupe.</p>
+                      <Button variant="destructive" className="mt-2 h-11 w-full" disabled={urgenceBusy} onClick={() => void toggleUrgence("rentré")}>
+                        {urgenceBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
+                        Mon enfant est rentré — couper l&apos;urgence
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button variant="outline" className="h-11 w-full border-red-200 text-red-700 hover:bg-red-50" disabled={urgenceBusy} onClick={() => void toggleUrgence("active")}>
+                      <Siren className="size-4" aria-hidden="true" />
+                      Déclencher le mode urgence maintenant
                     </Button>
-                    <Button
-                      className="h-12 flex-col justify-center gap-0.5 bg-sky-600 px-1 text-white hover:bg-sky-700"
-                      disabled={confirmingId !== null}
-                      onClick={() => void confirmerAlerte(a, "EN_ROUTE")}
-                    >
-                      {confirmingId === `${a.id}:EN_ROUTE` ? (
-                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Car className="size-4" aria-hidden="true" />
-                      )}
-                      <span className="whitespace-normal text-center text-xs leading-tight">En route / Retard</span>
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      className="h-12 flex-col justify-center gap-0.5 px-1"
-                      disabled={confirmingId !== null}
-                      onClick={() => void confirmerAlerte(a, "URGENCE")}
-                    >
-                      {confirmingId === `${a.id}:URGENCE` ? (
-                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Siren className="size-4" aria-hidden="true" />
-                      )}
-                      <span className="whitespace-normal text-center text-[11px] leading-tight">Urgence : l&apos;enfant a quitté la maison</span>
-                    </Button>
+                  )}
+
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                    <p className="text-sm font-semibold">En cas d&apos;urgence après l&apos;heure limite</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Cochez pour autoriser l&apos;affichage de votre numéro et de votre WhatsApp sur la carte de {ouEst.eleve.firstName}. C&apos;est ce qui permet à une personne de bonne foi de vous contacter DIRECTEMENT si l&apos;enfant est perdu après l&apos;école. Sinon, la carte contacte l&apos;école.
+                    </p>
+                    <ul className="mt-2 space-y-2">
+                      {tuteursUrgence.map((t) => (
+                        <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {t.name} {t.isMe ? <Badge className="ml-1 border-emerald-200 bg-emerald-100 text-[10px] text-emerald-800">vous</Badge> : null}
+                            </p>
+                            <p className="text-xs text-muted-foreground">{t.phone}</p>
+                          </div>
+                          <Switch checked={t.urgenceContact} onCheckedChange={() => void toggleUrgenceContact(t)} disabled={!t.isMe} aria-label={`Autorisation urgence de ${t.name}`} />
+                        </li>
+                      ))}
+                      {tuteursUrgence.length === 0 ? <p className="text-xs text-muted-foreground">Chargement des réglages…</p> : null}
+                    </ul>
                   </div>
                 </CardContent>
               </Card>
-            ))}
-          {alertes
-            .filter((a) => a.statut !== "OUVERTE")
-            .map((a) => (
-              <div
-                key={a.id}
-                className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
-              >
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
-                <span>
-                  {a.statut === "JUSTIFIEE"
-                    ? `Confirmation transmise à l'école pour ${a.firstName} : « ${a.motifLabel ?? "motif précisé"} »${a.note ? ` — ${a.note}` : ""}.`
-                    : `${a.firstName} ${a.lastName} est arrivé à l'école — alerte levée.`}
-                </span>
-              </div>
-            ))}
+            </>
+          ) : (
+            <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">Sélectionnez un enfant pour voir sa journée.</CardContent></Card>
+          )}
         </div>
-      )}
+      ) : null}
 
-      {/* État du jour de chaque enfant */}
-      {loading ? (
-        <div className="space-y-3">
-          {[0, 1].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-xl bg-stone-100" />
-          ))}
-        </div>
-      ) : enfants.length === 0 ? (
-        <Card>
-          <CardContent className="p-6 text-center text-sm text-muted-foreground">
-            Aucun enfant lié à votre compte. Contactez la direction de l&apos;école pour rattacher votre téléphone au dossier de votre enfant.
-          </CardContent>
-        </Card>
-      ) : (
-        enfants.map((enfant) => (
-          <Card key={enfant.eleveId}>
+      {/* ─────────── ONGLET MESSAGERIE ─────────── */}
+      {ongletKey === "messagerie" ? (
+        <div className="space-y-4">
+          <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2">
-                  {enfant.photoUrl ? (
-                    <img src={enfant.photoUrl} alt={`Photo de ${enfant.firstName}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
-                  ) : (
-                    <span className="flex size-10 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600">
-                      {initials(`${enfant.firstName} ${enfant.lastName}`)}
-                    </span>
-                  )}
-                  <span>
-                    {enfant.firstName} {enfant.lastName}
-                    <span className="ml-1 text-xs font-medium text-muted-foreground">{enfant.classeName}</span>
-                  </span>
-                </span>
-                {modPrevenir && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-9 gap-1 text-amber-800 hover:bg-amber-50"
-                  onClick={() => {
-                    setAbsenceEnfant(enfant);
-                    setAbsenceDate(new Date().toISOString().slice(0, 10));
-                    setAbsenceOpen(true);
-                  }}
-                >
-                  <CalendarX2 className="size-4" aria-hidden="true" />
-                  Absence
-                </Button>
-                )}
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Volume2 className="size-4 text-emerald-700" aria-hidden="true" />
+                Envoyer un vocal à la direction
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {modPresence && (
-              <div
-                className={cn(
-                  "rounded-xl border p-3 text-sm font-semibold",
-                  enfant.today.declareAbsence
-                    ? "border-amber-200 bg-amber-50 text-amber-900"
-                    : enfant.today.statut === "PRESENT"
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                      : enfant.today.statut === "SORTI"
-                        ? "border-stone-200 bg-stone-50 text-stone-800"
-                        : "border-red-200 bg-red-50 text-red-800"
-                )}
-              >
-                {etatDuJourLabel(enfant)}
-                {enfant.today.motifAbsence ? (
-                  <span className="block text-xs font-normal">Motif déclaré : {enfant.today.motifAbsence}</span>
-                ) : null}
-              </div>
+            <CardContent>
+              {sendingSpont ? (
+                <Button type="button" variant="destructive" className="h-12 w-full" onClick={() => void stopSpont()}>
+                  <Square className="size-4" aria-hidden="true" />
+                  Arrêter et envoyer ({spontSec} s)
+                </Button>
+              ) : (
+                <Button type="button" className="h-12 w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => void startSpont()}>
+                  <Mic className="size-4" aria-hidden="true" />
+                  Enregistrer un message vocal
+                </Button>
               )}
-
-              {/* Sortie autonome — activable UNIQUEMENT par les parents (module « sortie_autonome ») */}
-              {modSortie && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 text-sm font-semibold">
-                    Sortie autonome
-                    {enfant.sortieAutonome ? (
-                      <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Autorisée</Badge>
-                    ) : null}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Pour les grands (collège / lycée) : autorisez {enfant.firstName} à sortir seul. Sans cette
-                    autorisation, la sortie sans adulte autorisé est bloquée au portail (coche verte pour le gardien).
-                  </p>
-                </div>
-                <Switch
-                  checked={enfant.sortieAutonome}
-                  onCheckedChange={(v) => void toggleSortieAutonome(enfant, v)}
-                  disabled={sortieAutonomeBusy === enfant.eleveId}
-                  aria-label={`Sortie autonome de ${enfant.firstName}`}
-                />
-              </div>
-              )}
-
-              <details className="rounded-xl border p-3">
-                <summary className="cursor-pointer text-sm font-semibold">
-                  {periode === "jour"
-                    ? "Tableau de présence du jour"
-                    : periode === "semaine"
-                      ? "Tableau de présence de la semaine"
-                      : periode === "mois"
-                        ? "Tableau de présence du mois"
-                        : "Tableau de présence de l'année"}
-                </summary>
-                {enfant.jours.length === 0 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">Aucun passage enregistré sur la période.</p>
-                ) : (
-                  <ul className="mt-2 max-h-60 divide-y divide-stone-100 overflow-y-auto">
-                    {enfant.jours.map((j) => (
-                      <li key={j.date} className="flex items-center justify-between gap-2 py-2 text-sm">
-                        <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
-                        <span className="text-right text-xs font-medium text-stone-800">
-                          {j.declareAbsence && !j.entreeAt ? (
-                            <span className="text-amber-800">Absence déclarée{j.motif ? ` — ${j.motif}` : ""}</span>
-                          ) : (
-                            <>
-                              {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
-                              {j.sortieAt ? ` · Sortie ${formatHeureDakar(j.sortieAt)}` : ""}
-                            </>
-                          )}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </details>
+              <p className="mt-2 text-xs text-muted-foreground">La direction reçoit, écoute et peut vous répondre. Historique complet ci-dessous.</p>
             </CardContent>
           </Card>
-        ))
-      )}
 
-      {/* Boîte vocale (module « boite_vocale ») */}
-      {modBoiteVocale && (
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Volume2 className="size-4 text-emerald-700" aria-hidden="true" />
-            Boîte vocale de l&apos;école
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {messagesLoading ? (
-            <div className="h-16 animate-pulse rounded-lg bg-stone-100" />
-          ) : messages.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucun message vocal de la direction pour le moment.</p>
-          ) : (
-            <ul className="max-h-96 space-y-3 overflow-y-auto">
-              {messages.map((m) => (
-                <li key={m.id} className={cn("rounded-xl border p-3", !m.listenedByMe && "border-emerald-300 bg-emerald-50/50")}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold">
-                      {m.title ?? "Message de la direction"}
-                      {!m.listenedByMe ? (
-                        <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Historique des vocaux</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {messagesLoading ? (
+                <div className="h-16 animate-pulse rounded-lg bg-stone-100" />
+              ) : messages.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Aucun message vocal pour le moment.</p>
+              ) : (
+                <ul className="max-h-96 space-y-3 overflow-y-auto">
+                  {messages.map((m) => (
+                    <li key={m.id} className={cn("rounded-xl border p-3", !m.listenedByMe && !m.isMine ? "border-emerald-300 bg-emerald-50/50" : m.isMine ? "border-sky-200 bg-sky-50/50" : "border-stone-200")}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold">
+                          {m.isMine ? "Votre message vocal" : (m.title ?? "Message de la direction")}
+                          {!m.listenedByMe && !m.isMine ? <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge> : null}
+                        </p>
+                        <span className="text-xs text-muted-foreground">
+                          {formatDateDakar(m.createdAt)} · {m.durationSec} s
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {m.isMine ? "Envoyé à la direction" : `Par ${m.senderName}`} · {m.senderRole === "PARENT" && !m.isMine ? "parent" : m.broadcast === "ALL" ? "toute l'école" : m.broadcast === "UNITE" ? "sa classe" : "à propos de votre enfant"}
+                      </p>
+                      <audio controls preload="none" src={m.fileUrl} className="mt-2 w-full" onPlay={() => !m.isMine && void marquerEcoute(m.id)} />
+                      {m.reponses.length > 0 ? (
+                        <ul className="mt-2 space-y-2 border-t pt-2">
+                          {m.reponses.map((r) => (
+                            <li key={r.id} className="text-sm">
+                              <p className="text-xs font-medium text-stone-700">
+                                {r.isMine ? "Votre réponse" : `Réponse de ${r.senderName}`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
+                              </p>
+                              <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
+                            </li>
+                          ))}
+                        </ul>
                       ) : null}
-                    </p>
-                    <span className="text-xs text-muted-foreground">
-                      {formatDateDakar(m.createdAt)} · {m.durationSec} s
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Par {m.senderName} · {m.broadcast === "ALL" ? "toute l'école" : m.broadcast === "UNITE" ? "sa classe" : "à propos de votre enfant"}
-                  </p>
-                  <audio
-                    controls
-                    preload="none"
-                    src={m.fileUrl}
-                    className="mt-2 w-full"
-                    onPlay={() => void marquerEcoute(m.id)}
-                  />
-                  {m.reponses.length > 0 ? (
-                    <ul className="mt-2 space-y-2 border-t pt-2">
-                      {m.reponses.map((r) => (
-                        <li key={r.id} className="text-sm">
-                          <p className="text-xs font-medium text-stone-700">
-                            {r.isMine ? "Votre réponse" : `Autre réponse`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
-                          </p>
-                          <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <div className="mt-2 flex items-center gap-2">
-                    {replyingFor === m.id ? (
-                      <Button type="button" variant="destructive" size="sm" className="h-10" onClick={() => void stopReply()}>
-                        <Square className="size-4" aria-hidden="true" />
-                        Arrêter et envoyer ({replySec} s)
-                      </Button>
-                    ) : (
-                      <Button type="button" variant="outline" size="sm" className="h-10 gap-1" onClick={() => void startReply(m.id)}>
-                        <Mic className="size-4 text-emerald-700" aria-hidden="true" />
-                        Répondre vocalement
-                      </Button>
-                    )}
-                    {replyingFor === m.id ? <MicOff className="size-4 animate-pulse text-red-600" aria-hidden="true" /> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-      )}
+                      {!m.isMine ? (
+                        <div className="mt-2 flex items-center gap-2">
+                          {replyingFor === m.id ? (
+                            <Button type="button" variant="destructive" size="sm" className="h-10" onClick={() => void stopReply()}>
+                              <Square className="size-4" aria-hidden="true" />
+                              Arrêter et envoyer ({replySec} s)
+                            </Button>
+                          ) : (
+                            <Button type="button" variant="outline" size="sm" className="h-10 gap-1" onClick={() => void startReply(m.id)}>
+                              <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                              Répondre vocalement
+                            </Button>
+                          )}
+                          {replyingFor === m.id ? <MicOff className="size-4 animate-pulse text-red-600" aria-hidden="true" /> : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
 
-      {/* Dialog déclaration d'absence */}
-      <Dialog open={absenceOpen} onOpenChange={setAbsenceOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Déclarer une absence</DialogTitle>
-            <DialogDescription>
-              {absenceEnfant ? `${absenceEnfant.firstName} ${absenceEnfant.lastName}` : ""} — l&apos;école sera informée et ne déclenchera pas d&apos;alerte « non arrivé ».
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="absence-date">Date de l&apos;absence</Label>
-              <Input id="absence-date" type="date" value={absenceDate} onChange={(e) => setAbsenceDate(e.target.value)} className="h-11" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="absence-motif">Motif (optionnel)</Label>
-              <Textarea
-                id="absence-motif"
-                value={absenceMotif}
-                onChange={(e) => setAbsenceMotif(e.target.value)}
-                placeholder="Maladie, rendez-vous médical, voyage de famille…"
-                rows={3}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAbsenceOpen(false)}>
-              Annuler
-            </Button>
-            <Button onClick={() => void declarerAbsence()} disabled={absenceSaving} className="bg-emerald-600 text-white hover:bg-emerald-700">
-              {absenceSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-              Déclarer l&apos;absence
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* ─────────── ONGLET CANTINE ─────────── */}
+      {ongletKey === "cantine" ? (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Utensils className="size-4 text-emerald-700" aria-hidden="true" />
+                Abonnement cantine — {enfantSelectionne?.firstName}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {cantine && cantine.abonnements.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {cantine.abonnements.map((a) => (
+                    <li key={a.id} className="flex items-center justify-between rounded-lg border bg-stone-50 px-3 py-2 text-sm">
+                      <span className="font-semibold">{a.type === "MENSUEL" ? `Mensuel (${a.mois ?? ""})` : "Journalier"}</span>
+                      <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Actif</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">Aucun abonnement cantine actif pour le moment.</p>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Passages de la semaine</CardTitle></CardHeader>
+            <CardContent>
+              {cantine && cantine.passages.length > 0 ? (
+                <ul className="space-y-1">
+                  {cantine.passages.map((p) => (
+                    <li key={p.at} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                      <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                      <span className="capitalize">{p.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">Aucun passage cantine enregistré cette semaine.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {/* ─────────── ONGLET BUS ─────────── */}
+      {ongletKey === "bus" ? (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Bus className="size-4 text-emerald-700" aria-hidden="true" />
+                Bus de {enfantSelectionne?.firstName}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {busData?.bus ? (
+                <div className="space-y-1 text-sm">
+                  <p className="font-semibold">{busData.bus.name}</p>
+                  {busData.bus.chauffeur ? <p className="text-muted-foreground">Chauffeur : {busData.bus.chauffeur}</p> : null}
+                  {busData.bus.arret ? <p className="text-muted-foreground">Arrêt : {busData.bus.arret}</p> : null}
+                  {busData.bus.phone ? (
+                    <a href={`tel:${busData.bus.phone}`} className="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-700 underline">
+                      <Play className="size-3" aria-hidden="true" />
+                      Appeler le chauffeur
+                    </a>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{enfantSelectionne?.firstName} n&apos;est pas affecté{enfantSelectionne?.sexe === "F" ? "e" : ""} à un bus pour le moment.</p>
+              )}
+            </CardContent>
+          </Card>
+          {busData?.busPosition ? (
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Position du bus ({busData.busPosition.heure})</CardTitle></CardHeader>
+              <CardContent>
+                <iframe
+                  title="Position du bus"
+                  src={`https://maps.google.com/maps?q=${busData.busPosition.lat},${busData.busPosition.lng}&z=15&output=embed`}
+                  className="h-56 w-full rounded-xl border"
+                  loading="lazy"
+                />
+              </CardContent>
+            </Card>
+          ) : null}
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Montées / descentes récentes</CardTitle></CardHeader>
+            <CardContent>
+              {busData && busData.passages.length > 0 ? (
+                <ul className="space-y-1">
+                  {busData.passages.map((p) => (
+                    <li key={p.at} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm capitalize">
+                      <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                      {p.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">Aucun scan bus enregistré récemment.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      <p className="pb-4 text-center text-xs text-muted-foreground">
+        <ShieldCheck className="mr-1 inline size-3" aria-hidden="true" />
+        Chaque déclaration, vocal et accusé est horodaté serveur et journalisé.
+      </p>
     </div>
   );
 }

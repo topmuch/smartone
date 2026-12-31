@@ -84,6 +84,7 @@ type EleveDto = {
   sexe: "M" | "F";
   matricule: string | null;
   birthDate: string | null;
+  allergies: string | null;
   photoUrl: string | null;
   carteCode: string;
   statut: string;
@@ -185,13 +186,13 @@ export default function ElevesClient() {
 
   // Dialog « nouvel élève »
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null as string | null });
+  const [form, setForm] = useState({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", allergies: "", photoUrl: null as string | null });
   const [tuteursForm, setTuteursForm] = useState<TuteurForm[]>([emptyTuteur(true)]);
   const [creating, setCreating] = useState(false);
 
   // Dialog « modifier élève »
   const [editEleve, setEditEleve] = useState<EleveDto | null>(null);
-  const [editForm, setEditForm] = useState({ firstName: "", lastName: "", sexe: "F", matricule: "", classeId: "", statut: "ACTIF", photoUrl: null as string | null });
+  const [editForm, setEditForm] = useState({ firstName: "", lastName: "", sexe: "F", matricule: "", classeId: "", statut: "ACTIF", allergies: "", photoUrl: null as string | null });
   const [saving, setSaving] = useState(false);
 
   // Dialog « gestion des classes »
@@ -295,6 +296,7 @@ export default function ElevesClient() {
           lastName: form.lastName.trim(),
           matricule: form.matricule.trim() || undefined,
           birthDate: form.birthDate || undefined,
+          allergies: form.allergies.trim() || undefined,
           photoUrl: form.photoUrl,
           tuteurs: tuteurs.map((t) => ({
             name: t.name.trim(),
@@ -312,7 +314,7 @@ export default function ElevesClient() {
       }
       toast.success(`Élève créé — carte QR ${json?.eleve?.carteCode ?? ""}`);
       setCreateOpen(false);
-      setForm({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", photoUrl: null });
+      setForm({ classeId: "", sexe: "F", firstName: "", lastName: "", matricule: "", birthDate: "", allergies: "", photoUrl: null });
       setTuteursForm([emptyTuteur(true)]);
       void reload();
     } finally {
@@ -332,6 +334,7 @@ export default function ElevesClient() {
           id: editEleve.id,
           firstName: editForm.firstName.trim(),
           lastName: editForm.lastName.trim(),
+          allergies: editForm.allergies.trim(),
           sexe: editForm.sexe,
           matricule: editForm.matricule.trim(),
           classeId: editForm.classeId,
@@ -708,6 +711,7 @@ export default function ElevesClient() {
                           setEditForm({
                             firstName: e.firstName,
                             lastName: e.lastName,
+                            allergies: e.allergies ?? "",
                             sexe: e.sexe,
                             matricule: e.matricule ?? "",
                             classeId: e.classeId,
@@ -865,6 +869,10 @@ export default function ElevesClient() {
             <div className="space-y-1.5">
               <Label htmlFor="new-first">Prénom</Label>
               <Input id="new-first" value={form.firstName} onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))} className="h-11" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-allergies">Allergies graves (visibles sur la carte scannée)</Label>
+              <Input id="new-allergies" value={form.allergies} onChange={(e) => setForm((f) => ({ ...f, allergies: e.target.value }))} placeholder="Ex : arachide (grave) — ou vide" className="h-11" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-last">Nom</Label>

@@ -25,6 +25,8 @@ export type ScanJournalInput = {
   reason?: string | null;
   busId?: string | null;
   deviceMeta?: string;
+  /** Horodatage serveur explicite (données de démo uniquement — défaut : maintenant). */
+  serverTime?: Date;
 };
 
 export function hashScanPayload(prevHash: string, payload: string): string {
@@ -58,6 +60,7 @@ export async function appendScan(entry: ScanJournalInput) {
         uniteId: entry.uniteId ?? null,
         direction: entry.direction,
         sujetType: entry.sujetType,
+        ...(entry.serverTime ? { serverTime: entry.serverTime } : {}),
         sujetId: entry.sujetId,
         personName: entry.personName,
         scannerUserId: entry.scannerUserId ?? null,
@@ -70,7 +73,7 @@ export async function appendScan(entry: ScanJournalInput) {
         result: entry.result,
         reason: entry.reason ?? null,
         busId: entry.busId ?? null,
-        serverTime: new Date(),
+        ...(entry.serverTime ? {} : { serverTime: new Date() }),
         deviceMeta: entry.deviceMeta ?? "{}",
         payloadHash,
         prevHash,
@@ -98,4 +101,26 @@ export async function verifyScanChain(organisationId: string): Promise<{
     prev = row.payloadHash ?? "";
   }
   return { total: rows.length, intact: true, brokenAt: null };
+}
+
+/**
+ * Reconstruit la chaîne de hash d'une organisation (données de démo /
+ * réparation) : parcourt toutes les lignes triées par serverTime et recalcule
+ * payloadHash + prevHash. À n'utiliser que pour les données de démonstration.
+ */
+export async function rebuildScanChain(organisationId: string): Promise<number> {
+  const rows = await db.scans.findMany({
+    where: { organisationId },
+    orderBy: { serverTime: "asc" },
+    select: { id: true },
+  });
+  let prev = "";
+  let i = 0;
+  for (const row of rows) {
+    const payload = `${organisationId}|rebuild|${i++}|${row.id}`;
+    const payloadHash = hashScanPayload(prev, payload);
+    await db.scans.update({ where: { id: row.id }, data: { prevHash: prev, payloadHash } });
+    prev = payloadHash;
+  }
+  return rows.length;
 }

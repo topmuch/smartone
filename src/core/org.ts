@@ -46,7 +46,7 @@ export type HoraireJour = {
 export type OrgConfig = {
   theme?: { primary?: string; accent?: string; name?: string };
   /** Contact public affiché sur la carte QR (téléphone de l'école / boutique). */
-  contact?: { phone?: string; email?: string };
+  contact?: { phone?: string; email?: string; urgencePhone?: string };
   horaires?: {
     ouvertureHour?: number; // boutique : heure d'ouverture attendue
     debutClasseHour?: number; // école : début des cours (legacy, remplacé par horairesEcole)

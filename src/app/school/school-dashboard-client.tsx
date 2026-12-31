@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   BadgeCheck,
+  Inbox,
+  Loader2,
   BookOpen,
   CalendarClock,
   Car,
@@ -21,6 +23,7 @@ import {
   ShieldX,
   Siren,
   Square,
+  Trash2,
   Thermometer,
   UserX,
   Users,
@@ -50,6 +53,15 @@ import {
   type SchoolOrg,
 } from "./school-client";
 
+type DashboardData = {
+  date: string;
+  classes: { classeId: string; classeName: string; eleves: EleveRow[] }[];
+  compteurs: { total: number; presents: number; absents: number; sortis: number };
+  integrity: { total: number; intact: boolean; brokenAt: string | null };
+  bandeau?: { type: string; label: string; startDate: string; endDate: string; quand: "AUJOURDHUI" | "DEMAIN" | "A_VENIR" } | null;
+  ferme?: { type: string; label: string; quand: string } | null;
+};
+
 type EleveRow = {
   id: string;
   firstName: string;
@@ -63,13 +75,26 @@ type EleveRow = {
   entreeAt: string | null;
   sortieAt: string | null;
   declareAbsence: boolean;
+  /** Source de vérité : « déclarée par sa mère à 06:12 — motif : malade ». */
+  declarationInfo?: string | null;
+  declarationVue?: boolean;
 };
 
-type DashboardData = {
+type DeclarationRow = {
+  id: string;
+  eleveId: string;
+  eleveName: string;
+  sexe: string;
+  photoUrl: string | null;
+  classeName: string;
   date: string;
-  classes: { classeId: string; classeName: string; eleves: EleveRow[] }[];
-  compteurs: { total: number; presents: number; absents: number; sortis: number };
-  integrity: { total: number; intact: boolean; brokenAt: string | null };
+  motif: string | null;
+  motifLabel?: string | null;
+  commentaire: string | null;
+  audioUrl: string | null;
+  declaredByName: string;
+  createdAt: string;
+  vueAt: string | null;
 };
 
 type JournalLigne = {
@@ -100,6 +125,8 @@ type MessageVocal = {
 
 type HoraireJourDto = { day: number; label: string; ouvert: boolean; ouverture: string; fermeture: string };
 
+type FermetureRow = { id: string; type: string; typeLabel: string; label: string; startDate: string; endDate: string };
+
 type HorairesData = {
   horaires: {
     jours: HoraireJourDto[];
@@ -110,6 +137,7 @@ type HorairesData = {
     alerteHour: number;
     alerteMinute: number;
     contactPhone: string | null;
+    sortieAutonomeMinAge?: number;
   };
   classes: { id: string; name: string; horaires: { ouverture: string; fermeture: string } | null }[];
 };
@@ -225,6 +253,108 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
   const recorderRef = useRef<AudioRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Calendrier des fermetures (fériés, fêtes religieuses, vacances, exceptionnel)
+  const [fermetures, setFermetures] = useState<FermetureRow[]>([]);
+  const [feriesFixes, setFeriesFixes] = useState<{ month: number; day: number; label: string }[]>([]);
+  const [fetesProposees, setFetesProposees] = useState<string[]>([]);
+  const [fermType, setFermType] = useState<"RELIGIEUX" | "VACANCES" | "EXCEPTIONNEL" | "FERIE">("VACANCES");
+  const [fermLabel, setFermLabel] = useState("");
+  const [fermDu, setFermDu] = useState("");
+  const [fermAu, setFermAu] = useState("");
+  const [fermSaving, setFermSaving] = useState(false);
+  const [seuilSortie, setSeuilSortie] = useState<number>(15);
+
+  const loadFermetures = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/school/fermetures?orgId=${id}`);
+      if (res.ok) {
+        const json = (await res.json()) as { fermetures: FermetureRow[]; feriesFixes: { month: number; day: number; label: string }[]; fetesProposees: string[] };
+        setFermetures(json.fermetures);
+        setFeriesFixes(json.feriesFixes ?? []);
+        setFetesProposees(json.fetesProposees ?? []);
+      }
+    } catch {
+      // Silencieux.
+    }
+  }, []);
+
+  async function prechargerFeries() {
+    if (!orgId) return;
+    const res = await fetch("/api/school/fermetures", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, precharger: true, type: "FERIE", label: "", startDate: "" }),
+    });
+    const json = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+    if (!res.ok) {
+      toast.error(json?.error ?? "Préchargement impossible");
+      return;
+    }
+    toast.success(json?.message ?? "Jours fériés préchargés");
+    void loadFermetures(orgId);
+  }
+
+  async function ajouterFermeture() {
+    if (!orgId) return;
+    if (!fermLabel.trim() || !fermDu || (fermType !== "FERIE" && !fermAu)) {
+      toast.error("Label et dates requis.");
+      return;
+    }
+    setFermSaving(true);
+    try {
+      const res = await fetch("/api/school/fermetures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, type: fermType, label: fermLabel.trim(), startDate: fermDu, endDate: fermType === "FERIE" ? fermDu : fermAu }),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Ajout impossible");
+        return;
+      }
+      toast.success(
+        fermType === "EXCEPTIONNEL"
+          ? "Fermeture exceptionnelle enregistrée — parents notifiés IMMÉDIATEMENT."
+          : `« ${fermLabel.trim()} » ajouté au calendrier — les parents seront notifiés la veille.`
+      );
+      setFermLabel("");
+      setFermDu("");
+      setFermAu("");
+      void loadFermetures(orgId);
+    } finally {
+      setFermSaving(false);
+    }
+  }
+
+  async function supprimerFermeture(id: string) {
+    if (!orgId) return;
+    const res = await fetch("/api/school/fermetures", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    if (!res.ok) {
+      toast.error("Suppression impossible");
+      return;
+    }
+    toast.success("Fermeture retirée du calendrier");
+    void loadFermetures(orgId);
+  }
+
+  async function saveSeuilSortie() {
+    if (!orgId) return;
+    const res = await fetch("/api/school/horaires", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orgId, sortieAutonomeMinAge: seuilSortie }),
+    });
+    if (!res.ok) {
+      toast.error("Enregistrement du seuil impossible");
+      return;
+    }
+    toast.success(`Seuil de sortie autonome enregistré : ${seuilSortie} ans minimum.`);
+  }
+
   // Emplois du temps (directeur) + rapports PDF
   const [horairesData, setHorairesData] = useState<HorairesData | null>(null);
   const [horairesSaving, setHorairesSaving] = useState(false);
@@ -266,6 +396,37 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     }
   }, []);
 
+  // Boîte de réception des déclarations (source de vérité partagée)
+  const [declarations, setDeclarations] = useState<DeclarationRow[]>([]);
+  const [nonVues, setNonVues] = useState(0);
+  const loadDeclarations = useCallback(async (id: string) => {
+    try {
+      const res = await fetch(`/api/school/declarations?orgId=${id}`);
+      if (res.ok) {
+        const json = (await res.json()) as { nonVues: number; declarations: DeclarationRow[] };
+        setDeclarations(json.declarations);
+        setNonVues(json.nonVues);
+      }
+    } catch {
+      // Silencieux : le panneau déclarations n'est pas bloquant.
+    }
+  }, []);
+
+  async function marquerDeclarationVue(declarationId: string) {
+    const res = await fetch("/api/school/declarations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ declarationId, action: "vue" }),
+    });
+    const json = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) {
+      toast.error(json?.error ?? "Action impossible");
+      return;
+    }
+    toast.success("Accusé de réception envoyé au parent (heure incluse)");
+    void loadDeclarations(orgId);
+  }
+
   // Alertes « enfant non arrivé » — rafraîchies avec le polling du dashboard
   const [alertesData, setAlertesData] = useState<{
     compteurs: { ouvertes: number; justifiees: number; arrivees: number };
@@ -292,12 +453,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     setLoading(true);
     void loadDashboard(orgId);
     void loadAlertes(orgId);
+    void loadDeclarations(orgId);
     const timer = setInterval(() => {
       void loadDashboard(orgId);
       void loadAlertes(orgId);
+      void loadDeclarations(orgId);
     }, 10_000);
     return () => clearInterval(timer);
-  }, [orgId, loadDashboard, loadAlertes]);
+  }, [orgId, loadDashboard, loadAlertes, loadDeclarations]);
 
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
@@ -358,8 +521,16 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
   const isDirecteur = currentOrg?.role !== "ENSEIGNANT";
 
   useEffect(() => {
-    if (orgId && isDirecteur) void loadHoraires();
-  }, [orgId, isDirecteur, loadHoraires]);
+    if (orgId && isDirecteur) {
+      void loadHoraires();
+      void loadFermetures(orgId);
+    }
+  }, [orgId, isDirecteur, loadHoraires, loadFermetures]);
+
+  // Seuil sortie autonome : synchronisé avec la valeur de l'école.
+  useEffect(() => {
+    if (horairesData) setSeuilSortie(horairesData.horaires.sortieAutonomeMinAge ?? 15);
+  }, [horairesData]);
 
   function updateJour(day: number, patch: Partial<HoraireJourDto>) {
     setHorairesData((prev) =>
@@ -407,6 +578,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           alerteMinute: horairesData.horaires.alerteFixe ? horairesData.horaires.alerteMinute : null,
           contactPhone: horairesData.horaires.contactPhone ?? "",
           classeHoraires,
+          sortieAutonomeMinAge: seuilSortie,
         }),
       });
       const json = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -575,6 +747,20 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         />
       </section>
 
+      {/* Bandeau fermeture : même source que la PWA parent */}
+      {data?.bandeau ? (
+        <div className={cn(
+          "rounded-xl border p-3 text-sm font-semibold",
+          data.bandeau.quand === "AUJOURDHUI" ? "border-amber-300 bg-amber-100 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900"
+        )}>
+          {data.bandeau.quand === "AUJOURDHUI"
+            ? `École fermée aujourd'hui — ${data.bandeau.label} : aucune alerte non-arrivée, aucun absent comptabilisé, pas de cantine, pas de bus.`
+            : data.bandeau.quand === "DEMAIN"
+              ? `École fermée demain, ${data.bandeau.label} — reprise normale le lendemain. Les parents ont été notifiés.`
+              : `Prochaine fermeture : ${data.bandeau.label} du ${data.bandeau.startDate} au ${data.bandeau.endDate}.`}
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
         <p className="text-xs text-muted-foreground">
           Journal unifié horodaté serveur — {integrity?.total ?? 0} ligne{integrity?.total === 1 ? "" : "s"}
@@ -596,10 +782,17 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
 
       {/* Onglets */}
       <Tabs defaultValue="temps">
-        <TabsList className={cn("grid w-full grid-cols-3", isDirecteur ? "sm:grid-cols-6" : "sm:grid-cols-5")}>
+        <TabsList className={cn("grid w-full grid-cols-4", isDirecteur ? "sm:grid-cols-7" : "sm:grid-cols-6")}>
           <TabsTrigger value="temps" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
             Temps réel
+          </TabsTrigger>
+          <TabsTrigger value="declarations" className="gap-1.5">
+            <Inbox className="size-4" aria-hidden="true" />
+            Déclarations
+            {nonVues > 0 ? (
+              <Badge className="ml-1 h-5 border-amber-200 bg-amber-100 px-1.5 text-amber-900">{nonVues}</Badge>
+            ) : null}
           </TabsTrigger>
           <TabsTrigger value="alertes" className="gap-1.5">
             <Siren className="size-4" aria-hidden="true" />
@@ -627,6 +820,82 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             </TabsTrigger>
           ) : null}
         </TabsList>
+
+        {/* Boîte de réception des déclarations parentales */}
+        <TabsContent value="declarations" className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge className="gap-1 border-amber-200 bg-amber-100 text-amber-900">
+              <Inbox className="size-3.5" aria-hidden="true" />
+              {nonVues} non vue{nonVues === 1 ? "" : "s"}
+            </Badge>
+            <Badge className="gap-1 border-stone-200 bg-stone-100 text-stone-700">
+              {declarations.length} déclaration{declarations.length === 1 ? "" : "s"} du jour et à venir
+            </Badge>
+          </div>
+          {declarations.length === 0 ? (
+            <Card>
+              <CardContent className="p-6 text-center text-sm text-muted-foreground">
+                Aucune déclaration parentale pour aujourd&apos;hui ou les jours à venir. Les déclarations des parents
+                arrivent ici en temps réel : motif, période, parent déclarant, message vocal — avec accusé de
+                réception horodaté pour le parent quand vous marquez comme vu.
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Déclarations reçues (source de vérité partagée avec les parents)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y divide-stone-100">
+                  {declarations.map((d) => (
+                    <li key={d.id} className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center", !d.vueAt && "bg-amber-50/40")}>
+                      <PhotoAvatar photoUrl={d.photoUrl} name={d.eleveName} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {d.eleveName}
+                          <span className="ml-1.5 text-xs font-medium text-muted-foreground">{d.classeName} · {d.date}</span>
+                          {!d.vueAt ? <Badge className="ml-2 border-amber-200 bg-amber-100 text-[10px] text-amber-900">Non vue</Badge> : null}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Déclarée par {d.declaredByName} à {formatHeureDakar(d.createdAt)} — motif : {d.motifLabel ?? d.motif ?? "précisé"}
+                          {d.commentaire ? ` — « ${d.commentaire} »` : ""}
+                        </p>
+                        {d.audioUrl ? (
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <Mic className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                            <audio
+                              controls
+                              preload="none"
+                              src={d.audioUrl}
+                              className="h-8 max-w-[280px]"
+                              onPlay={() => {
+                                if (!d.vueAt) void marquerDeclarationVue(d.id);
+                              }}
+                              aria-label={`Message vocal de ${d.declaredByName}`}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {d.vueAt ? (
+                          <Badge className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800">
+                            <CheckCircle2 className="size-3" aria-hidden="true" />
+                            Vue à {formatHeureDakar(d.vueAt)}
+                          </Badge>
+                        ) : (
+                          <Button variant="outline" size="sm" className="h-9 gap-1 border-emerald-200 text-emerald-800 hover:bg-emerald-50" onClick={() => void marquerDeclarationVue(d.id)}>
+                            <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                            Marquer comme vu
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
 
         {/* Temps réel par classe */}
         <TabsContent value="temps" className="mt-4 space-y-4">
@@ -666,8 +935,17 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                               {eleve.firstName} {eleve.lastName}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {eleve.entreeAt ? `Entrée ${formatHeureDakar(eleve.entreeAt)}` : "Pas d'entrée"}
-                              {eleve.sortieAt ? ` · Sortie ${formatHeureDakar(eleve.sortieAt)}` : ""}
+                              {eleve.declareAbsence && eleve.declarationInfo ? (
+                                <span className="font-medium text-amber-800">
+                                  Absente, {eleve.declarationInfo}
+                                  {eleve.declarationVue ? " — vue" : ""}
+                                </span>
+                              ) : (
+                                <>
+                                  {eleve.entreeAt ? `Entrée ${formatHeureDakar(eleve.entreeAt)}` : "Pas encore arrivé"}
+                                  {eleve.sortieAt ? ` · Sortie ${formatHeureDakar(eleve.sortieAt)}` : ""}
+                                </>
+                              )}
                             </p>
                           </div>
                           <StatutBadge eleve={eleve} />
@@ -1292,6 +1570,132 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                     </ul>
                   )
                 ) : null}
+
+                {/* Seuil de sortie autonome (âge minimal) */}
+                <div className="flex flex-wrap items-end gap-3 rounded-xl border p-3">
+                  <div>
+                    <Label htmlFor="seuil-sortie" className="text-xs">Sortie autonome — âge minimal (ans)</Label>
+                    <Input
+                      id="seuil-sortie"
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={seuilSortie}
+                      onChange={(e) => setSeuilSortie(Number(e.target.value) || 15)}
+                      className="h-10 w-28"
+                    />
+                  </div>
+                  <Button variant="outline" className="h-10" onClick={() => void saveSeuilSortie()}>
+                    <Save className="size-4" aria-hidden="true" />
+                    Enregistrer le seuil
+                  </Button>
+                  <p className="max-w-md text-xs text-muted-foreground">
+                    L&apos;interrupteur « sortie autonome » n&apos;apparaît chez les parents QUE pour les élèves de cet âge
+                    minimum — pas d&apos;interrupteur de sortie seule pour un élève de primaire.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* ── Calendrier des jours de fermeture (propre à l'école) ── */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Calendrier des jours de fermeture</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  Jours fériés du Sénégal préchargés, fêtes religieuses à date variable (ajustables), vacances
+                  scolaires et fermetures exceptionnelles. Un jour fermé : aucune alerte non-arrivée, aucun absent
+                  comptabilisé, pas de cantine facturée, pas de bus — bandeau affiché des deux côtés et notification
+                  aux parents la veille (immédiate pour une fermeture exceptionnelle).
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" className="h-9 gap-1" onClick={() => void prechargerFeries()}>
+                    <CalendarClock className="size-3.5" aria-hidden="true" />
+                    Précharger les fériés du Sénégal
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    1er janvier · 4 avril · 1er mai · 15 août · 1er novembre · 25 décembre
+                  </span>
+                </div>
+
+                <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Type</Label>
+                    <Select value={fermType} onValueChange={(v) => setFermType(v as typeof fermType)}>
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="RELIGIEUX">Fête religieuse (Korité, Tabaski, Tamkharit, Maouloud, Magal de Touba…)</SelectItem>
+                        <SelectItem value="VACANCES">Vacances scolaires (du… au…)</SelectItem>
+                        <SelectItem value="EXCEPTIONNEL">Fermeture exceptionnelle (grève, intempéries, événement)</SelectItem>
+                        <SelectItem value="FERIE">Jour férié</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {fermType === "RELIGIEUX" && fetesProposees.length > 0 ? (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {fetesProposees.map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setFermLabel(f)}
+                            className="rounded-full border border-stone-300 px-2 py-0.5 text-[11px] font-semibold text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Libellé</Label>
+                    <Input value={fermLabel} onChange={(e) => setFermLabel(e.target.value)} placeholder="Ex : Tabaski, Vacances de Noël…" className="h-10" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Du</Label>
+                    <Input type="date" value={fermDu} onChange={(e) => setFermDu(e.target.value)} className="h-10" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Au {fermType === "FERIE" ? "(jour unique)" : ""}</Label>
+                    <Input type="date" value={fermType === "FERIE" ? fermDu : fermAu} onChange={(e) => (fermType === "FERIE" ? setFermDu(e.target.value) : setFermAu(e.target.value))} disabled={fermType === "FERIE"} className="h-10" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Button className="h-10 bg-emerald-600 text-white hover:bg-emerald-700" disabled={fermSaving} onClick={() => void ajouterFermeture()}>
+                      {fermSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                      Ajouter au calendrier
+                    </Button>
+                  </div>
+                </div>
+
+                {fermetures.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun jour de fermeture enregistré — l&apos;école est ouverte selon ses horaires habituels.</p>
+                ) : (
+                  <ul className="divide-y divide-stone-100">
+                    {fermetures.map((f) => (
+                      <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">
+                            {f.label}
+                            <Badge className={cn(
+                              "ml-2 text-[10px]",
+                              f.type === "EXCEPTIONNEL" ? "border-red-200 bg-red-100 text-red-800" :
+                              f.type === "VACANCES" ? "border-sky-200 bg-sky-100 text-sky-800" :
+                              f.type === "RELIGIEUX" ? "border-emerald-200 bg-emerald-100 text-emerald-800" :
+                              "border-amber-200 bg-amber-100 text-amber-900"
+                            )}>{f.typeLabel}</Badge>
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {f.startDate === f.endDate ? f.startDate : `du ${f.startDate} au ${f.endDate}`}
+                          </p>
+                        </div>
+                        <Button variant="outline" size="sm" className="h-8 text-red-700 hover:bg-red-50" onClick={() => void supprimerFermeture(f.id)}>
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Retirer
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

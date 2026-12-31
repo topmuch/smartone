@@ -14,8 +14,10 @@ import {
   dakarDateStr,
   jourStateForEleves,
   statutJourDetaille,
+  motifNonArriveLabel,
   type StatutJour,
 } from "@/core/school";
+import { bandeauFermeture } from "@/core/cameleon";
 
 type EleveDashboardDto = {
   id: string;
@@ -33,6 +35,9 @@ type EleveDashboardDto = {
   sortieAt: string | null;
   declareAbsence: boolean;
   motifAbsence: string | null;
+  /** Source de vérité : « déclarée par sa mère à 06:12 » — un seul état. */
+  declarationInfo: string | null;
+  declarationVue: boolean;
 };
 
 export async function GET(request: Request) {
@@ -49,7 +54,7 @@ export async function GET(request: Request) {
   // déclencher l'alerte « élève non arrivé » (throttlé 1 exécution/minute).
   await runSweep().catch(() => undefined);
 
-  const [org, classes, eleves, integrity, alertesJour] = await Promise.all([
+  const [org, classes, eleves, integrity, alertesJour, declarationsJour, bandeau] = await Promise.all([
     db.organisation.findUnique({ where: { id: orgId }, select: { config: true } }),
     db.unite.findMany({
       where: { organisationId: orgId, type: "CLASSE", active: true },
@@ -64,9 +69,27 @@ export async function GET(request: Request) {
     verifyScanChain(orgId),
     // Règle 16 — compteur « Alertes non-arrivée » du jour (tous statuts).
     db.alerteNonArrive.findMany({ where: { organisationId: orgId, date: today }, select: { statut: true } }),
+    // Source de vérité absence : déclarations du jour (parent déclarant + heure).
+    db.declarationAbsence.findMany({
+      where: { eleve: { organisationId: orgId }, date: today, statut: "ACTIVE" },
+      select: { eleveId: true, motif: true, vueAt: true, createdAt: true, declaredBy: { select: { name: true } } },
+    }),
+    bandeauFermeture(orgId),
   ]);
 
   const cfg = parseOrgConfig(org?.config ?? "{}");
+  const declarationByEleve = new Map<string, { motif: string | null; vueAt: Date | null; createdAt: Date; declaredByName: string | null }>();
+  for (const d of declarationsJour) {
+    if (!declarationByEleve.has(d.eleveId)) {
+      declarationByEleve.set(d.eleveId, {
+        motif: d.motif,
+        vueAt: d.vueAt,
+        createdAt: d.createdAt,
+        declaredByName: d.declaredBy?.name ?? null,
+      });
+    }
+  }
+  const heureFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Dakar", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const jour = await jourStateForEleves(
     orgId,
     eleves.map((e) => e.id),
@@ -110,6 +133,14 @@ export async function GET(request: Request) {
       sortieAt: j?.sortieAt?.toISOString() ?? null,
       declareAbsence: j?.declareAbsence ?? false,
       motifAbsence: j?.motifAbsence ?? null,
+      declarationInfo: (() => {
+        const d = declarationByEleve.get(e.id);
+        if (!d) return null;
+        const parent = d.declaredByName ?? "un parent";
+        const motifLabel = motifNonArriveLabel(d.motif) || "motif précisé";
+        return `Déclarée par ${parent} à ${heureFmt.format(d.createdAt)} — motif : ${motifLabel}`;
+      })(),
+      declarationVue: declarationByEleve.get(e.id)?.vueAt !== undefined && declarationByEleve.get(e.id)?.vueAt !== null,
     });
   }
 
@@ -122,5 +153,5 @@ export async function GET(request: Request) {
       .filter((d): d is EleveDashboardDto => Boolean(d)),
   }));
 
-  return jsonOk({ date: today, classes: classesDto, compteurs, integrity });
+  return jsonOk({ date: today, classes: classesDto, compteurs, integrity, bandeau: bandeau, ferme: bandeau?.quand === "AUJOURDHUI" ? bandeau : null });
 }

@@ -1,15 +1,24 @@
 // ─────────────────────────────────────────────────────────────
 // PUBLIC — Carte caméléon élève /e/<carteCode> (SANS authentification).
-// Pendant les heures de classe : fiche école (prénom, classe, état du jour).
-// Hors horaires (+ délai configuré) : fiche de secours (tuteurs, WhatsApp
-// prérempli, position volontaire). Carte désactivée : fiche neutre.
-// Aucune donnée sensible : jamais le nom complet ni l'adresse du domicile.
+// MODE NORMAL (cours) : prénom, photo, école, classe réelle (CP A…),
+//   horaires, état du jour, allergies graves VISIBLES, Appeler l'école,
+//   « Signaler un problème » (texte/vocal + position volontaire).
+// MODE CAMÉLÉON (urgence : pas de sortie scannée après l'heure limite, ou
+//   parent) : « Aidez-nous à contacter les parents », WhatsApp + téléphone
+//   DIRECTS vers le parent désigné s'il a autorisé l'affichage, sinon vers
+//   l'école/astreinte — contact immédiat, aucun compte à créer, aucun relais.
+//   Chaque scan notifie parents + école AVANT même un clic ; anti-abus :
+//   les scans en rafale sont regroupés (le premier alerte toujours).
+// MODE SECOURS (hors horaires, sortie connue) : contacts de récupération.
+// MODE DÉMO : ?heure=17:35 simule l'heure pour la présentation.
 // ─────────────────────────────────────────────────────────────
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Clock, MapPin, Phone, ShieldAlert, ShieldCheck } from "lucide-react";
-import { getPublicEleveData } from "@/core/school";
-import SecoursActions from "./secours-actions";
+import { Clock, MapPin, Phone, ShieldAlert, ShieldCheck, Siren } from "lucide-react";
+import { db } from "@/lib/db";
+import { alerteScanUrgence } from "@/core/cameleon";
+import { getPublicEleveData, accordF } from "@/core/school";
+import CarteActions from "./carte-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -18,22 +27,57 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
   return { title: `Carte élève ${code} — Smart School` };
 }
 
-export default async function CartePubliquePage({ params }: { params: Promise<{ code: string }> }) {
+export default async function CartePubliquePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ code: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { code } = await params;
-  const data = await getPublicEleveData(code);
+  const sp = await searchParams;
+
+  // Mode démo : simule l'heure (heure de Dakar du JOUR même) pour montrer la
+  // bascule caméléon en présentation, sans attendre 17h30.
+  let demoNow: Date | undefined;
+  const heureDemo = typeof sp.heure === "string" ? sp.heure : Array.isArray(sp.heure) ? sp.heure[0] : undefined;
+  const dateDemo = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : null;
+  const todayIso = dateDemo
+    ?? new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dakar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const hDemo = heureDemo && /^\d{1,2}:\d{2}$/.test(heureDemo) ? heureDemo.split(":") : null;
+  const h = hDemo ? Number(hDemo[0]) : Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Dakar", hour: "2-digit", hour12: false }).format(new Date()));
+  const m = hDemo ? Number(hDemo[1] ?? "0") : Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Dakar", minute: "2-digit" }).format(new Date()));
+  if (Number.isFinite(h) && Number.isFinite(m)) {
+    // Date du jour (Dakar = UTC) à l'heure demandée — mode démo présentation.
+    demoNow = new Date(`${todayIso}T00:00:00.000Z`);
+    demoNow = new Date(demoNow.getTime() + (h * 60 + m) * 60000);
+  }
+
+  const data = await getPublicEleveData(code, demoNow);
   if (!data) notFound();
 
+  // SCAN = ALERTE IMMÉDIATE en mode caméléon : parents + école reçoivent
+  // « Carte de [prénom] scannée à [heure] » avant même un clic. Anti-abus :
+  // scans répétés regroupés (le premier alerte toujours). Position si partagée
+  // ensuite via le bouton dédié.
+  if (data.mode === "CAMELEON" && data.eleve) {
+    const eleveRow = await db.eleve.findUnique({
+      where: { carteCode: code.trim().toUpperCase() },
+      select: { id: true, organisationId: true },
+    });
+    if (eleveRow) {
+      await alerteScanUrgence(eleveRow.organisationId, eleveRow.id, null).catch(() => undefined);
+    }
+  }
+
   const primary = data.org.themePrimary || "#065f46";
+  const ef = data.eleve ? accordF(data.eleve.sexe) : { e: "", seul: "" };
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-100" style={{ backgroundColor: "#f5f5f4" }}>
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
-        {/* Bandeau */}
-        <div
-          className="rounded-2xl p-4 text-white shadow-md"
-          style={{ backgroundColor: primary }}
-          role="banner"
-        >
+        {/* Bandeau école — initiales correctes (ex : EM pour École Mermoz) */}
+        <div className="rounded-2xl p-4 text-white shadow-md" style={{ backgroundColor: primary }} role="banner">
           <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-white/85">
             <ShieldCheck className="size-4" aria-hidden="true" />
             Carte élève — scannez en cas de besoin
@@ -42,10 +86,7 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
             {data.org.logo ? (
               <img src={data.org.logo} alt={`Logo ${data.org.name}`} className="size-14 rounded-xl object-cover ring-2 ring-white/40" />
             ) : (
-              <span
-                className="flex size-14 items-center justify-center rounded-xl bg-white/15 text-lg font-bold"
-                aria-hidden="true"
-              >
+              <span className="flex size-14 items-center justify-center rounded-xl bg-white/15 text-lg font-bold" aria-hidden="true">
                 {data.org.name.slice(0, 2).toUpperCase()}
               </span>
             )}
@@ -85,10 +126,48 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
               </p>
             </div>
           </section>
+        ) : data.mode === "CAMELEON" && data.eleve ? (
+          /* ── MODE CAMÉLÉON : AIDEZ-NOUS À CONTACTER LES PARENTS ── */
+          <section className="mt-4 space-y-4" aria-label="Mode urgence caméléon">
+            <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-5 text-center shadow-sm">
+              <p className="flex items-center justify-center gap-2 text-base font-bold uppercase tracking-wide text-red-800">
+                <Siren className="size-5" aria-hidden="true" />
+                Aidez-nous à contacter les parents de cet enfant
+              </p>
+              {data.eleve.photoUrl ? (
+                <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="mx-auto mt-4 size-28 rounded-2xl object-cover ring-2 ring-red-200" />
+              ) : null}
+              <p className="mt-3 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
+              <p className="mt-1 text-sm text-stone-600">
+                {data.eleve.classeName} · {data.org.name}
+              </p>
+              {data.eleve.allergies ? (
+                <p className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-100 p-2 text-sm font-bold text-amber-900">
+                  ⚠️ Allergies graves : {data.eleve.allergies}
+                </p>
+              ) : null}
+              <p className="mt-3 text-xs text-stone-600">
+                Contactez les parents ci-dessous ou remettez l&apos;enfant à l&apos;école. Le scan de cette carte a déjà
+                alerté la famille et l&apos;école (heure serveur). Votre position est partagée uniquement si vous appuyez
+                sur le bouton dédié.
+              </p>
+            </div>
+
+            <CarteActions
+              primary="#b91c1c"
+              urgenceContact={data.urgenceContact}
+              schoolPhone={data.urgenceContact ? null : (data.org.astreintePhone ?? data.org.phone)}
+              schoolName={data.org.name}
+              code={code}
+            />
+          </section>
         ) : data.mode === "ECOLE" && data.eleve ? (
-          /* ── PENDANT LES COURS : fiche école ── */
+          /* ── MODE NORMAL (cours) : fiche école ── */
           <section className="mt-4 space-y-4" aria-label="Fiche école">
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
+              {data.eleve.photoUrl ? (
+                <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="mx-auto size-24 rounded-2xl object-cover ring-2 ring-stone-200" />
+              ) : null}
               <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">Élève</p>
               <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
               <p className="mt-1 text-sm text-stone-600">
@@ -96,6 +175,13 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
                 {data.eleve.anneeLabel ? ` · Année ${data.eleve.anneeLabel}` : ""}
               </p>
             </div>
+
+            {/* Allergies graves : toujours visibles */}
+            {data.eleve.allergies ? (
+              <p className="rounded-2xl border-2 border-amber-300 bg-amber-100 p-3 text-center text-sm font-bold text-amber-900">
+                ⚠️ Allergies graves : {data.eleve.allergies} — en cas de malaise, appelez immédiatement l&apos;école et le 15 (SAMU).
+              </p>
+            ) : null}
 
             <div className="rounded-2xl border bg-white p-5 shadow-sm">
               <p className="flex items-center gap-2 text-sm font-bold text-stone-800">
@@ -105,24 +191,29 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
               <p className="mt-2 text-xl font-semibold text-emerald-800">{data.jourLabel}</p>
               {data.horaires ? (
                 <p className="mt-2 text-xs text-stone-500">
-                  Horaires du jour : {data.horaires.ouverture} – {data.horaires.fermeture}
-                  {data.horaires.source === "CLASSE" ? " (horaires de la classe)" : ""} · fiche de secours
-                  activée après {data.horaires.bascule}.
+                  Horaires de l&apos;école : {data.horaires.ouverture} – {data.horaires.fermeture}
+                  {data.horaires.source === "CLASSE" ? " (horaires de la classe)" : ""}.
                 </p>
-              ) : (
-                <p className="mt-1 text-xs text-stone-500">
-                  Informations en temps réel fournies par l&apos;école (horodatage serveur).
-                </p>
-              )}
+              ) : null}
             </div>
+
+            {/* Bouton « Signaler un problème » : 1 clic, sans appeler */}
+            <CarteActions
+              primary={primary}
+              urgenceContact={null}
+              schoolPhone={data.org.phone}
+              schoolName={data.org.name}
+              code={code}
+              signaler
+            />
           </section>
-        ) : (
-          /* ── HORS HORAIRES : fiche de secours ── */
+        ) : data.eleve ? (
+          /* ── MODE SECOURS (hors horaires, sortie connue) ── */
           <section className="mt-4 space-y-4" aria-label="Fiche de secours">
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">Élève de cette école</p>
-              <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve?.firstName}</p>
-              <p className="mt-1 text-sm text-stone-600">{data.eleve?.classeName}</p>
+              <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
+              <p className="mt-1 text-sm text-stone-600">{data.eleve.classeName}</p>
               <p className="mt-2 rounded-lg bg-stone-50 py-2 text-sm font-semibold text-stone-700">
                 Dernier état connu : {data.jourLabel}
               </p>
@@ -135,9 +226,22 @@ export default async function CartePubliquePage({ params }: { params: Promise<{ 
               </p>
             ) : null}
 
-            <SecoursActions tuteurs={data.tuteurs} primary={primary} />
+            <CarteActions
+              primary={primary}
+              urgenceContact={null}
+              schoolPhone={data.org.phone}
+              schoolName={data.org.name}
+              code={code}
+              secours={data.tuteurs}
+            />
           </section>
-        )}
+        ) : null}
+
+        {data.ferme ? (
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-sm font-semibold text-amber-900">
+            École fermée aujourd&apos;hui — {data.ferme.label}.
+          </p>
+        ) : null}
 
         <p className="mt-6 text-center text-xs text-stone-400">
           Carte officielle {data.org.name} — service SmartOne Smart School

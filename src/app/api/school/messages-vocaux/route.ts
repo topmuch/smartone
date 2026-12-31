@@ -24,10 +24,18 @@ export async function GET(request: Request) {
   if (err) return err;
 
   const messages = await db.messagesVocaux.findMany({
-    where: { organisationId: orgId, senderUserId: user.id },
+    where: {
+      organisationId: orgId,
+      OR: [
+        { senderUserId: user.id, senderRole: "SCHOOL" },
+        { senderRole: "PARENT" }, // vocaux spontanés des parents à écouter
+        { senderRole: "SCHOOL", senderUserId: user.id }, // compat anciens envois
+      ],
+    },
     orderBy: { createdAt: "desc" },
-    take: 50,
+    take: 80,
     include: {
+      sender: { select: { id: true, name: true } },
       reponses: {
         include: { sender: { select: { id: true, name: true } } },
         orderBy: { createdAt: "asc" },
@@ -63,12 +71,18 @@ export async function GET(request: Request) {
         fileUrl: m.fileUrl,
         broadcast: m.broadcast,
         targetId: m.targetId,
+        senderRole: m.senderRole,
+        senderName: m.sender.name,
+        isFromParent: m.senderRole === "PARENT",
+        heard: m.senderRole === "PARENT" ? listenedBy.length > 0 : undefined,
         targetLabel:
-          m.broadcast === "ALL"
-            ? "Toute l'école"
-            : m.broadcast === "UNITE"
-              ? (m.targetId ? (uniteNameById.get(m.targetId) ?? "Classe") : "Classe")
-              : (m.targetId ? (eleveNameById.get(m.targetId) ?? "Élève") : "Élève"),
+          m.senderRole === "PARENT"
+            ? (m.targetId ? (eleveNameById.get(m.targetId) ?? "Élève") : "Élève")
+            : m.broadcast === "ALL"
+              ? "Toute l'école"
+              : m.broadcast === "UNITE"
+                ? (m.targetId ? (uniteNameById.get(m.targetId) ?? "Classe") : "Classe")
+                : (m.targetId ? (eleveNameById.get(m.targetId) ?? "Élève") : "Élève"),
         listenedCount: listenedBy.length,
         listenedBy,
         createdAt: m.createdAt.toISOString(),
@@ -87,6 +101,43 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
+
+  // JSON { orgId, messageId, action: "listen" } → écoute d'un vocal parent :
+  // état « écouté » + journal scellé + le parent est notifié.
+  const contentType = request.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    const body = await request.json().catch(() => null);
+    const orgId = typeof body?.orgId === "string" ? body.orgId : null;
+    const messageId = typeof body?.messageId === "string" ? body.messageId : null;
+    if (!orgId || !messageId) return jsonError("orgId et messageId requis", 400);
+    const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
+    if (err) return err;
+    const moduleError = await requireModule(organisationOrgKey(orgId), "boite_vocale");
+    if (moduleError) return moduleError;
+    const message = await db.messagesVocaux.findUnique({ where: { id: messageId } });
+    if (!message || message.organisationId !== orgId) return jsonError("Message introuvable", 404);
+
+    let listenedBy: string[] = [];
+    try {
+      const parsed = JSON.parse(message.listenedBy || "[]") as unknown;
+      if (Array.isArray(parsed)) listenedBy = parsed.filter((v): v is string => typeof v === "string");
+    } catch {
+      listenedBy = [];
+    }
+    if (!listenedBy.includes(user.id)) listenedBy.push(user.id);
+    await db.messagesVocaux.update({ where: { id: messageId }, data: { listenedBy: JSON.stringify(listenedBy) } });
+
+    if (message.senderRole === "PARENT") {
+      await notifyUsers({
+        userIds: [message.senderUserId],
+        title: "Votre vocal a été écouté par l'école",
+        body: `La direction de l'école a écouté votre message vocal à ${new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Dakar", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())}. Vous pouvez recevoir une réponse dans Messagerie.`,
+        type: "INFO",
+        push: true,
+      }).catch(() => undefined);
+    }
+    return jsonOk({ listened: true, listenedCount: listenedBy.length });
+  }
 
   let form: FormData;
   try {
@@ -136,6 +187,7 @@ export async function POST(request: Request) {
     data: {
       organisationId: orgId,
       senderUserId: user.id,
+      senderRole: "SCHOOL",
       title,
       durationSec,
       fileUrl: saved.fileUrl,
