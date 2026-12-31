@@ -249,7 +249,7 @@ export async function alerteScanUrgence(
 ): Promise<{ alerted: boolean; grouped: boolean }> {
   const eleve = await db.eleve.findUnique({
     where: { id: eleveId },
-    select: { firstName: true, lastName: true, urgenceActive: true, urgenceActiveAt: true, urgenceSource: true, classe: { select: { name: true } }, organisation: { select: { name: true } } },
+    select: { firstName: true, lastName: true, urgenceActive: true, classe: { select: { name: true } }, organisation: { select: { name: true } } },
   });
   if (!eleve) return { alerted: false, grouped: false };
 
@@ -271,13 +271,18 @@ export async function alerteScanUrgence(
     reason: position ? "position partagée" : "scan carte caméléon",
   }).catch(() => undefined);
 
-  // Anti-abus : si une alerte a déjà été envoyée il y a moins de 10 min → regroupée.
-  const derniere = eleve.urgenceActiveAt;
-  if (derniere && Date.now() - derniere.getTime() < ANTI_ABUS_FENETRE_MS && eleve.urgenceSource === "AUTO") {
+  // Anti-abus (règle 8) : la même carte scannée en rafale → alertes regroupées,
+  // mais LE PREMIER SCAN alerte toujours (fenêtre stockée hors de l'élève).
+  const stateKey = `cameleon-alert-${eleveId}`;
+  const state = await db.sweepState.findUnique({ where: { key: stateKey } });
+  if (state && Date.now() - state.lastRun.getTime() < ANTI_ABUS_FENETRE_MS) {
     return { alerted: false, grouped: true };
   }
-  // Marque l'heure du dernier envoi (regroupement).
-  await db.eleve.update({ where: { id: eleveId }, data: { urgenceActiveAt: new Date(), urgenceSource: "AUTO" } }).catch(() => undefined);
+  await db.sweepState.upsert({
+    where: { key: stateKey },
+    create: { key: stateKey, lastRun: new Date() },
+    update: { lastRun: new Date() },
+  });
 
   const titre = `Carte de ${eleve.firstName} scannée à ${heure}`;
   const body = `${eleve.organisation.name} — la carte caméléon de ${eleve.firstName} (${eleve.classe.name}) vient d'être scannée à ${heure}.${posLabel ? " Une position a été partagée par la personne qui l'a scannée." : " La personne n'a (pas encore) partagé sa position."} Contactez-la via les boutons de la carte ou appelez-la.`;
