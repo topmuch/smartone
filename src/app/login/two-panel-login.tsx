@@ -19,7 +19,9 @@ import {
   QrCode,
   ReceiptText,
   ScanLine,
+  ShieldCheck,
   Store,
+  UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,7 @@ import { Label } from "@/components/ui/label";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { cn } from "@/lib/utils";
 
-export type LoginVariant = "general" | "resident" | "ecole" | "commerce";
+export type LoginVariant = "general" | "resident" | "ecole" | "commerce" | "admin";
 
 type Feature = { icon: LucideIcon; title: string; desc: string };
 type Stat = { value: string; label: string };
@@ -173,6 +175,43 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
       </>
     ),
   },
+  admin: {
+    chip: "Back-office SmartOne",
+    icon: ShieldCheck,
+    headline: "La plateforme sous contrôle.",
+    sub: "Résidences, écoles et commerces : supervisez les organisations, les abonnements, les utilisateurs et tous les scans depuis une seule console.",
+    features: [
+      {
+        icon: Building2,
+        title: "Organisations & abonnements",
+        desc: "Activez, suspendez ou bloquez une résidence, une école ou une boutique — facturation et relances incluses.",
+      },
+      {
+        icon: ScanLine,
+        title: "Scans & sécurité",
+        desc: "Journal temps réel des 3 produits, historique infalsifiable, traitement des litiges et des comptes.",
+      },
+      {
+        icon: UserCog,
+        title: "Utilisateurs & administrateurs",
+        desc: "Créez des comptes pour chaque espace — y compris de nouveaux administrateurs — avec identifiants générés.",
+      },
+    ],
+    stats: [
+      { value: "3", label: "produits supervisés" },
+      { value: "24/7", label: "surveillance des scans" },
+      { value: "1", label: "console d'administration" },
+    ],
+    formTitle: "Connexion administrateur",
+    formSub: "Espace réservé aux administrateurs de la plateforme SmartOne.",
+    fallbackNext: "/superadmin",
+    help: (
+      <>
+        <p className="font-bold">Accès réservé</p>
+        <p>Les comptes administrateurs sont créés depuis le back-office, menu Utilisateurs → « Créer un admin ».</p>
+      </>
+    ),
+  },
   commerce: {
     chip: "Smart Business",
     icon: Store,
@@ -230,6 +269,7 @@ const VARIANT_LINKS: { href: string; label: string; variant: LoginVariant }[] = 
   { href: "/login/resident", label: "Résident", variant: "resident" },
   { href: "/login/ecole", label: "École", variant: "ecole" },
   { href: "/login/commerce", label: "Commerce", variant: "commerce" },
+  { href: "/login/admin", label: "Admin", variant: "admin" },
 ];
 
 /**
@@ -385,7 +425,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
             <p className="text-center text-xs font-semibold uppercase tracking-widest text-muted-foreground">
               Connexions dédiées
             </p>
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {VARIANT_LINKS.map((l) => (
                 <Link
                   key={l.href}

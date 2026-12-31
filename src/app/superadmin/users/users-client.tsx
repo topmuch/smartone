@@ -27,7 +27,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -131,6 +130,13 @@ export function UsersClient({
   }, [users, search, roleFilter]);
 
   const needsResidence = form.role === "GUARD" || form.role === "MANAGER";
+  const creatingAdmin = form.role === "SUPERADMIN";
+
+  /** Ouvre le dialogue de création avec un rôle pré-sélectionné (ex : admin). */
+  function openCreate(role: string) {
+    setForm({ name: "", phone: "", email: "", role, residenceId: "" });
+    setCreateOpen(true);
+  }
 
   async function createUser() {
     const name = form.name.trim();
@@ -274,20 +280,37 @@ export function UsersClient({
             Créez et gérez tous les comptes : résidents, gardiens, syndics et super-administrateurs.
           </p>
         </div>
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          <Button
+            onClick={() => openCreate("SUPERADMIN")}
+            className="border-emerald-700 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            variant="outline"
+          >
+            <ShieldCheck className="mr-1.5 h-4 w-4" />
+            Créer un admin
+          </Button>
+          <Button onClick={() => openCreate("RESIDENT")} className="bg-emerald-600 text-white hover:bg-emerald-700">
+            <Plus className="mr-1.5 h-4 w-4" />
+            Créer un utilisateur
+          </Button>
+        </div>
         <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-emerald-600 text-white hover:bg-emerald-700">
-              <Plus className="mr-1.5 h-4 w-4" />
-              Créer un utilisateur
-            </Button>
-          </DialogTrigger>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Nouvel utilisateur</DialogTitle>
+              <DialogTitle className="flex items-center gap-2">
+                {creatingAdmin ? (
+                  <>
+                    <ShieldCheck className="h-5 w-5 text-emerald-700" />
+                    Nouvel administrateur
+                  </>
+                ) : (
+                  "Nouvel utilisateur"
+                )}
+              </DialogTitle>
               <DialogDescription>
-                Le système génère l'identifiant de connexion (email saisi ou
-                identifiant automatique) et un mot de passe : transmettez-les par
-                WhatsApp ou email.
+                {creatingAdmin
+                  ? "Ce compte aura un accès complet à la plateforme : organisations, abonnements, utilisateurs et sécurité. Les identifiants sont générés automatiquement."
+                  : "Le système génère l'identifiant de connexion (email saisi ou identifiant automatique) et un mot de passe : transmettez-les par WhatsApp ou email."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
@@ -333,6 +356,12 @@ export function UsersClient({
                     ))}
                   </SelectContent>
                 </Select>
+                {creatingAdmin && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Un administrateur peut créer des comptes, activer ou suspendre des organisations et
+                    consulter tous les journaux de scans. Créez-en uniquement pour les personnes de confiance.
+                  </p>
+                )}
               </div>
               {needsResidence && (
                 <div className="space-y-2">
