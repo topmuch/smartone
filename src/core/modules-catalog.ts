@@ -109,11 +109,11 @@ export const PACKS: ModulePack[] = [
   {
     key: "PACK_CITE_PREMIUM",
     label: "Pack Résidence Premium",
-    description: "Essentiel + Marketplace, Conciergerie, Espaces communs, Communauté.",
+    description: "Essentiel + Marketplace, Conciergerie, Espaces communs, Communauté, Liste de courses et Petites annonces.",
     product: "CITE",
     modules: [
       "invitations", "personnel", "factures", "annonces", "signalements", "sos",
-      "marketplace", "conciergerie", "espaces", "communaute",
+      "marketplace", "conciergerie", "espaces", "communaute", "courses", "classifieds",
     ],
   },
   {
@@ -129,6 +129,13 @@ export const PACKS: ModulePack[] = [
     description: "Essentiel + Cantine, Bus, Boîte vocale.",
     product: "SCHOOL",
     modules: ["presence", "prevenir", "ou_est_enfant", "cantine", "bus", "boite_vocale"],
+  },
+  {
+    key: "PACK_BUSINESS_ESSENTIEL",
+    label: "Pack Commerce Essentiel",
+    description: "Employés & boutiques et Pointage — l'essentiel du suivi du personnel.",
+    product: "BUSINESS",
+    modules: ["employes", "pointage"],
   },
   {
     key: "PACK_BUSINESS_COMPLET",

@@ -30,6 +30,14 @@ import {
   type ModuleDef,
   type ProductType,
 } from "@/core/modules-catalog";
+import {
+  getOrgPackTrace,
+  optionsHorsPack,
+  packApplyDiff,
+  packIsAdjusted,
+  resolvePackDef,
+  type PackDefData,
+} from "@/core/packs";
 
 export type ModuleStateRow = { moduleKey: string; enabled: boolean };
 
@@ -228,6 +236,283 @@ export type ModuleChangeResult = {
   changes?: { key: string; label: string; from: boolean; to: boolean }[];
 };
 
+/** Résout une organisation pilotable : nom + produit, ou une erreur propre. */
+async function resolveOrgContext(
+  orgKey: string
+): Promise<{ ok: true; orgName: string; product: ProductType } | { ok: false; status: number; message: string }> {
+  const parsed = orgKey.startsWith("residence:")
+    ? { kind: "residence" as const }
+    : orgKey.startsWith("organisation:")
+      ? { kind: "organisation" as const }
+      : null;
+  if (!parsed) return { ok: false, status: 400, message: "Organisation inconnue" };
+  if (parsed.kind === "residence") {
+    const residence = await db.residence.findUnique({
+      where: { id: orgKey.slice("residence:".length) },
+      select: { id: true, name: true },
+    });
+    if (!residence) return { ok: false, status: 404, message: "Résidence introuvable" };
+    return { ok: true, orgName: residence.name, product: "CITE" };
+  }
+  const org = await db.organisation.findUnique({
+    where: { id: orgKey.slice("organisation:".length) },
+    select: { id: true, name: true, type: true },
+  });
+  if (!org || (org.type !== "SCHOOL" && org.type !== "BUSINESS")) {
+    return { ok: false, status: 404, message: "Organisation introuvable" };
+  }
+  return { ok: true, orgName: org.name, product: org.type as ProductType };
+}
+
+/** Écrit la trace d'application du pack pour l'organisation (pack, version, instantané, date serveur). */
+async function upsertOrgPackTrace(pack: PackDefData, orgKey: string, actor: Actor): Promise<void> {
+  const snapshot = JSON.stringify(pack.modules);
+  const data = {
+    packId: pack.id,
+    packSlug: pack.slug,
+    packName: pack.name,
+    packVersion: pack.version,
+    packModules: snapshot,
+    appliedBy: actor.userId,
+    appliedByName: actor.name,
+    appliedAt: new Date(),
+  };
+  await db.orgPack.upsert({
+    where: { orgKey },
+    create: { orgKey, ...data },
+    update: data,
+  });
+}
+
+/**
+ * Applique un pack de la base (packs personnalisés du créateur, anciens packs
+ * semés) à une organisation : aperçu de différence côté client, confirmation
+ * obligatoire si des modules se désactivent, journalisation systématique.
+ * La trace OrgPack enregistre le pack, sa VERSION et l'instantané de ses
+ * modules au moment de l'application.
+ */
+export async function applyPackDef(params: {
+  orgKey: string;
+  packId: string;
+  actor: Actor;
+  confirm?: boolean;
+}): Promise<ModuleChangeResult> {
+  const { orgKey, actor, confirm } = params;
+  const pack = await resolvePackDef(params.packId);
+  if (!pack) return { ok: false, status: 400, message: "Pack inconnu" };
+  if (pack.archived) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PACK_ARCHIVE",
+      message: `« ${pack.name} » est archivé — réactivez-le d'abord dans l'écran Packs.`,
+    };
+  }
+  const ctx = await resolveOrgContext(orgKey);
+  if (!ctx.ok) return { ok: false, status: ctx.status, message: ctx.message };
+  const { orgName, product } = ctx;
+  if (pack.product !== product) {
+    return { ok: false, status: 400, message: "Ce pack ne s'applique pas à ce type d'organisation" };
+  }
+
+  const states = await getOrgModuleStates(orgKey, product);
+  const diff = packApplyDiff(product, states, pack.modules);
+
+  if (diff.changes.length === 0) {
+    // Déjà conforme : on enregistre néanmoins la trace d'application explicite.
+    await upsertOrgPackTrace(pack, orgKey, actor);
+    return {
+      ok: true,
+      status: 200,
+      message: `Pack « ${pack.name} » déjà conforme — aucune modification (trace enregistrée).`,
+      states,
+      changes: [],
+    };
+  }
+
+  // Sécurité : la cible du pack doit être cohérente (dépendances internes).
+  const targetStates: Record<string, boolean> = {};
+  for (const m of ALL_MODULES) {
+    if (m.product !== product) continue;
+    targetStates[m.key] = m.critical ? true : pack.modules.includes(m.key);
+  }
+  const incoherences: string[] = [];
+  for (const m of ALL_MODULES) {
+    if (m.product !== product || !m.requires?.length || m.critical) continue;
+    if (!targetStates[m.key]) continue;
+    const missing = m.requires.filter((r) => !targetStates[r]);
+    if (missing.length > 0) {
+      incoherences.push(
+        `« ${m.label} » exige ${missing.map((r) => `« ${getModuleDef(r)?.label ?? r} »`).join(", ")}.`
+      );
+    }
+  }
+  if (incoherences.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PACK_INCOHERENT",
+      message: "Combinaison impossible : " + incoherences.join(" ") + " Corrigez le pack dans l'écran Packs.",
+    };
+  }
+
+  // Confirmation obligatoire si le pack désactive des modules actuellement actifs.
+  const disables = diff.changes.filter((c) => c.from && !c.to);
+  if (disables.length > 0 && !confirm) {
+    return {
+      ok: false,
+      status: 409,
+      code: "CONFIRMATION_REQUISE",
+      message:
+        `Ce pack va désactiver : ${disables.map((c) => `« ${c.label} »`).join(", ")}. ` +
+        "Confirmez pour appliquer — les données sont conservées.",
+      impacted: disables.map((c) => ({ key: c.key, label: c.label })),
+    };
+  }
+
+  for (const c of diff.changes) {
+    await db.orgModule.upsert({
+      where: { orgKey_moduleKey: { orgKey, moduleKey: c.key } },
+      create: { orgKey, moduleKey: c.key, enabled: c.to, updatedBy: actor.userId },
+      update: { enabled: c.to, updatedBy: actor.userId },
+    });
+  }
+  await upsertOrgPackTrace(pack, orgKey, actor);
+  await journalModuleChanges({
+    orgKey,
+    orgName,
+    product,
+    actor,
+    action: "PACK",
+    changes: diff.changes,
+    packLabel: pack.name,
+    meta: { ...meta_issuedBy(actor), packSlug: pack.slug, packVersion: pack.version },
+  });
+  const newStates = await getOrgModuleStates(orgKey, product);
+  return {
+    ok: true,
+    status: 200,
+    message: `Pack « ${pack.name} » appliqué (${diff.changes.length} changement${diff.changes.length > 1 ? "s" : ""}).`,
+    states: newStates,
+    changes: diff.changes,
+  };
+}
+
+export type ReapplyOrgPreview = {
+  orgKey: string;
+  orgName: string;
+  product: ProductType;
+  neighborhood: string | null;
+  appliedVersion: number;
+  activates: { key: string; label: string }[];
+  deactivates: { key: string; label: string }[];
+  unchangedCount: number;
+  changesCount: number;
+};
+
+export type ReapplyResult =
+  | { ok: false; status: number; message: string; code?: string }
+  | {
+      ok: true;
+      requiresConfirmation: boolean;
+      preview: ReapplyOrgPreview[];
+      applied?: number;
+      message?: string;
+    };
+
+/**
+ * « Réappliquer aux organisations » — action séparée et explicite.
+ * confirm=false : aperçu des organisations concernées (celles qui utilisent
+ * actuellement ce pack) et, pour chacune, des modules qui s'activeront et se
+ * désactiveront. confirm=true : application réelle, organisation par
+ * organisation, journalisée. JAMAIS automatique lors d'une modification.
+ */
+export async function reapplyPackDef(params: {
+  packId: string;
+  actor: Actor;
+  confirm?: boolean;
+}): Promise<ReapplyResult> {
+  const { actor, confirm } = params;
+  const pack = await resolvePackDef(params.packId);
+  if (!pack) return { ok: false, status: 400, message: "Pack inconnu" };
+  if (pack.archived) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PACK_ARCHIVE",
+      message: `« ${pack.name} » est archivé — réactivez-le d'abord pour le réappliquer.`,
+    };
+  }
+  const usages = await db.orgPack.findMany({
+    where: { packId: pack.id },
+    select: { orgKey: true, packVersion: true },
+  });
+
+  const preview: ReapplyOrgPreview[] = [];
+  for (const usage of usages) {
+    const ctx = await resolveOrgContext(usage.orgKey);
+    if (!ctx.ok) continue; // organisation supprimée entre-temps : ignorée
+    const states = await getOrgModuleStates(usage.orgKey, ctx.product);
+    const diff = packApplyDiff(ctx.product, states, pack.modules);
+    preview.push({
+      orgKey: usage.orgKey,
+      orgName: ctx.orgName,
+      product: ctx.product,
+      neighborhood: null,
+      appliedVersion: usage.packVersion,
+      activates: diff.activates.map((m) => ({ key: m.key, label: m.label })),
+      deactivates: diff.deactivates.map((m) => ({ key: m.key, label: m.label })),
+      unchangedCount: diff.unchanged.length,
+      changesCount: diff.changes.length,
+    });
+  }
+
+  if (!confirm) {
+    return { ok: true, requiresConfirmation: true, preview };
+  }
+
+  let applied = 0;
+  for (const item of preview) {
+    const diff = packApplyDiff(item.product, await getOrgModuleStates(item.orgKey, item.product), pack.modules);
+    for (const c of diff.changes) {
+      await db.orgModule.upsert({
+        where: { orgKey_moduleKey: { orgKey: item.orgKey, moduleKey: c.key } },
+        create: { orgKey: item.orgKey, moduleKey: c.key, enabled: c.to, updatedBy: actor.userId },
+        update: { enabled: c.to, updatedBy: actor.userId },
+      });
+    }
+    await upsertOrgPackTrace(pack, item.orgKey, actor);
+    if (diff.changes.length > 0) {
+      applied += 1;
+      await journalModuleChanges({
+        orgKey: item.orgKey,
+        orgName: item.orgName,
+        product: item.product,
+        actor,
+        action: "PACK",
+        changes: diff.changes,
+        packLabel: pack.name,
+        meta: {
+          ...meta_issuedBy(actor),
+          packSlug: pack.slug,
+          packVersion: pack.version,
+          reapplique: true,
+        },
+      });
+    }
+  }
+  return {
+    ok: true,
+    requiresConfirmation: false,
+    preview,
+    applied,
+    message:
+      `Pack « ${pack.name} » (v${pack.version}) réappliqué — ` +
+      `${applied} organisation${applied > 1 ? "s" : ""} modifiée${applied > 1 ? "s" : ""}, ` +
+      `${preview.length - applied} déjà conforme${preview.length - applied > 1 ? "s" : ""}.`,
+  };
+}
+
 /** Applique un toggle ou un pack avec validation des dépendances + journalisation. */
 export async function applyModuleChange(params: {
   orgKey: string;
@@ -236,38 +521,14 @@ export async function applyModuleChange(params: {
   moduleKey?: string;
   enabled?: boolean;
   packKey?: string;
+  packId?: string;
   confirm?: boolean; // confirmation explicite pour les désactivations à impact
 }): Promise<ModuleChangeResult> {
   const { orgKey, actor, action, confirm } = params;
-  const parsed = orgKey.startsWith("residence:")
-    ? { kind: "residence" as const }
-    : orgKey.startsWith("organisation:")
-      ? { kind: "organisation" as const }
-      : null;
-  if (!parsed) return { ok: false, status: 400, message: "Organisation inconnue" };
-
-  // Résoudre l'organisation (nom + produit).
-  let orgName: string;
-  let product: ProductType;
-  if (parsed.kind === "residence") {
-    const residence = await db.residence.findUnique({
-      where: { id: orgKey.slice("residence:".length) },
-      select: { id: true, name: true },
-    });
-    if (!residence) return { ok: false, status: 404, message: "Résidence introuvable" };
-    orgName = residence.name;
-    product = "CITE";
-  } else {
-    const org = await db.organisation.findUnique({
-      where: { id: orgKey.slice("organisation:".length) },
-      select: { id: true, name: true, type: true },
-    });
-    if (!org || (org.type !== "SCHOOL" && org.type !== "BUSINESS")) {
-      return { ok: false, status: 404, message: "Organisation introuvable" };
-    }
-    orgName = org.name;
-    product = org.type as ProductType;
-  }
+  const ctx = await resolveOrgContext(orgKey);
+  if (!ctx.ok) return { ok: false, status: ctx.status, message: ctx.message };
+  const orgName = ctx.orgName;
+  const product = ctx.product;
 
   const states = await getOrgModuleStates(orgKey, product);
 
@@ -367,7 +628,13 @@ export async function applyModuleChange(params: {
     };
   }
 
-  // ── Pack prédéfini ──
+  // ── Pack (base de données : packs personnalisés + anciens packs semés) ──
+  const dbPack = await resolvePackDef(params.packId ?? params.packKey ?? "");
+  if (dbPack) {
+    return applyPackDef({ orgKey, packId: dbPack.id, actor, confirm });
+  }
+
+  // Repli historique : packs codés en dur (si le semis en base n'a pas abouti).
   const pack = getPack(params.packKey ?? "");
   if (!pack) return { ok: false, status: 400, message: "Pack inconnu" };
   if (pack.product !== product) {
@@ -466,6 +733,42 @@ export async function getOrgModulesForAdmin(orgKey: string, product: ProductType
     take: 20,
   });
   return { states, modules, history };
+}
+
+export type OrgPackStatus = {
+  packId: string;
+  packSlug: string;
+  packName: string;
+  packVersion: number;
+  appliedAt: string;
+  appliedByName: string;
+  /** L'organisation a été ajustée module par module après l'application du pack. */
+  adjusted: boolean;
+  /** Options activées hors pack (ajustements au-delà du contenu du pack). */
+  optionsHorsPack: { key: string; label: string }[];
+};
+
+/** Trace du pack appliqué à l'organisation + état « + ajustements ». */
+export async function getOrgPackStatusForAdmin(
+  orgKey: string,
+  product: ProductType
+): Promise<OrgPackStatus | null> {
+  const trace = await getOrgPackTrace(orgKey);
+  if (!trace) return null;
+  const states = await getOrgModuleStates(orgKey, product);
+  return {
+    packId: trace.packId,
+    packSlug: trace.packSlug,
+    packName: trace.packName,
+    packVersion: trace.packVersion,
+    appliedAt: trace.appliedAt.toISOString(),
+    appliedByName: trace.appliedByName,
+    adjusted: packIsAdjusted(product, states, trace.packModules),
+    optionsHorsPack: optionsHorsPack(product, states, trace.packModules).map((m) => ({
+      key: m.key,
+      label: m.label,
+    })),
+  };
 }
 
 // ── GARDES D'ÉCRAN (pages serveur) ─────────────────────────────

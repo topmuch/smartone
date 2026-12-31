@@ -72,7 +72,7 @@ async function main() {
   const packs = orgsRes.data.packs as { key: string; label: string; modules: string[] }[];
   const almadies = orgs.find((o) => o.name === "Résidence Les Almadies");
   ok("Résidence Les Almadies trouvée", Boolean(almadies));
-  ok("5 packs prédéfinis", packs.length === 5, `reçu ${packs.length}`);
+  ok("6 packs (base — packs historiques semés)", packs.length === 6, `reçu ${packs.length}`);
 
   // Interdit au non-SuperAdmin
   const forbidden = await api("/api/superadmin/modules?orgs=1", { cookie: residentCookie });
@@ -249,7 +249,8 @@ async function main() {
   // Chaîne de hash : des entrées MODULE scellées dans `scans`
   const { PrismaClient } = await import("@prisma/client");
   const db = new PrismaClient();
-  const shadowOrg = await db.organisation.findFirst({ where: { type: "CITE", config: { contains: "cmybj19ax0000p9ajplpbio6q" } } });
+  const residenceId = almadies!.orgKey.replace("residence:", "");
+  const shadowOrg = await db.organisation.findFirst({ where: { type: "CITE", config: { contains: residenceId } } });
   const moduleScans = await db.scans.count({ where: { organisationId: shadowOrg?.id ?? "none", sujetType: "MODULE" } });
   ok("Journal infalsifiable : entrées MODULE chaînées (scans)", moduleScans >= 8, `reçu ${moduleScans}`);
   const integrity = await api(`/api/superadmin/scans/integrity?organisationId=${shadowOrg?.id}`, { cookie: adminCookie });

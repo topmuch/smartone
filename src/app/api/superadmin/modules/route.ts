@@ -4,6 +4,8 @@
 //   GET  ?orgs=1                    → liste des organisations pilotables
 //   GET  ?org=<orgKey>              → état détaillé + historique d'une org
 //   POST { orgKey, action, ... }    → toggle | pack (avec journalisation)
+// Les packs proposés viennent de la base (packs personnalisés du créateur,
+// anciens packs codés en dur semés) — voir /api/superadmin/packs.
 // ─────────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from "next/server";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
@@ -11,9 +13,11 @@ import { db } from "@/lib/db";
 import {
   applyModuleChange,
   getOrgModulesForAdmin,
+  getOrgPackStatusForAdmin,
   listModuleOrganisations,
 } from "@/core/modules";
-import { PACKS, parseOrgKey, PRODUCT_LABELS } from "@/core/modules-catalog";
+import { parseOrgKey, PRODUCT_LABELS } from "@/core/modules-catalog";
+import { ensurePacksSeeded, listPackDefs } from "@/core/packs";
 
 export async function GET(request: NextRequest) {
   const { user, error } = await requireApiUser(["SUPERADMIN"]);
@@ -23,8 +27,29 @@ export async function GET(request: NextRequest) {
   const wantOrgs = request.nextUrl.searchParams.get("orgs");
 
   if (wantOrgs) {
-    const orgs = await listModuleOrganisations();
-    return jsonOk({ orgs, packs: PACKS, productLabels: PRODUCT_LABELS });
+    await ensurePacksSeeded();
+    const [orgs, packs, traces] = await Promise.all([
+      listModuleOrganisations(),
+      listPackDefs(),
+      db.orgPack.findMany({
+        select: { orgKey: true, packName: true, packSlug: true, packVersion: true },
+      }),
+    ]);
+    const packByOrg = new Map(traces.map((t) => [t.orgKey, t]));
+    return jsonOk({
+      orgs: orgs.map((o) => ({
+        ...o,
+        orgPack: packByOrg.get(o.orgKey)
+          ? {
+              packName: packByOrg.get(o.orgKey)!.packName,
+              packSlug: packByOrg.get(o.orgKey)!.packSlug,
+              packVersion: packByOrg.get(o.orgKey)!.packVersion,
+            }
+          : null,
+      })),
+      packs,
+      productLabels: PRODUCT_LABELS,
+    });
   }
 
   if (org) {
@@ -43,7 +68,12 @@ export async function GET(request: NextRequest) {
       }
       product = row.type as "SCHOOL" | "BUSINESS";
     }
-    const data = await getOrgModulesForAdmin(org, product);
+    await ensurePacksSeeded();
+    const [data, packs, currentPack] = await Promise.all([
+      getOrgModulesForAdmin(org, product),
+      listPackDefs(),
+      getOrgPackStatusForAdmin(org, product),
+    ]);
     return jsonOk({
       orgKey: org,
       product,
@@ -51,7 +81,8 @@ export async function GET(request: NextRequest) {
       modules: data.modules,
       states: data.states,
       history: data.history,
-      packs: PACKS.filter((p) => p.product === product),
+      packs: packs.filter((p) => p.product === product && !p.archived),
+      currentPack,
     });
   }
 
@@ -68,6 +99,7 @@ export async function POST(request: NextRequest) {
     moduleKey?: string;
     enabled?: boolean;
     packKey?: string;
+    packId?: string;
     confirm?: boolean;
   };
   try {
@@ -86,6 +118,7 @@ export async function POST(request: NextRequest) {
     moduleKey: body.moduleKey,
     enabled: body.enabled,
     packKey: body.packKey,
+    packId: body.packId,
     confirm: body.confirm === true,
   });
 

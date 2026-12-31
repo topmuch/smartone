@@ -1639,3 +1639,58 @@ model ModuleEvent {
   @@index([orgKey, serverTime])
   @@map("module_events")
 }
+
+// ═════════════════════════════════════════════════════════════
+// PACKS PERSONNALISÉS — créés et modifiés par le SuperAdmin dans l'écran
+// « Packs ». Les packs historiques du code (Résidence Essentiel, Premium…)
+// ont été semés ici et sont devenus des packs normaux, modifiables.
+//
+// RÈGLE CRITIQUE : un pack est un MODÈLE appliqué à un instant donné.
+// Modifier un pack ne change JAMAIS les organisations qui l'utilisent déjà.
+// Chaque modification incrémente `version`. Un pack archivé disparaît des
+// choix d'application mais reste visible dans l'historique des organisations
+// qui l'ont utilisé — un pack n'est JAMAIS supprimé définitivement.
+// Les prix sont informatifs (FCFA) : aucune facturation automatique.
+// ═════════════════════════════════════════════════════════════
+model PackDef {
+  id           String   @id @default(cuid())
+  slug         String   @unique // identifiant stable (ex. "residence-premium")
+  product      String // CITE | SCHOOL | BUSINESS — un pack ne mélange jamais les produits
+  name         String
+  description  String   @default("") // description courte destinée au client
+  priceMonthly Int      @default(0) // prix mensuel informatif (FCFA)
+  priceInstall Int      @default(0) // prix d'installation informatif (FCFA)
+  modules      String   @default("[]") // JSON : clés du catalogue, produit uniquement
+  version      Int      @default(1) // incrémenté à chaque modification
+  archived     Boolean  @default(false)
+  builtin      Boolean  @default(false) // semé depuis les packs historiques du code
+  createdBy    String? // userId du SuperAdmin créateur
+  updatedBy    String? // userId du SuperAdmin dernière modification
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([product])
+  @@map("pack_defs")
+}
+
+// Trace d'application : chaque organisation conserve le pack appliqué, sa
+// version au moment de l'application, l'instantané des modules du pack à
+// cette version (le pack pouvant évoluer ensuite sans effet rétroactif) et
+// la date d'application. Une seule ligne par organisation (dernier pack) —
+// l'historique complet vit dans module_events et le journal `scans`.
+model OrgPack {
+  id            String   @id @default(cuid())
+  orgKey        String
+  packId        String
+  packSlug      String
+  packName      String
+  packVersion   Int
+  packModules   String   @default("[]") // JSON : instantané au moment de l'application
+  appliedBy     String
+  appliedByName String
+  appliedAt     DateTime @default(now()) // heure et date serveur
+
+  @@unique([orgKey])
+  @@index([packId])
+  @@map("org_packs")
+}

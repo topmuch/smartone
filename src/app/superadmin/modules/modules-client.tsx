@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Blocks,
   Building2,
+  Check,
   GraduationCap,
   History,
   Loader2,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Store,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +50,35 @@ type ModuleRow = {
   impactedCount: number;
 };
 
-type PackRow = { key: string; label: string; description: string; product: ProductType; modules: string[] };
+type PackRow = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  product: ProductType;
+  modules: string[];
+  priceMonthly: number;
+  priceInstall: number;
+  version: number;
+};
+
+type CurrentPackStatus = {
+  packId: string;
+  packSlug: string;
+  packName: string;
+  packVersion: number;
+  appliedAt: string;
+  appliedByName: string;
+  adjusted: boolean;
+  optionsHorsPack: { key: string; label: string }[];
+};
+
+type PackDiff = {
+  pack: PackRow;
+  activates: ModuleRow[];
+  deactivates: ModuleRow[];
+  unchanged: ModuleRow[];
+};
 
 type HistoryRow = {
   id: string;
@@ -65,7 +95,7 @@ type PendingAction = {
   kind: "toggle" | "pack";
   moduleKey?: string;
   moduleLabel?: string;
-  packKey?: string;
+  packId?: string;
   packLabel?: string;
   impacted?: { key: string; label: string }[];
   disables?: { key: string; label: string; from: boolean; to: boolean }[];
@@ -93,12 +123,14 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
   const [selected, setSelected] = useState<string>("");
   const [modules, setModules] = useState<ModuleRow[]>([]);
   const [packs, setPacks] = useState<PackRow[]>([]);
+  const [currentPack, setCurrentPack] = useState<CurrentPackStatus | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [applying, setApplying] = useState(false);
   const [search, setSearch] = useState("");
+  const [preview, setPreview] = useState<PackDiff | null>(null);
 
   const loadOrgs = useCallback(async () => {
     const res = await fetch("/api/superadmin/modules?orgs=1");
@@ -118,6 +150,7 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
       if (!res.ok) throw new Error(data.error ?? "Chargement impossible");
       setModules(data.modules as ModuleRow[]);
       setPacks(data.packs as PackRow[]);
+      setCurrentPack((data.currentPack as CurrentPackStatus) ?? null);
       setHistory(data.history as HistoryRow[]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erreur de chargement");
@@ -173,8 +206,8 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
           kind: body.action as "toggle" | "pack",
           moduleKey: body.moduleKey as string | undefined,
           moduleLabel: modules.find((m) => m.key === body.moduleKey)?.label,
-          packKey: body.packKey as string | undefined,
-          packLabel: packs.find((p) => p.key === body.packKey)?.label,
+          packId: (body.packId as string | undefined) ?? undefined,
+          packLabel: packs.find((p) => p.id === body.packId)?.name,
           impacted: data.impacted,
           message: data.message,
         });
@@ -205,7 +238,24 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
   }
 
   function applyPack(pack: PackRow) {
-    void post({ action: "pack", packKey: pack.key });
+    // Aperçu de différence AVANT application : vert = s'active, rouge = se
+    // désactive, gris = inchangé. La confirmation est obligatoire.
+    const activates: ModuleRow[] = [];
+    const deactivates: ModuleRow[] = [];
+    const unchanged: ModuleRow[] = [];
+    for (const m of modules) {
+      const target = m.critical || pack.modules.includes(m.key);
+      if (m.enabled === target) unchanged.push(m);
+      else if (target) activates.push(m);
+      else deactivates.push(m);
+    }
+    setPreview({ pack, activates, deactivates, unchanged });
+  }
+
+  async function confirmApplyPreview() {
+    if (!preview) return;
+    setPreview(null);
+    await post({ action: "pack", packId: preview.pack.id, confirm: true });
   }
 
   const selectedOrg = orgs.find((o) => o.orgKey === selected);
@@ -313,6 +363,20 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
                     </CardDescription>
                   </div>
                 </div>
+                {currentPack && (
+                  <Badge
+                    className={cn(
+                      "shrink-0 gap-1",
+                      currentPack.adjusted
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    )}
+                  >
+                    <Package className="h-3 w-3" aria-hidden="true" />
+                    Pack {currentPack.packName} v{currentPack.packVersion}
+                    {currentPack.adjusted ? " + ajustements" : ""}
+                  </Badge>
+                )}
                 <Button variant="ghost" size="sm" onClick={() => void loadOrg(selected)} className="shrink-0">
                   <RefreshCw className="h-4 w-4" aria-hidden="true" /> Actualiser
                 </Button>
@@ -377,32 +441,53 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <Package className="h-4 w-4 text-emerald-700" aria-hidden="true" /> Packs prédéfinis
+                    <Package className="h-4 w-4 text-emerald-700" aria-hidden="true" /> Packs
                   </CardTitle>
                   <CardDescription>
-                    Application en 1 clic, puis modifiable module par module. Les alertes critiques restent toujours
-                    actives.
+                    Aperçu de la différence avant application, puis modifiable module par module (le pack devient alors
+                    « + ajustements »). Les alertes critiques restent toujours actives.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-2">
-                  {packs.map((p) => (
-                    <div key={p.key} className="flex flex-col justify-between gap-3 rounded-xl border p-3.5">
-                      <div>
-                        <p className="text-sm font-semibold">{p.label}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{p.description}</p>
-                        <p className="mt-1.5 flex flex-wrap gap-1">
-                          {p.modules.map((k) => (
-                            <Badge key={k} variant="outline" className="text-[10px] font-normal">
-                              {modules.find((m) => m.key === k)?.label ?? k}
-                            </Badge>
-                          ))}
-                        </p>
+                  {packs.map((p) => {
+                    const isCurrent = currentPack?.packId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        className={cn(
+                          "flex flex-col justify-between gap-3 rounded-xl border p-3.5",
+                          isCurrent ? "border-emerald-300 bg-emerald-50/50" : "border-border"
+                        )}
+                      >
+                        <div>
+                          <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                            {p.name}
+                            <Badge variant="outline" className="text-[10px]">v{p.version}</Badge>
+                            {isCurrent && (
+                              <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700">pack actuel</Badge>
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{p.description}</p>
+                          <p className="mt-1.5 text-xs font-medium">
+                            {new Intl.NumberFormat("fr-FR").format(p.priceMonthly)} FCFA / mois
+                            <span className="text-muted-foreground">
+                              {" · installation "}{new Intl.NumberFormat("fr-FR").format(p.priceInstall)} FCFA
+                            </span>
+                          </p>
+                          <p className="mt-1.5 flex flex-wrap gap-1">
+                            {p.modules.map((k) => (
+                              <Badge key={k} variant="outline" className="text-[10px] font-normal">
+                                {modules.find((m) => m.key === k)?.label ?? k}
+                              </Badge>
+                            ))}
+                          </p>
+                        </div>
+                        <Button size="sm" className="self-start" disabled={applying} onClick={() => applyPack(p)}>
+                          Appliquer le pack
+                        </Button>
                       </div>
-                      <Button size="sm" className="self-start" disabled={applying} onClick={() => applyPack(p)}>
-                        Appliquer le pack
-                      </Button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </CardContent>
               </Card>
             )}
@@ -488,7 +573,7 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
               onClick={() =>
                 void post({
                   ...(pending?.kind === "pack"
-                    ? { action: "pack", packKey: pending.packKey }
+                    ? { action: "pack", packId: pending.packId }
                     : { action: "toggle", moduleKey: pending?.moduleKey, enabled: false }),
                   confirm: true,
                 })
@@ -500,6 +585,81 @@ export default function ModulesClient({ adminName }: { adminName: string }) {
                 <BadgeCheck className="h-4 w-4" aria-hidden="true" />
               )}
               Confirmer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Aperçu de différence avant application d'un pack : vert = s'active,
+          rouge = se désactive, gris = inchangé. Confirmation obligatoire. */}
+      <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && setPreview(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Appliquer « {preview?.pack.name} » ?</DialogTitle>
+            <DialogDescription>
+              Voici la différence entre l&apos;état actuel de {selectedOrg?.name ?? "l&apos;organisation"} et le pack.
+              Rien ne s&apos;applique sans confirmation.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2.5">
+            {preview && preview.activates.length > 0 && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+                  Modules activés ({preview.activates.length})
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1">
+                  {preview.activates.map((m) => (
+                    <Badge key={m.key} className="gap-1 border-emerald-200 bg-white text-emerald-800">
+                      <Check className="h-3 w-3" aria-hidden="true" /> {m.label}
+                    </Badge>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {preview && preview.deactivates.length > 0 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-red-800">
+                  Modules désactivés ({preview.deactivates.length})
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1">
+                  {preview.deactivates.map((m) => (
+                    <Badge key={m.key} className="gap-1 border-red-200 bg-white text-red-800">
+                      <X className="h-3 w-3" aria-hidden="true" /> {m.label}
+                    </Badge>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {preview && preview.unchanged.length > 0 && (
+              <div className="rounded-lg border border-border bg-muted/40 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  Inchangés ({preview.unchanged.length})
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {preview.unchanged.map((m) => m.label).join(" · ")}
+                </p>
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Les données de tous ces modules sont conservées : tout réapparaîtra à la réactivation. L&apos;action sera
+            journalisée au nom de {adminName}.
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPreview(null)}>
+              Annuler
+            </Button>
+            <Button
+              className="bg-emerald-700 hover:bg-emerald-800"
+              disabled={applying}
+              onClick={() => void confirmApplyPreview()}
+            >
+              {applying ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <BadgeCheck className="h-4 w-4" aria-hidden="true" />
+              )}
+              Confirmer l&apos;application
             </Button>
           </DialogFooter>
         </DialogContent>

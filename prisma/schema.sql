@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS "Residence" (
     "address" TEXT NOT NULL,
     "joinCode" TEXT NOT NULL,
     "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "seuilInvites" INTEGER NOT NULL DEFAULT 20,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -75,6 +76,8 @@ CREATE TABLE IF NOT EXISTS "LogementMember" (
     "logementId" TEXT NOT NULL,
     "type" TEXT NOT NULL DEFAULT 'RESIDENT',
     "isPrimary" BOOLEAN NOT NULL DEFAULT false,
+    "dateNaissance" DATETIME,
+    "sortieSeuleAutorisee" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "LogementMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "LogementMember_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -123,16 +126,50 @@ CREATE TABLE IF NOT EXISTS "Invitation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "guestName" TEXT NOT NULL,
+    "phone" TEXT,
     "qrCode" TEXT NOT NULL,
+    "codeSecours" TEXT,
     "type" TEXT NOT NULL DEFAULT 'GUEST',
     "startAt" DATETIME NOT NULL,
     "endAt" DATETIME NOT NULL,
     "maxUses" INTEGER NOT NULL DEFAULT 1,
     "usedCount" INTEGER NOT NULL DEFAULT 0,
     "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "plate" TEXT,
+    "persons" INTEGER NOT NULL DEFAULT 1,
+    "vehicleAccess" BOOLEAN NOT NULL DEFAULT false,
+    "entryAt" DATETIME,
+    "exitAt" DATETIME,
+    "revokedAt" DATETIME,
+    "batchId" TEXT,
+    "batchLabel" TEXT,
+    "whatsappSentAt" DATETIME,
+    "whatsappStatus" TEXT,
     "note" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Invitation_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "VisiteurSansQr" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "residenceId" TEXT NOT NULL,
+    "logementId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "phone" TEXT,
+    "type" TEXT NOT NULL DEFAULT 'GUEST',
+    "motif" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'PENDING',
+    "guardId" TEXT,
+    "guardName" TEXT,
+    "validatedById" TEXT,
+    "validatedByName" TEXT,
+    "validatedAt" DATETIME,
+    "enteredAt" DATETIME,
+    "scanId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "VisiteurSansQr_residenceId_fkey" FOREIGN KEY ("residenceId") REFERENCES "Residence" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "VisiteurSansQr_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -281,8 +318,28 @@ CREATE TABLE IF NOT EXISTS "StaffMember" (
     "type" TEXT NOT NULL DEFAULT 'FEMME_DE_MENAGE',
     "qrCode" TEXT NOT NULL,
     "active" BOOLEAN NOT NULL DEFAULT true,
+    "photo" TEXT,
+    "idNumber" TEXT,
+    "startDate" DATETIME,
+    "monthlySalary" REAL,
+    "advancesPaid" REAL NOT NULL DEFAULT 0,
+    "recupereEnfant" BOOLEAN NOT NULL DEFAULT false,
+    "whatsappCardSentAt" DATETIME,
+    "whatsappCardStatus" TEXT,
+    "retiredAt" DATETIME,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "StaffMember_ownerLogementId_fkey" FOREIGN KEY ("ownerLogementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "StaffException" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "staffId" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "startMin" INTEGER NOT NULL,
+    "endMin" INTEGER NOT NULL,
+    "note" TEXT,
+    CONSTRAINT "StaffException_staffId_fkey" FOREIGN KEY ("staffId") REFERENCES "StaffMember" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -293,6 +350,10 @@ CREATE TABLE IF NOT EXISTS "StaffAssignment" (
     "days" TEXT NOT NULL DEFAULT '1,2,3,4,5',
     "startHour" INTEGER NOT NULL DEFAULT 8,
     "endHour" INTEGER NOT NULL DEFAULT 18,
+    "startMinute" INTEGER NOT NULL DEFAULT 0,
+    "endMinute" INTEGER NOT NULL DEFAULT 0,
+    "toleranceBefore" INTEGER NOT NULL DEFAULT 30,
+    "toleranceAfter" INTEGER NOT NULL DEFAULT 30,
     CONSTRAINT "StaffAssignment_staffId_fkey" FOREIGN KEY ("staffId") REFERENCES "StaffMember" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "StaffAssignment_logementId_fkey" FOREIGN KEY ("logementId") REFERENCES "Logement" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
@@ -897,6 +958,7 @@ CREATE TABLE IF NOT EXISTS "eleves" (
     "matricule" TEXT,
     "firstName" TEXT NOT NULL,
     "lastName" TEXT NOT NULL,
+    "sexe" TEXT NOT NULL DEFAULT 'F',
     "photoUrl" TEXT,
     "birthDate" TEXT,
     "carteCode" TEXT NOT NULL,
@@ -1122,6 +1184,66 @@ CREATE TABLE IF NOT EXISTS "factures_org" (
     CONSTRAINT "factures_org_abonnementId_fkey" FOREIGN KEY ("abonnementId") REFERENCES "abonnements_org" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "org_modules" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "orgKey" TEXT NOT NULL,
+    "moduleKey" TEXT NOT NULL,
+    "enabled" BOOLEAN NOT NULL DEFAULT true,
+    "updatedBy" TEXT,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "module_events" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "orgKey" TEXT NOT NULL,
+    "orgName" TEXT NOT NULL,
+    "product" TEXT NOT NULL,
+    "moduleKey" TEXT NOT NULL,
+    "moduleLabel" TEXT NOT NULL,
+    "action" TEXT NOT NULL,
+    "prevState" BOOLEAN,
+    "newState" BOOLEAN NOT NULL,
+    "actorUserId" TEXT NOT NULL,
+    "actorName" TEXT NOT NULL,
+    "meta" TEXT NOT NULL DEFAULT '{}',
+    "serverTime" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "pack_defs" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "slug" TEXT NOT NULL,
+    "product" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "priceMonthly" INTEGER NOT NULL DEFAULT 0,
+    "priceInstall" INTEGER NOT NULL DEFAULT 0,
+    "modules" TEXT NOT NULL DEFAULT '[]',
+    "version" INTEGER NOT NULL DEFAULT 1,
+    "archived" BOOLEAN NOT NULL DEFAULT false,
+    "builtin" BOOLEAN NOT NULL DEFAULT false,
+    "createdBy" TEXT,
+    "updatedBy" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "org_packs" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "orgKey" TEXT NOT NULL,
+    "packId" TEXT NOT NULL,
+    "packSlug" TEXT NOT NULL,
+    "packName" TEXT NOT NULL,
+    "packVersion" INTEGER NOT NULL,
+    "packModules" TEXT NOT NULL DEFAULT '[]',
+    "appliedBy" TEXT NOT NULL,
+    "appliedByName" TEXT NOT NULL,
+    "appliedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "Residence_joinCode_key" ON "Residence"("joinCode");
 
@@ -1171,7 +1293,19 @@ CREATE INDEX IF NOT EXISTS "scan_legacy_userId_idx" ON "scan_legacy"("userId");
 CREATE UNIQUE INDEX IF NOT EXISTS "Invitation_qrCode_key" ON "Invitation"("qrCode");
 
 -- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "Invitation_codeSecours_key" ON "Invitation"("codeSecours");
+
+-- CreateIndex
 CREATE INDEX IF NOT EXISTS "Invitation_logementId_status_idx" ON "Invitation"("logementId", "status");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "Invitation_batchId_idx" ON "Invitation"("batchId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "VisiteurSansQr_residenceId_status_createdAt_idx" ON "VisiteurSansQr"("residenceId", "status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "VisiteurSansQr_logementId_createdAt_idx" ON "VisiteurSansQr"("logementId", "createdAt");
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "Service_category_idx" ON "Service"("category");
@@ -1211,6 +1345,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "StaffMember_qrCode_key" ON "StaffMember"("qrC
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "StaffMember_residenceId_idx" ON "StaffMember"("residenceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "StaffException_staffId_date_key" ON "StaffException"("staffId", "date");
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "StaffAssignment_staffId_logementId_key" ON "StaffAssignment"("staffId", "logementId");
@@ -1457,4 +1594,25 @@ CREATE INDEX IF NOT EXISTS "factures_org_status_idx" ON "factures_org"("status")
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "factures_org_organisationId_mois_key" ON "factures_org"("organisationId", "mois");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "org_modules_orgKey_idx" ON "org_modules"("orgKey");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "org_modules_orgKey_moduleKey_key" ON "org_modules"("orgKey", "moduleKey");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "module_events_orgKey_serverTime_idx" ON "module_events"("orgKey", "serverTime");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "pack_defs_slug_key" ON "pack_defs"("slug");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "pack_defs_product_idx" ON "pack_defs"("product");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "org_packs_packId_idx" ON "org_packs"("packId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "org_packs_orgKey_key" ON "org_packs"("orgKey");
 
