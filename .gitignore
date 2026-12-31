@@ -131,3 +131,7 @@ src/lib/stripe.ts
 src/lib/tripStateMachine.ts
 src/lib/validations/
 src/types/signage.ts
+
+# Binaires et client Prisma générés du sandbox (jamais dans le dépôt)
+.bin/
+.prisma/
