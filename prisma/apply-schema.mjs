@@ -146,10 +146,20 @@ try {
     );
     for (const { name, def } of cols) {
       if (present.has(name)) continue;
-      // NOT NULL sans DEFAULT impossible en ALTER ADD COLUMN sur table non vide
+      // NOT NULL sans DEFAULT : impossible en ALTER ADD COLUMN sur table non
+      // vide. On ajoute la colonne avec une constante par défaut — Prisma
+      // Client (@updatedAt / champs requis) remplit la valeur à chaque écriture.
       if (/NOT NULL/i.test(def) && !/DEFAULT/i.test(def)) {
-        console.warn(`[schema] IGNORÉ ${table}.${name} (NOT NULL sans défaut, ajout manuel requis)`);
-        continue;
+        const relaxed = def.replace(/NOT NULL/i, "DEFAULT '1970-01-01 00:00:00'");
+        try {
+          db.exec(`ALTER TABLE "${table}" ADD COLUMN "${name}" ${relaxed}`);
+          console.log(`[schema] Colonne ajoutée (défaut constant): ${table}.${name}`);
+          addedCols++;
+          continue;
+        } catch (e2) {
+          console.warn(`[schema] IGNORÉ ${table}.${name} (NOT NULL sans défaut, ajout manuel requis)`);
+          continue;
+        }
       }
       // Defaults non constants → constante (SQLite limite ALTER ADD COLUMN)
       const fixedDef = def.replace(
