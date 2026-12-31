@@ -2,11 +2,14 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { handleAssistantMessage } from "@/lib/assistant";
 import { isLlmConfigured, llmModel } from "@/lib/llm";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/assistant — historique de conversation + capacités disponibles. */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "assistant");
+  if (moduleError) return moduleError;
 
   const messages = await db.assistantMessage.findMany({
     where: { userId: user.id },
@@ -31,6 +34,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "assistant");
+  if (moduleError) return moduleError;
 
   let body: { message?: string };
   try {
@@ -58,6 +63,8 @@ export async function POST(request: Request) {
 export async function DELETE() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "assistant");
+  if (moduleError) return moduleError;
   await db.assistantMessage.deleteMany({ where: { userId: user.id } });
   return jsonOk({ ok: true });
 }

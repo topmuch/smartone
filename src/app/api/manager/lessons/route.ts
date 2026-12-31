@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { COURS_CATEGORIES } from "@/lib/constants";
 import { parseDisponibilites, type Disponibilites } from "@/lib/amenities";
+import { requireResidenceModule } from "@/core/modules";
 
 /** Valide les disponibilités envoyées par le syndic : { "1": {startHour,endHour}, … }. */
 function sanitizeDisponibilites(raw: unknown): string {
@@ -17,6 +18,8 @@ function sanitizeDisponibilites(raw: unknown): string {
 export async function GET() {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "cours");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   const prestataires = await db.coursPrestataire.findMany({
@@ -47,6 +50,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "cours");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   let body: { name?: string; categories?: string[]; pricePerHour?: number; bio?: string; photo?: string; disponibilites?: unknown };
@@ -82,6 +87,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "cours");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   let body: { id?: string; isValidated?: boolean; pricePerHour?: number; bio?: string; disponibilites?: unknown };
@@ -114,6 +121,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "cours");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   const id = new URL(request.url).searchParams.get("id");

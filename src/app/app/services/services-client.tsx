@@ -61,21 +61,22 @@ export type ServiceRow = {
   verified: boolean;
 };
 
-type Props = { today: string; period: "DAY" | "NIGHT"; services: ServiceRow[]; dutyPharmacyId: string | null };
+type Props = { today: string; period: "DAY" | "NIGHT"; services: ServiceRow[]; dutyPharmacyId: string | null; moduleStates?: Record<string, boolean> };
 
-// Point 5 : les modules secondaires déplacés depuis l'accueil vivent ICI,
-// dans l'onglet Services.
+// Modules de la résidence vivant dans l'onglet Services — chacun filtré par
+// son état actif (piloté par le SuperAdmin). Les écrans restent protégés
+// serveur : URL directe → « Module non activé pour votre organisation ».
 const MODULES_DEPLACES = [
-  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: HomeIcon },
-  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, SOS V3, alertes", icon: ShieldCheck },
-  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store },
-  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound },
-  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2 },
-  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Tags },
-  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays },
-  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown },
-  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap },
-  { href: "/app/assistant", label: "Assistant IA", desc: "Chat + vocal FR/Wolof", icon: Sparkles },
+  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: HomeIcon, moduleKey: "maison" },
+  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, SOS V3, alertes", icon: ShieldCheck, moduleKey: "securite" },
+  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store, moduleKey: "marketplace" },
+  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound, moduleKey: "locations" },
+  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2, moduleKey: "espaces" },
+  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Tags, moduleKey: "classifieds" },
+  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays, moduleKey: "communaute" },
+  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown, moduleKey: "conciergerie" },
+  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap, moduleKey: "cours" },
+  { href: "/app/assistant", label: "Assistant IA", desc: "Chat + vocal FR/Wolof", icon: Sparkles, moduleKey: "assistant" },
 ] as const;
 
 async function callApi(url: string, options: RequestInit): Promise<Record<string, unknown>> {
@@ -85,13 +86,16 @@ async function callApi(url: string, options: RequestInit): Promise<Record<string
   return data;
 }
 
-export default function ServicesClient({ today, period, services, dutyPharmacyId }: Props) {
+export default function ServicesClient({ today, period, services, dutyPharmacyId, moduleStates }: Props) {
   const artisans = services.filter((s) => s.category === "ARTISAN");
   const addresses = services.filter((s) => s.category === "ADDRESS");
   const doctors = services.filter((s) => s.category === "DOCTOR");
   const pharmacies = services.filter((s) => s.category === "PHARMACY");
 
   const duty = pharmacies.find((p) => p.id === dutyPharmacyId) ?? null;
+  const visibleModules = moduleStates
+    ? MODULES_DEPLACES.filter((m) => moduleStates[m.moduleKey] !== false)
+    : MODULES_DEPLACES;
 
   return (
     <div className="flex flex-col gap-4">
@@ -102,11 +106,11 @@ export default function ServicesClient({ today, period, services, dutyPharmacyId
         </p>
       </div>
 
-      {/* Point 5 : modules déplacés de l'accueil — un accès unique depuis Services */}
+      {/* Modules déplacés de l'accueil — uniquement les modules actifs */}
       <section aria-label="Services de la résidence">
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Services de la résidence</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {MODULES_DEPLACES.map((m) => {
+          {visibleModules.map((m) => {
             const Icon = m.icon;
             return (
               <Link

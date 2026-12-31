@@ -15,6 +15,7 @@ import { notifyUsers, syndicUserIdsOfResidence } from "@/lib/notify";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { resolveResidentMemberships } from "../../access";
+import { requireResidentModule } from "@/core/modules";
 import {
   createInvitationAvecSecours,
   serializeInvitation,
@@ -69,6 +70,8 @@ function batchSummary(invitations: InvitationAvecLogement[]) {
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
   const batchId = new URL(request.url).searchParams.get("batchId");
   if (!batchId) return jsonError("batchId requis", 400);
   const { invitations } = await loadOwnedBatch(batchId, user.id);
@@ -80,6 +83,8 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
 
   let body: {
     batchId?: string;

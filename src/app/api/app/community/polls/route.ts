@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/community/polls — créer un sondage (SYNDIC uniquement)
@@ -9,6 +10,8 @@ import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: { question?: string; options?: string[]; closesAt?: string };
@@ -49,6 +52,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: { id?: string };

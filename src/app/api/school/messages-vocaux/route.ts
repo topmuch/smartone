@@ -9,6 +9,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { requireMembre } from "@/core/org";
 import { AUDIO_MAX_SEC, saveAudio } from "@/core/school";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const BROADCASTS = ["ALL", "UNITE", "ELEVE"];
 
@@ -17,6 +18,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = new URL(request.url).searchParams.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "boite_vocale");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
   if (err) return err;
 
@@ -94,6 +97,8 @@ export async function POST(request: Request) {
 
   const orgId = (form.get("orgId") as string | null) ?? null;
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "boite_vocale");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
   if (err) return err;
 

@@ -10,6 +10,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyOrgMembers } from "@/core/org";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser([]);
@@ -25,6 +26,10 @@ export async function POST(request: Request) {
     include: { classe: { select: { name: true } } },
   });
   if (!eleve) return jsonError("Élève introuvable", 404);
+  // Module « Sortie autonome ».
+  const moduleError = await requireModule(organisationOrgKey(eleve.organisationId), "sortie_autonome");
+  if (moduleError) return moduleError;
+
 
   // Seul un parent (tuteur lié à ce compte) peut activer ou désactiver.
   const lien = await db.tuteur.findFirst({

@@ -5,25 +5,32 @@ import { usePathname } from "next/navigation";
 import { CircleUserRound, Home, QrCode, Users, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const ITEMS = [
+const ITEMS: { href: string; label: string; icon: typeof Home; moduleKey?: string }[] = [
   { href: "/app", label: "Accueil", icon: Home },
   { href: "/app/house", label: "Ma Maison", icon: Users },
-  { href: "/app/invite", label: "Inviter", icon: QrCode },
+  { href: "/app/invite", label: "Inviter", icon: QrCode, moduleKey: "invitations" },
   { href: "/app/services", label: "Services", icon: Wrench },
   { href: "/app/profile", label: "Profil", icon: CircleUserRound },
-] as const;
+];
 
-/** Barre de navigation basse (mobile-first, utilisable sur desktop). */
-export default function BottomNav() {
+/** Barre de navigation basse (mobile-first, utilisable sur desktop).
+ *  `moduleStates` : modules actifs de la résidence — l'entrée « Inviter »
+ *  disparaît si le module Invitations est désactivé (menu et écran). */
+export default function BottomNav({ moduleStates }: { moduleStates?: Record<string, boolean> }) {
   const pathname = usePathname();
+  const visible = ITEMS.filter((item) => {
+    if (!item.moduleKey) return true;
+    if (!moduleStates) return true;
+    return moduleStates[item.moduleKey] !== false;
+  });
 
   return (
     <nav
       aria-label="Navigation principale"
       className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/90"
     >
-      <div className="mx-auto grid w-full max-w-2xl grid-cols-5">
-        {ITEMS.map((item) => {
+      <div className={cn("mx-auto grid w-full max-w-2xl", visible.length === 5 ? "grid-cols-5" : visible.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+        {visible.map((item) => {
           const active = item.href === "/app" ? pathname === "/app" : pathname.startsWith(item.href);
           const Icon = item.icon;
           return (

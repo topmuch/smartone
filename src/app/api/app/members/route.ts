@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { requireResidentModule } from "@/core/modules";
 import { notifyUsers } from "@/lib/notify";
 import { normalizePhone, normalizeName } from "@/lib/utils";
 import { MEMBER_TYPE_LABELS, MEMBER_TYPES, STAFF_TYPES, STAFF_TYPE_LABELS } from "@/lib/constants";
@@ -66,6 +67,9 @@ export async function POST(request: Request) {
     return jsonError("Indiquez le rôle du personnel (nounou, femme de ménage, chauffeur…).");
   }
   if (type === MEMBER_TYPES.PERSONNEL) {
+    // Module « Personnel de maison » désactivé → pas de nouvelle carte personnel.
+    const staffModuleError = await requireResidentModule(user.id, "personnel");
+    if (staffModuleError) return staffModuleError;
     // Jamais deux cartes pour la même personne.
     const staffExistant = await db.staffMember.findMany({ where: { residenceId: logement.residenceId }, select: { name: true } });
     if (staffExistant.some((s) => normalizeName(s.name) === normalizeName(name))) {

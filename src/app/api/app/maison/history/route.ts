@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { MAISON_SOURCE_LABELS } from "@/lib/constants";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * GET /api/app/maison/history — historique d'accès maison unifié :
@@ -11,6 +12,8 @@ import { MAISON_SOURCE_LABELS } from "@/lib/constants";
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "maison");
+  if (moduleError) return moduleError;
 
   const url = new URL(request.url);
   const logementIdParam = url.searchParams.get("logementId");

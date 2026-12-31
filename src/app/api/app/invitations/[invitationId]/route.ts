@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { membershipOfUserInLogement } from "../../access";
+import { requireResidentModule } from "@/core/modules";
 
 type RouteContext = { params: Promise<{ invitationId: string }> };
 
@@ -25,6 +26,8 @@ async function loadOwnedInvitation(invitationId: string, userId: string) {
 export async function PATCH(request: Request, ctx: RouteContext) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
 
   const { invitationId } = await ctx.params;
   const { invitation } = await loadOwnedInvitation(invitationId, user.id);
@@ -95,6 +98,8 @@ export async function PATCH(request: Request, ctx: RouteContext) {
 export async function DELETE(_request: Request, ctx: RouteContext) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
 
   const { invitationId } = await ctx.params;
   const { invitation } = await loadOwnedInvitation(invitationId, user.id);

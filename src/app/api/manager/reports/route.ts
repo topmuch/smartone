@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { REPORT_STATUS_LABELS, NOTIFICATION_TYPES } from "@/lib/constants";
+import { requireResidenceModule } from "@/core/modules";
 
 const VALID_STATUSES = ["RECEIVED", "IN_PROGRESS", "RESOLVED"];
 
@@ -9,6 +10,8 @@ const VALID_STATUSES = ["RECEIVED", "IN_PROGRESS", "RESOLVED"];
 export async function GET() {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "signalements");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
@@ -34,6 +37,8 @@ export async function GET() {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "signalements");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);

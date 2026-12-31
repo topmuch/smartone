@@ -10,6 +10,8 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolvePrimaryMembership } from "../access";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
+import { isModuleActive } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { generateInvitationCode } from "@/lib/qr";
 
 function ceJourA(heure: number, minute: number): Date {
@@ -86,10 +88,15 @@ export async function POST() {
   }
 
   // ── Personnel présent : entrée de service à 7h42 (StaffHoraire + scan guérite) ──
-  const assignments = await db.staffAssignment.findMany({
-    where: { logementId: logement.id },
-    include: { staff: true },
-  });
+  // Mode démo conforme aux modules : le segment personnel n'est simulé que si le
+  // module « Personnel de maison » est actif pour cette résidence.
+  const personnelActif = await isModuleActive(residenceOrgKey(residence.id), "personnel");
+  const assignments = personnelActif
+    ? await db.staffAssignment.findMany({
+        where: { logementId: logement.id },
+        include: { staff: true },
+      })
+    : [];
   let staffIndex = 0;
   for (const a of assignments) {
     if (!a.staff.active || a.staff.retiredAt) continue;
@@ -133,6 +140,8 @@ export async function POST() {
   }
 
   // ── Livreur passé ce matin (invitation utilisée, 1 entrée + 1 sortie) ──
+  // Le segment livreur n'est simulé que si le module « Invitations & visiteurs » est actif.
+  if (await isModuleActive(residenceOrgKey(residence.id), "invitations")) {
   const livraison = await db.invitation.create({
     data: {
       logementId: logement.id,
@@ -158,6 +167,7 @@ export async function POST() {
     data: { logementId: logement.id, invitationId: livraison.id, personName: livraison.guestName, personType: "DELIVERY", direction: "EXIT", result: "AUTHORIZED", scannedById, scannedByName, createdAt: ceJourA(11, 20) },
   });
   cree.push("Livreur passé 11h05 → 11h20 (accès porte)");
+  }
 
   await journalCiteEvent({
     residenceId: residence.id,

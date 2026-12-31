@@ -6,11 +6,14 @@ import { generateCoursCode } from "@/lib/qr";
 import { COURS_CATEGORIES } from "@/lib/constants";
 import { minutesNow, parseDisponibilites, dispoForDate, isoWeekday } from "@/lib/amenities";
 import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/lessons/[id] — fiche du prof (avis visibles par les voisins). */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);
@@ -54,6 +57,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { date?: string; startHour?: number; hours?: number; moyen?: string };
@@ -216,6 +221,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);

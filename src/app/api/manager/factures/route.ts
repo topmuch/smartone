@@ -5,6 +5,7 @@ import { dateStr, monthStr } from "@/lib/amenities";
 import { generatePaymentRef } from "@/lib/payments";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { FACTURE_TYPE_LABELS } from "@/lib/constants";
+import { requireResidenceModule } from "@/core/modules";
 
 function defaultEcheance(mois: string): Date {
   const parts = mois.split("-").map(Number);
@@ -17,6 +18,8 @@ function defaultEcheance(mois: string): Date {
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "factures");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   const params = new URL(request.url).searchParams;
@@ -87,6 +90,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "factures");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   let body: {
@@ -173,6 +178,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "factures");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   let body: { id?: string; action?: string; montant?: number };
@@ -225,6 +232,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "factures");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence affectée à ce compte syndic", 403);
 
   const id = new URL(request.url).searchParams.get("id");

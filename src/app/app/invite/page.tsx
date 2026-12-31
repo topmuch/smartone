@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import InviteClient from "./invite-client";
+import { guardResidentModulePage } from "@/core/modules";
 
 function localDateISO(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -11,6 +12,8 @@ function localDateISO(d: Date): string {
 export default async function InvitePage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
   if (!user) redirect("/login?next=/app");
+  const moduleBlocked = await guardResidentModulePage(user.id, "invitations", "Invitations & visiteurs");
+  if (moduleBlocked) return moduleBlocked;
 
   const memberships = await db.logementMember.findMany({
     where: { userId: user.id },

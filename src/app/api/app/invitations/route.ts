@@ -11,6 +11,7 @@ import { notifyUsers, syndicUserIdsOfResidence } from "@/lib/notify";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { normalizeName } from "@/lib/utils";
 import { resolveResidentMemberships, type MembershipWithLogement } from "../access";
+import { requireResidentModule } from "@/core/modules";
 import {
   createInvitationAvecSecours,
   serializeInvitation,
@@ -24,6 +25,8 @@ const INVITATION_TYPE_VALUES: string[] = Object.values(INVITATION_TYPES);
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const logementIds = memberships.map((m) => m.logementId);
@@ -52,6 +55,8 @@ type BatchGuestInput = { name?: unknown; phone?: unknown };
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "invitations");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   if (memberships.length === 0) {

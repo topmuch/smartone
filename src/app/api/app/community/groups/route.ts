@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/community/groups — créer un groupe par centre d'intérêt
@@ -10,6 +11,8 @@ import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
 
   let body: { name?: string; theme?: string; description?: string };
   try {

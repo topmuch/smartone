@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { requireResidenceModule } from "@/core/modules";
 
 /**
  * GET /api/manager/security?month=YYYY-MM — rapport sécurité mensuel AUTO :
@@ -8,6 +9,8 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "securite");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   const month = new URL(request.url).searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
@@ -99,6 +102,8 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "securite");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: { id?: string; statut?: string };

@@ -6,6 +6,7 @@ import { generateStaffCode } from "@/lib/qr";
 import { dateStr } from "@/lib/amenities";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { normalizeName } from "@/lib/utils";
+import { requireResidentModule } from "@/core/modules";
 
 function serializeHoraire(h: { id: string; entree: Date; sortie: Date | null; logementId: string; alerte: string }) {
   return {
@@ -82,6 +83,8 @@ function statutDuJour(
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const logementIds = memberships.map((m) => m.logementId);
@@ -185,6 +188,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
 
   let body: {
     name?: string;

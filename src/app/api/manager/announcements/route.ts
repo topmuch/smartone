@@ -2,11 +2,14 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { allUserIdsOfResidence, notifyUsers } from "@/lib/notify";
 import { NOTIFICATION_TYPES } from "@/lib/constants";
+import { requireResidenceModule } from "@/core/modules";
 
 /** Liste des annonces de la résidence du syndic. */
 export async function GET() {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "annonces");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
@@ -22,6 +25,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "annonces");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
@@ -58,6 +63,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "annonces");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
@@ -86,6 +93,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "annonces");
+  if (moduleError) return moduleError;
 
   const residenceId = user.residenceId;
   if (!residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);

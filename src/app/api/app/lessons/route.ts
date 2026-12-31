@@ -2,11 +2,14 @@ import { db } from "@/lib/db";
 import { jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { dateStr, parseDisponibilites } from "@/lib/amenities";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/lessons — profs validés de la résidence + packs + mes réservations. */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   if (memberships.length === 0) return jsonOk({ prestataires: [], packs: [], reservations: [] });

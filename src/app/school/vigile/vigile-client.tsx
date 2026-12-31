@@ -148,7 +148,15 @@ function beepAttente() {
   playTone(620, 160, "sine");
 }
 
-export default function VigileClient() {
+export default function VigileClient({ moduleStates }: { moduleStates?: Record<string, boolean> }) {
+  // Modes de scan filtrés par les modules actifs de l'école (cantine, bus).
+  const vigileModes = (
+    [
+      { key: "standard", label: "Entrée / Sortie", Icon: ScanLine, moduleKey: undefined },
+      { key: "cantine", label: "Cantine", Icon: Utensils, moduleKey: "cantine" },
+      { key: "bus", label: "Bus", Icon: BusFront, moduleKey: "bus" },
+    ] as const
+  ).filter(({ moduleKey }) => !moduleKey || !moduleStates || moduleStates[moduleKey] !== false);
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [orgs, setOrgs] = useState<SchoolOrg[]>([]);
@@ -682,15 +690,10 @@ export default function VigileClient() {
         </div>
       </div>
 
-      {/* Mode de scan : standard (détection auto), cantine, bus */}
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mode du scan">
-        {(
-          [
-            { key: "standard", label: "Entrée / Sortie", Icon: ScanLine },
-            { key: "cantine", label: "Cantine", Icon: Utensils },
-            { key: "bus", label: "Bus", Icon: BusFront },
-          ] as const
-        ).map(({ key, label, Icon }) => (
+      {/* Mode de scan : standard (détection auto), cantine, bus — modes filtrés
+          par les modules actifs de l'école (cantine, bus). */}
+      <div className={cn("grid gap-2", vigileModes.length === 3 ? "grid-cols-3" : "grid-cols-2")} role="group" aria-label="Mode du scan">
+        {vigileModes.map(({ key, label, Icon }) => (
           <button
             key={key}
             type="button"

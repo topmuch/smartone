@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Blocks,
   Building2,
   ConciergeBell,
   CreditCard,
@@ -24,6 +25,7 @@ import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButt
 const NAV_ITEMS = [
   { href: "/superadmin/tableau-de-bord", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/superadmin", label: "Résidences", icon: Building2, exact: true },
+  { href: "/superadmin/modules", label: "Modules", icon: Blocks, exact: false },
   { href: "/superadmin/ecoles", label: "Écoles", icon: GraduationCap, exact: false },
   { href: "/superadmin/boutiques", label: "Boutiques", icon: Store, exact: false },
   { href: "/superadmin/scans", label: "Journal des scans", icon: ScanLine, exact: false },

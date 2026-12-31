@@ -4,11 +4,14 @@ import { resolveResidentMemberships } from "../../../access";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { minutesNow } from "@/lib/amenities";
 import { createCheckout, isMobilePaymentConfigured } from "@/lib/payments";
+import { requireResidentModule } from "@/core/modules";
 
 /** PATCH /api/app/lessons/reservations/[id] — annuler, terminer, ou (re)lancer le paiement d'une réservation en attente. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { action?: string; moyen?: string };
@@ -79,6 +82,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "cours");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { rating?: number; comment?: string };

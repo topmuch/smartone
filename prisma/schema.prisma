@@ -1598,3 +1598,44 @@ model FactureOrg {
   @@index([status])
   @@map("factures_org")
 }
+
+// ═════════════════════════════════════════════════════════════
+// MODULES ACTIVABLES PAR ORGANISATION — pilotés par le SuperAdmin
+// Un module désactivé disparaît des menus et ses écrans/API deviennent
+// inaccessibles ; les données sont conservées intactes (aucune suppression).
+// orgKey : "residence:<id>" (Smart Cité) | "organisation:<id>" (School/Business).
+// Absence de ligne = état par défaut du module (defaultActive du catalogue).
+// ═════════════════════════════════════════════════════════════
+model OrgModule {
+  id        String   @id @default(cuid())
+  orgKey    String // "residence:…" | "organisation:…"
+  moduleKey String // clé du catalogue (src/core/modules-catalog.ts)
+  enabled   Boolean  @default(true)
+  updatedBy String? // userId du SuperAdmin ayant fait le dernier changement
+  updatedAt DateTime @updatedAt
+
+  @@unique([orgKey, moduleKey])
+  @@index([orgKey])
+  @@map("org_modules")
+}
+
+// Historique lisible des changements de modules (double écriture avec le
+// journal infalsifiable `scans` — chaîne de hash — qui reste la référence).
+model ModuleEvent {
+  id          String   @id @default(cuid())
+  orgKey      String
+  orgName     String // nom de l'organisation au moment de l'événement
+  product     String // CITE | SCHOOL | BUSINESS
+  moduleKey   String
+  moduleLabel String
+  action      String // TOGGLE | PACK
+  prevState   Boolean? // null = pas de ligne avant (état par défaut)
+  newState    Boolean
+  actorUserId String
+  actorName   String
+  meta        String   @default("{}") // JSON : pack appliqué, modules impactés…
+  serverTime  DateTime @default(now()) // heure et date serveur (non falsifiable côté client)
+
+  @@index([orgKey, serverTime])
+  @@map("module_events")
+}

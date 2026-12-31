@@ -4,11 +4,14 @@ import { resolveResidentMemberships } from "../../../access";
 import { FACTURE_TYPE_LABELS } from "@/lib/constants";
 import { buildPdf, formatFcfa, type PdfLine } from "@/lib/pdf";
 import { formatDateTime } from "@/lib/utils";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/factures/[id]/pdf — facture détaillée en PDF (avec reçu si payée). Résident ou syndic. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT", "MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "factures");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);

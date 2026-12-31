@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../../../access";
 import { generateInscriptionCode } from "@/lib/qr";
 import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/community/events/[id]/register — inscription / désinscription 1 clic.
@@ -12,6 +13,8 @@ import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { cancel?: boolean } = {};

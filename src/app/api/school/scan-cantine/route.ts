@@ -12,6 +12,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
 import { dakarDateStr, dayBounds, formatHHhMM } from "@/core/school";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 type ScanCantineResponse = {
   status: "ACCEPTED" | "REFUSED";
@@ -78,6 +79,8 @@ export async function POST(request: Request) {
     else return jsonError("Précisez l'organisation (orgId) — plusieurs écoles possibles", 400);
   }
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "cantine");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["GARDIEN", "DIRECTEUR"], user.role);
   if (err) return err;
 

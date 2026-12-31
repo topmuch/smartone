@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 import { requireMembre } from "@/core/org";
 import { buildRotatifQr, totpSecondsRemaining } from "@/core/totp";
 import { jourIso, jourSemaineIso, parseDeviceMeta } from "@/core/business";
@@ -15,6 +16,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = new URL(request.url).searchParams.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "pointage");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["EMPLOYE"], user.role);
   if (err) return err;
 

@@ -8,6 +8,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, type JourEleve } from "@/core/school";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const JOURS_HISTORIQUE = 30;
 
@@ -70,6 +71,13 @@ export async function GET(request: Request) {
   const childIds = [...new Set(enfants.map((e) => e.id))];
 
   if (childIds.length === 0) return jsonOk({ enfants: [] });
+  // Module « Présence & scans » — le journal parental est issu des scans.
+  const journalOrgId = orgIdFilter ?? enfants[0]?.organisationId;
+  if (journalOrgId) {
+    const moduleError = await requireModule(organisationOrgKey(journalOrgId), "presence");
+    if (moduleError) return moduleError;
+  }
+
 
   const [scans, absences] = await Promise.all([
     db.scans.findMany({

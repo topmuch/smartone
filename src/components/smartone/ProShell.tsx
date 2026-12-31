@@ -19,20 +19,20 @@ import { SmartOneLogo } from "@/components/smartone/Logo";
 import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { ThemeToggle } from "@/components/smartone/ThemeToggle";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
+type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; moduleKey?: string; anyOf?: string[] };
 
 const SCHOOL_NAV: NavItem[] = [
   { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/school/eleves", label: "Élèves & classes", icon: Users },
-  { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils },
+  { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"] },
   { href: "/school/horaires", label: "Horaires & alertes", icon: Clock },
   { href: "/school/vigile", label: "Scanner (vigile)", icon: ScanLine },
 ];
 
 const BUSINESS_NAV: NavItem[] = [
   { href: "/business", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
-  { href: "/business/employes", label: "Employés & boutiques", icon: Users },
-  { href: "/business/paie", label: "Paie du mois", icon: ReceiptText },
+  { href: "/business/employes", label: "Employés & boutiques", icon: Users, moduleKey: "employes" },
+  { href: "/business/paie", label: "Paie du mois", icon: ReceiptText, moduleKey: "paie" },
 ];
 
 const PRODUCTS = {
@@ -62,15 +62,24 @@ function isActive(pathname: string, item: NavItem) {
 export function ProShell({
   product,
   userName,
+  moduleStates,
   children,
 }: {
   product: keyof typeof PRODUCTS;
   userName: string;
+  /** Modules actifs de l'organisation — le menu n'affiche que les modules actifs. */
+  moduleStates?: Record<string, boolean>;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const conf = PRODUCTS[product];
   const ProductIcon = conf.icon;
+  const visibleNav = conf.nav.filter((item) => {
+    if (!moduleStates) return true;
+    if (item.anyOf?.length) return item.anyOf.some((k) => moduleStates[k] !== false);
+    if (!item.moduleKey) return true;
+    return moduleStates[item.moduleKey] !== false;
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -90,7 +99,7 @@ export function ProShell({
           </div>
         </div>
         <nav aria-label={`Navigation ${conf.label}`} className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {conf.nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item);
             return (
@@ -125,7 +134,7 @@ export function ProShell({
           </div>
         </div>
         <nav aria-label={`Navigation ${conf.label}`} className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
-          {conf.nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item);
             return (

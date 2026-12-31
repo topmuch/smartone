@@ -8,20 +8,26 @@ import { cn } from "@/lib/utils";
 const NAV_LINKS = [
   { href: "/guard", label: "Scanner", icon: ScanLine, exact: true },
   { href: "/guard/visiteurs", label: "Visiteurs", icon: BookUser, exact: false },
-  { href: "/guard/plate", label: "Plaques", icon: Car, exact: false },
-  { href: "/guard/expected", label: "Attendus", icon: ClipboardList, exact: false },
-  { href: "/guard/sos", label: "SOS", icon: ShieldAlert, exact: false },
+  { href: "/guard/plate", label: "Plaques", icon: Car, exact: false, moduleKey: "securite" },
+  { href: "/guard/expected", label: "Attendus", icon: ClipboardList, exact: false, moduleKey: "invitations" },
+  { href: "/guard/sos", label: "SOS", icon: ShieldAlert, exact: false, moduleKey: "sos" },
   { href: "/guard/history", label: "Historique", icon: History, exact: false },
 ] as const;
 
-/** Navigation horizontale de la guérite (états actifs émeraude/ambre sur fond sombre). */
-export function GuardNav() {
+/** Navigation horizontale de la guérite (états actifs émeraude/ambre sur fond sombre).
+ *  Filtrée par les modules actifs de la résidence : SOS (critique) reste toujours
+ *  affiché ; « Plaques » suit la Sécurité avancée, « Attendus » les Invitations. */
+export function GuardNav({ moduleStates }: { moduleStates?: Record<string, boolean> }) {
   const pathname = usePathname();
+  const visible = NAV_LINKS.filter((link) => {
+    if (!moduleStates || !("moduleKey" in link) || !link.moduleKey) return true;
+    return moduleStates[link.moduleKey] !== false;
+  });
 
   return (
     <nav aria-label="Navigation guérite" className="border-t border-white/10">
-      <ul className="mx-auto grid w-full max-w-2xl grid-cols-6 px-1">
-        {NAV_LINKS.map((link) => {
+      <ul className={cn("mx-auto grid w-full max-w-2xl px-1", visible.length === 6 ? "grid-cols-6" : visible.length === 5 ? "grid-cols-5" : "grid-cols-4")}>
+        {visible.map((link) => {
           const active = link.exact ? pathname === link.href : pathname.startsWith(link.href);
           const Icon = link.icon;
           return (

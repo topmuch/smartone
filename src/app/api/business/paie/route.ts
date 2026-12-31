@@ -14,6 +14,7 @@ import { requireMembre } from "@/core/org";
 import { buildPdf, formatFcfa, type PdfLine } from "@/lib/pdf";
 import { jourIso, LABELS_INDISPONIBILITE, parseDeviceMeta } from "@/core/business";
 import { formatNomPropre } from "@/lib/utils";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const MOIS_RE = /^\d{4}-\d{2}$/;
 
@@ -48,6 +49,8 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const orgId = params.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "paie");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON"], user.role);
   if (err) return err;
 
@@ -105,6 +108,8 @@ export async function POST(request: Request) {
   if (error) return error;
   const orgId = new URL(request.url).searchParams.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "paie");
+  if (moduleError) return moduleError;
   const { error: err, membre } = await requireMembre(orgId, user.id, ["PATRON"], user.role);
   if (err) return err;
 

@@ -4,6 +4,7 @@ import { resolveResidentMemberships } from "../../access";
 import { STAFF_TYPE_LABELS, STAFF_TYPES } from "@/lib/constants";
 import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { dateStr } from "@/lib/amenities";
+import { requireResidentModule } from "@/core/modules";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,8 @@ function fenetre(h: number, m: number) {
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);
@@ -177,6 +180,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);
@@ -278,6 +283,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);

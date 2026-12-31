@@ -10,6 +10,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { requireMembre } from "@/core/org";
 import { AUDIO_MAX_SEC, saveAudio } from "@/core/school";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 /** Enfants de l'utilisateur dans une école (via Tuteur.userId). */
 async function mesEnfants(orgId: string, userId: string) {
@@ -42,6 +43,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = new URL(request.url).searchParams.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "boite_vocale");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PARENT"], user.role);
   if (err) return err;
 
@@ -130,6 +133,8 @@ export async function POST(request: Request) {
   if (!orgId || !messageId || !action) return jsonError("orgId, messageId et action requis", 400);
   const { error: err } = await requireMembre(orgId, user.id, ["PARENT"], user.role);
   if (err) return err;
+  const moduleError = await requireModule(organisationOrgKey(orgId), "boite_vocale");
+  if (moduleError) return moduleError;
 
   const message = await messageVisiblePour(orgId, user.id, messageId);
   if (!message) return jsonError("Message introuvable ou non visible pour vous", 404);

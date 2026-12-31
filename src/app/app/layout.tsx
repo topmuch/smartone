@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getOrgModuleStates } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import PushRegistrar from "@/components/smartone/PushRegistrar";
@@ -23,6 +25,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!main) redirect("/onboarding");
 
   const residence = main.logement.residence;
+
+  // Modules activés pour CETTE résidence — pilotés par le SuperAdmin.
+  const moduleStates = await getOrgModuleStates(residenceOrgKey(residence.id), "CITE");
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -49,7 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-4">{children}</main>
 
-      <BottomNav />
+      <BottomNav moduleStates={moduleStates} />
       <PushRegistrar />
     </div>
   );

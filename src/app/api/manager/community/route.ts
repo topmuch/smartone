@@ -1,10 +1,13 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { requireResidenceModule } from "@/core/modules";
 
 /** GET /api/manager/community — sondages de la résidence du syndic (résultats par logement). */
 export async function GET() {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "communaute");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   const polls = await db.sondage.findMany({

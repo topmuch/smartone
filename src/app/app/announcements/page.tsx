@@ -5,10 +5,13 @@ import { db } from "@/lib/db";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
+import { guardResidentModulePage } from "@/core/modules";
 
 export default async function AnnouncementsPage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
   if (!user) redirect("/login?next=/app");
+  const moduleBlocked = await guardResidentModulePage(user.id, "annonces", "Annonces du syndic");
+  if (moduleBlocked) return moduleBlocked;
 
   const memberships = await db.logementMember.findMany({
     where: { userId: user.id },

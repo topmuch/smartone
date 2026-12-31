@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { Building2, ShieldAlert } from "lucide-react";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getOrgModuleStates } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { Card, CardContent } from "@/components/ui/card";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
@@ -22,6 +24,9 @@ export default async function GuardLayout({ children }: Readonly<{ children: Rea
         select: { id: true, name: true, neighborhood: true },
       })
     : null;
+
+  // Modules activés pour la résidence de la guérite (SOS critique toujours actif).
+  const moduleStates = residence ? await getOrgModuleStates(residenceOrgKey(residence.id), "CITE") : undefined;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -50,7 +55,7 @@ export default async function GuardLayout({ children }: Readonly<{ children: Rea
             </div>
           </div>
         </div>
-        {residence ? <GuardNav /> : null}
+        {residence ? <GuardNav moduleStates={moduleStates} /> : null}
       </header>
 
       {residence ? (

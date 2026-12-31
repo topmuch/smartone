@@ -4,11 +4,14 @@ import { resolveResidentMemberships } from "../../../access";
 import { STAFF_TYPE_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/utils";
 import { buildPdf, type PdfLine } from "@/lib/pdf";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/staff/[id]/export?month=YYYY-MM — historique des heures en PDF (base salaire). */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "personnel");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const memberships = await resolveResidentMemberships(user.id);

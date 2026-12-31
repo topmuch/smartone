@@ -1,11 +1,14 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/announcements — annonces de la résidence du résident (épinglées d'abord). */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "annonces");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const membership = memberships[0];

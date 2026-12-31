@@ -10,6 +10,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 function str(value: unknown, max = 120): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const orgId = params.get("orgId");
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "bus");
+  if (moduleError) return moduleError;
   // GARDIEN : lecture seule (sélecteur du poste vigile) — écritures réservées DIRECTEUR.
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR", "GARDIEN"], user.role);
   if (err) return err;
@@ -77,6 +80,8 @@ export async function POST(request: Request) {
   const orgId = typeof body?.orgId === "string" ? body.orgId : "";
   const action = str(body?.action, 30);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "bus");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
   if (err) return err;
 

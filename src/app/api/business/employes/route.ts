@@ -11,6 +11,7 @@ import { newTotpSecret } from "@/core/totp";
 import { resolveOrCreateAccount } from "@/core/credentials";
 import { jourIso, jourSemaineIso, LABELS_INDISPONIBILITE, presencesDuJour, SALARY_TYPES } from "@/core/business";
 import { formatNomPropre, normalizePhone } from "@/lib/utils";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 function orgIdFrom(request: Request): string | null {
   return new URL(request.url).searchParams.get("orgId");
@@ -54,6 +55,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -131,6 +134,8 @@ export async function POST(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -228,6 +233,8 @@ export async function PATCH(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 

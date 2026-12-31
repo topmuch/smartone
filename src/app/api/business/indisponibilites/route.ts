@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { LABELS_INDISPONIBILITE, TYPES_INDISPONIBILITE } from "@/core/business";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -23,6 +24,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "conges");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -62,6 +65,8 @@ export async function POST(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "conges");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -114,6 +119,8 @@ export async function DELETE(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "conges");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 

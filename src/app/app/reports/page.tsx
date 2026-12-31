@@ -2,10 +2,13 @@ import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import ReportsClient from "./reports-client";
+import { guardResidentModulePage } from "@/core/modules";
 
 export default async function ReportsPage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
   if (!user) redirect("/login?next=/app");
+  const moduleBlocked = await guardResidentModulePage(user.id, "signalements", "Signalements");
+  if (moduleBlocked) return moduleBlocked;
 
   const reports = await db.report.findMany({
     where: { authorId: user.id },

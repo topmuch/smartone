@@ -1,5 +1,6 @@
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { createReservationWithRules } from "@/lib/booking";
+import { requireResidentModule } from "@/core/modules";
 
 /** POST /api/app/espaces/book — réserver un créneau (ou rejoindre la liste d'attente si complet).
  *  La logique métier complète (pénalité 48h, max 2 actives, capacité, liste d'attente) est
@@ -7,6 +8,8 @@ import { createReservationWithRules } from "@/lib/booking";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "espaces");
+  if (moduleError) return moduleError;
 
   let body: { espaceId?: string; date?: string; startMin?: number };
   try {

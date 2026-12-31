@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
+import { requireResidentModule } from "@/core/modules";
 
 async function resolveLogementFor(userId: string) {
   const memberships = await resolveResidentMemberships(userId);
@@ -11,6 +12,8 @@ async function resolveLogementFor(userId: string) {
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "courses");
+  if (moduleError) return moduleError;
 
   const membership = await resolveLogementFor(user.id);
   if (!membership) {
@@ -28,6 +31,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "courses");
+  if (moduleError) return moduleError;
 
   const membership = await resolveLogementFor(user.id);
   if (!membership) {
@@ -57,6 +62,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "courses");
+  if (moduleError) return moduleError;
 
   const membership = await resolveLogementFor(user.id);
   if (!membership) {
@@ -89,6 +96,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "courses");
+  if (moduleError) return moduleError;
 
   const membership = await resolveLogementFor(user.id);
   if (!membership) {

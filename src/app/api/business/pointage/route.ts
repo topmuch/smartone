@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { processPointage } from "@/core/business";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const MAX_SELFIE_CHARS = 700_000; // ~500 Ko en base64 (le client compresse à ~320 px / 0.6)
 
@@ -21,6 +22,8 @@ export async function POST(request: Request) {
     typeof body?.orgId === "string" && body.orgId ? body.orgId : new URL(request.url).searchParams.get("orgId") ?? "";
   const uniteId = typeof body?.uniteId === "string" ? body.uniteId : "";
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "pointage");
+  if (moduleError) return moduleError;
   if (!uniteId) return jsonError("Sélectionnez la boutique où vous pointer", 400);
 
   const { error: err } = await requireMembre(orgId, user.id, ["EMPLOYE"], user.role);

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/marketplace/recurrentes — créer une commande récurrente
@@ -11,6 +12,8 @@ import { resolveResidentMemberships } from "../../access";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
 
   let body: { boutiqueId?: string; items?: { produitId: string; qty: number }[]; heure?: number; jours?: number[] };
   try {
@@ -87,6 +90,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
   let body: { id?: string; active?: boolean };
   try {
     body = await request.json();
@@ -110,6 +115,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
   let body: { id?: string };
   try {
     body = await request.json();

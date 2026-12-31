@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
 import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
+import { isModuleActive } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { FACTURE_TYPE_LABELS } from "@/lib/constants";
 import { dateStr, minutesNow } from "@/lib/amenities";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
@@ -55,6 +57,8 @@ async function reminderReservations(now: Date) {
   });
   for (const r of reservations) {
     if (r.startMin - 30 <= nowMin && nowMin < r.startMin) {
+      // Module « Espaces communs » désactivé → plus de rappel (données intactes).
+      if (!(await isModuleActive(residenceOrgKey(r.espace.residenceId), "espaces"))) continue;
       await db.reservation.update({ where: { id: r.id }, data: { reminderSent: true } });
       await notifyUsers({
         userIds: await memberUserIdsOfLogement(r.logementId),
@@ -74,6 +78,8 @@ async function relancesFactures(now: Date) {
     include: { logement: true },
   });
   for (const f of unpaid) {
+    // Module « Factures & charges » désactivé → plus de relances (factures conservées).
+    if (!(await isModuleActive(residenceOrgKey(f.residenceId), "factures"))) continue;
     const diffDays = Math.floor(
       (new Date(`${f.dateEcheance.toISOString().slice(0, 10)}T00:00:00Z`).getTime() -
         new Date(`${today}T00:00:00Z`).getTime()) / 86_400_000
@@ -121,6 +127,11 @@ async function expireClassifieds(now: Date) {
     include: { logement: true },
   });
   for (const c of expired) {
+    // Module « Petites annonces » désactivé → expiration silencieuse (données conservées).
+    if (!(await isModuleActive(residenceOrgKey(c.residenceId), "classifieds"))) {
+      await db.classified.update({ where: { id: c.id }, data: { statut: "EXPIRED" } });
+      continue;
+    }
     await db.classified.update({ where: { id: c.id }, data: { statut: "EXPIRED" } });
     await notifyUsers({
       userIds: await memberUserIdsOfLogement(c.logementId),
@@ -142,6 +153,8 @@ async function staffOvertimeCheck(now: Date) {
     const assignment = h.staff.assignments.find((a) => a.logementId === h.logementId);
     const endHour = assignment?.endHour ?? 18;
     if (nowHour > endHour + 0.75) {
+      // Module « Personnel de maison » désactivé → plus d'alerte horaire.
+      if (!(await isModuleActive(residenceOrgKey(h.logement.residenceId), "personnel"))) continue;
       await db.staffHoraire.update({ where: { id: h.id }, data: { notified: true } });
       await notifyUsers({
         userIds: await memberUserIdsOfLogement(h.logementId),
@@ -160,6 +173,8 @@ async function processRecurringCommandes(now: Date) {
     include: { logement: true, boutique: true },
   });
   for (const r of due) {
+    // Module « Marketplace » désactivé → commandes récurrentes en pause.
+    if (!(await isModuleActive(residenceOrgKey(r.logement.residenceId), "marketplace"))) continue;
     // Marque d'abord le prochain run pour éviter les doublons en cas d'erreur métier
     const nextRunAt = nextRunFor(r.jours, r.heure, now);
     await db.commandeRecurrente.update({ where: { id: r.id }, data: { nextRunAt } });
@@ -221,6 +236,9 @@ async function unknownVehicleCheck(now: Date) {
     take: 20,
   });
   for (const alerte of alerts) {
+    // Module « Sécurité avancée » désactivé → alerte véhicule en pause (SOS et
+    // visiteurs refusés, eux, restent toujours notifiés — alertes critiques).
+    if (!(await isModuleActive(residenceOrgKey(alerte.residenceId), "securite"))) continue;
     await db.securiteEvenement.update({
       where: { id: alerte.id },
       data: { detail: `${alerte.detail ?? ""} [2h-notifiée]` },
@@ -241,6 +259,11 @@ async function sejourLifecycle(now: Date) {
 
   const starting = await db.sejour.findMany({ where: { statut: "A_VENIR", startDate: { lte: today } }, include: { logement: true } });
   for (const s of starting) {
+    // Module « Locations » désactivé → cycle de séjour silencieux.
+    if (!(await isModuleActive(residenceOrgKey(s.logement.residenceId), "locations"))) {
+      await db.sejour.update({ where: { id: s.id }, data: { statut: "EN_COURS" } });
+      continue;
+    }
     await db.sejour.update({ where: { id: s.id }, data: { statut: "EN_COURS" } });
     await notifyUsers({
       userIds: [s.ownerUserId],

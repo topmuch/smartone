@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { notifyUsers } from "@/lib/notify";
 import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
+import { requireResidentModule } from "@/core/modules";
 
 async function getAuthorizedDemande(id: string, userId: string) {
   const memberships = await resolveResidentMemberships(userId);
@@ -19,6 +20,8 @@ async function getAuthorizedDemande(id: string, userId: string) {
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "conciergerie");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   const demande = await getAuthorizedDemande(id, user.id);
@@ -56,6 +59,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "conciergerie");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { content?: string };
@@ -94,6 +99,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "conciergerie");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { action?: string; moyen?: string };

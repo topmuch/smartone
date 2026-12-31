@@ -2,11 +2,14 @@ import { db } from "@/lib/db";
 import { jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { runSweep } from "@/lib/sweep";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/community — événements à venir + groupes + sondages (résultats agrégés). */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
 
   await runSweep().catch(() => undefined);
 

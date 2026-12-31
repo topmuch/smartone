@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../../../access";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/community/polls/[id]/vote — voter par logement
@@ -9,6 +10,8 @@ import { resolveResidentMemberships } from "../../../../access";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { optionIndex?: number };

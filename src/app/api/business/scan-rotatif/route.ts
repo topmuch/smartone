@@ -11,6 +11,7 @@ import { requireMembre } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
 import { parseRotatifQr, verifyRotatifQr } from "@/core/totp";
 import { processPointage, type PointageResult } from "@/core/business";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 const MAX_SELFIE_CHARS = 700_000;
 
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
   const uniteId = typeof body?.uniteId === "string" ? body.uniteId : "";
   const code = typeof body?.code === "string" ? body.code.trim() : "";
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "pointage");
+  if (moduleError) return moduleError;
   if (!uniteId) return jsonError("uniteId (boutique de la pointeuse) requis", 400);
   if (!code) return jsonError("Code QR manquant", 400);
 

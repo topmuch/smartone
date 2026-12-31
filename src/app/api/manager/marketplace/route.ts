@@ -1,11 +1,14 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
+import { requireResidenceModule } from "@/core/modules";
 
 /** GET /api/manager/marketplace — boutiques (avec produits), commandes récentes, commissions encaissées. */
 export async function GET() {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "marketplace");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   const [boutiques, commandes] = await Promise.all([
@@ -72,6 +75,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "marketplace");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: Record<string, unknown>;
@@ -148,6 +153,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "marketplace");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: Record<string, unknown>;
@@ -177,6 +184,8 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const { user, error } = await requireApiUser(["MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidenceModule(user.residenceId, "marketplace");
+  if (moduleError) return moduleError;
   if (!user.residenceId) return jsonError("Aucune résidence rattachée à votre compte.", 400);
 
   let body: Record<string, unknown>;

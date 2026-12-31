@@ -110,7 +110,12 @@ function etatDuJourLabel(enfant: EnfantDto): string {
   return "Pas encore arrivé à l'école";
 }
 
-export default function ParentClient({ userName }: { userName: string }) {
+export default function ParentClient({ userName, moduleStates }: { userName: string; moduleStates?: Record<string, boolean> }) {
+  const mod = (key: string, fallback = true) => moduleStates ? moduleStates[key] !== false : fallback;
+  const modPresence = mod("presence");
+  const modPrevenir = mod("prevenir");
+  const modBoiteVocale = mod("boite_vocale");
+  const modSortie = mod("sortie_autonome");
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [orgs, setOrgs] = useState<SchoolOrg[]>([]);
@@ -640,6 +645,7 @@ export default function ParentClient({ userName }: { userName: string }) {
                     <span className="ml-1 text-xs font-medium text-muted-foreground">{enfant.classeName}</span>
                   </span>
                 </span>
+                {modPrevenir && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -653,9 +659,11 @@ export default function ParentClient({ userName }: { userName: string }) {
                   <CalendarX2 className="size-4" aria-hidden="true" />
                   Absence
                 </Button>
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              {modPresence && (
               <div
                 className={cn(
                   "rounded-xl border p-3 text-sm font-semibold",
@@ -673,8 +681,10 @@ export default function ParentClient({ userName }: { userName: string }) {
                   <span className="block text-xs font-normal">Motif déclaré : {enfant.today.motifAbsence}</span>
                 ) : null}
               </div>
+              )}
 
-              {/* Sortie autonome — activable UNIQUEMENT par les parents */}
+              {/* Sortie autonome — activable UNIQUEMENT par les parents (module « sortie_autonome ») */}
+              {modSortie && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-sm font-semibold">
@@ -695,6 +705,7 @@ export default function ParentClient({ userName }: { userName: string }) {
                   aria-label={`Sortie autonome de ${enfant.firstName}`}
                 />
               </div>
+              )}
 
               <details className="rounded-xl border p-3">
                 <summary className="cursor-pointer text-sm font-semibold">
@@ -733,7 +744,8 @@ export default function ParentClient({ userName }: { userName: string }) {
         ))
       )}
 
-      {/* Boîte vocale */}
+      {/* Boîte vocale (module « boite_vocale ») */}
+      {modBoiteVocale && (
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -803,6 +815,7 @@ export default function ParentClient({ userName }: { userName: string }) {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Dialog déclaration d'absence */}
       <Dialog open={absenceOpen} onOpenChange={setAbsenceOpen}>

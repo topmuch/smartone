@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { getAuthorizedUser, getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getOrgModuleStates } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { presenceOfMembers, presenceOfStaffForLogement } from "@/lib/scan";
 import { runSweep } from "@/lib/sweep";
 import { morningSummaryFor } from "@/lib/assistant";
@@ -46,25 +48,37 @@ import { Button } from "@/components/ui/button";
 import { MEMBER_TYPE_LABELS, REPORT_STATUS_LABELS, STAFF_TYPE_LABELS } from "@/lib/constants";
 import { cn, formatDate, formatDateTime, formatTime, googleMapsUrl, timeAgo } from "@/lib/utils";
 
-const QUICK_ACTIONS = [
-  { href: "/app/invite", label: "Inviter", icon: QrCode },
-  { href: "/app/reports", label: "Signaler", icon: Camera },
-  { href: "/app/shopping", label: "Courses", icon: ShoppingCart },
+const QUICK_ACTIONS: { href: string; label: string; icon: typeof QrCode; moduleKey?: string }[] = [
+  { href: "/app/invite", label: "Inviter", icon: QrCode, moduleKey: "invitations" },
+  { href: "/app/reports", label: "Signaler", icon: Camera, moduleKey: "signalements" },
+  { href: "/app/shopping", label: "Courses", icon: ShoppingCart, moduleKey: "courses" },
   { href: "/app/services", label: "Services", icon: Wrench },
-] as const;
+];
 
-// Point 5 : 6 tuiles en avant sur l'accueil — tout le reste (Marketplace,
-// Locations, Cours à domicile, Conciergerie, Petites annonces, Communauté,
-// Espaces communs, Maison intelligente, Sécurité avancée, Assistant IA)
-// vit dans l'onglet Services.
-const MODULES = [
-  { href: "/app/invite", label: "Inviter", desc: "QR visiteur + WhatsApp", icon: QrCode },
-  { href: "/app/staff", label: "Mon personnel", desc: "Cartes QR permanentes", icon: UserRoundCheck },
-  { href: "/app/invoices", label: "Mes factures", desc: "Charges, eau, électricité", icon: ReceiptText },
-  { href: "/app/announcements", label: "Annonces", desc: "Informations du syndic", icon: Megaphone },
-  { href: "/app/reports", label: "Signaler", desc: "Un problème ? Photo + suivi", icon: Camera },
-  { href: "#sos", label: "SOS", desc: "Alerte immédiate guérite + secours", icon: ShieldAlert },
-] as const;
+// Modules pilotés par le SuperAdmin — chacun disparaît des menus et écrans
+// de la résidence si le SuperAdmin le désactive (données conservées).
+const MODULES: { href: string; label: string; desc: string; icon: typeof QrCode; moduleKey?: string }[] = [
+  { href: "/app/invite", label: "Inviter", desc: "QR visiteur + WhatsApp", icon: QrCode, moduleKey: "invitations" },
+  { href: "/app/staff", label: "Mon personnel", desc: "Cartes QR permanentes", icon: UserRoundCheck, moduleKey: "personnel" },
+  { href: "/app/invoices", label: "Mes factures", desc: "Charges, eau, électricité", icon: ReceiptText, moduleKey: "factures" },
+  { href: "/app/announcements", label: "Annonces", desc: "Informations du syndic", icon: Megaphone, moduleKey: "annonces" },
+  { href: "/app/reports", label: "Signaler", desc: "Un problème ? Photo + suivi", icon: Camera, moduleKey: "signalements" },
+  { href: "#sos", label: "SOS", desc: "Alerte immédiate guérite + secours", icon: ShieldAlert, moduleKey: "sos" },
+];
+
+// Modules de quartier & services — restaurés sur l'accueil (étaient relégués
+// dans l'onglet Services), chacun activable/désactivable par organisation.
+const MODULES_QUARTIER: { href: string; label: string; desc: string; icon: typeof Store; moduleKey?: string }[] = [
+  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store, moduleKey: "marketplace" },
+  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound, moduleKey: "locations" },
+  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap, moduleKey: "cours" },
+  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown, moduleKey: "conciergerie" },
+  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays, moduleKey: "communaute" },
+  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2, moduleKey: "espaces" },
+  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: Home, moduleKey: "maison" },
+  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Wrench, moduleKey: "classifieds" },
+  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, événements de sécurité", icon: ShieldCheck, moduleKey: "securite" },
+];
 
 export default async function AccueilPage() {
   // Contextes étanches : /app est l'espace RÉSIDENT (cité). Les autres rôles
@@ -93,6 +107,23 @@ export default async function AccueilPage() {
   }
   const { logement } = main;
   const residence = logement.residence;
+
+  // Modules activés pour CETTE résidence (pilotés par le SuperAdmin) —
+  // menus filtrés serveur : un module activé apparaît à la prochaine ouverture
+  // d'écran, sans réinstallation ni déconnexion.
+  const moduleStates = await getOrgModuleStates(residenceOrgKey(residence.id), "CITE");
+  const quickActions = QUICK_ACTIONS.filter((a) => {
+    const k = a.moduleKey;
+    return !k || moduleStates[k] !== false;
+  });
+  const visibleModules = MODULES.filter((m) => {
+    const k = m.moduleKey;
+    return !k || moduleStates[k] !== false;
+  });
+  const visibleQuartier = MODULES_QUARTIER.filter((m) => {
+    const k = m.moduleKey;
+    return !k || moduleStates[k] !== false;
+  });
 
   // Lien de changement d'espace (école / commerce) si le compte est multi-produits.
   const hasOtherSpaces = await hasOtherProductContexts(user.id);
@@ -228,8 +259,8 @@ export default async function AccueilPage() {
       )}
 
       {/* Actions rapides */}
-      <section aria-label="Actions rapides" className="grid grid-cols-4 gap-3">
-        {QUICK_ACTIONS.map((action) => {
+      <section aria-label="Actions rapides" className={cn("grid gap-3", quickActions.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+        {quickActions.map((action) => {
           const Icon = action.icon;
           return (
             <Link
@@ -304,11 +335,11 @@ export default async function AccueilPage() {
         </p>
       </section>
 
-      {/* Services & vie de résidence — 6 tuiles en avant (point 5) */}
+      {/* Services & vie de résidence — tuiles filtrées par modules activés */}
       <section aria-label="Services de la résidence">
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Vie de résidence</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {MODULES.map((m) => {
+          {visibleModules.map((m) => {
             const Icon = m.icon;
             const isAnchor = m.href.startsWith("#");
             const inner = (
@@ -339,17 +370,42 @@ export default async function AccueilPage() {
             );
           })}
         </div>
-        <p className="mt-2 text-center text-[11px] text-muted-foreground">
-          Marketplace, locations, cours, conciergerie, communauté, espaces communs, maison intelligente… dans l&apos;onglet{" "}
-          <Link href="/app/services" className="font-semibold text-emerald-700 underline underline-offset-2">
-            Services
-          </Link>
-          .
-        </p>
       </section>
 
-      {/* Résumé du matin — Assistant IA */}
-      {morningSummary && (
+      {/* Modules de quartier — restaurés sur l'accueil, filtrés par modules activés */}
+      {visibleQuartier.length > 0 && (
+        <section aria-label="Services du quartier">
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Services du quartier</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {visibleQuartier.map((m) => {
+              const Icon = m.icon;
+              return (
+                <Link
+                  key={m.href}
+                  href={m.href}
+                  className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-muted"
+                >
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="text-sm font-semibold leading-tight">{m.label}</span>
+                  <span className="text-[11px] leading-tight text-muted-foreground">{m.desc}</span>
+                </Link>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-center text-[11px] text-muted-foreground">
+            Artisans, médecins et pharmacies de garde dans l&apos;onglet{" "}
+            <Link href="/app/services" className="font-semibold text-emerald-700 underline underline-offset-2">
+              Services
+            </Link>
+            .
+          </p>
+        </section>
+      )}
+
+      {/* Résumé du matin — Assistant IA (module « assistant ») */}
+      {morningSummary && moduleStates.assistant !== false && (
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4" aria-label="Résumé du matin">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -425,7 +481,8 @@ export default async function AccueilPage() {
         </CardContent>
       </Card>
 
-      {/* Annonces */}
+      {/* Annonces (module « annonces ») */}
+      {moduleStates.annonces !== false && (
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
           <div>
@@ -451,8 +508,10 @@ export default async function AccueilPage() {
           ))}
         </CardContent>
       </Card>
+      )}
 
-      {/* Mes signalements */}
+      {/* Mes signalements (module « signalements ») */}
+      {moduleStates.signalements !== false && (
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
           <div>
@@ -483,6 +542,7 @@ export default async function AccueilPage() {
           ))}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

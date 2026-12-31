@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { parseBoutiqueDetails } from "@/core/geofence";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 import {
   jourIso,
   jourSemaineIso,
@@ -35,6 +36,8 @@ export async function GET(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -93,6 +96,8 @@ export async function POST(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON", "MANAGER"], user.role);
   if (err) return err;
 
@@ -130,6 +135,8 @@ export async function PATCH(request: Request) {
   if (error) return error;
   const orgId = orgIdFrom(request);
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "employes");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["PATRON"], user.role);
   if (err) return err;
 

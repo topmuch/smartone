@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { getOrgModuleStates } from "@/core/modules";
+import { residenceOrgKey } from "@/core/modules-catalog";
 import { currentDutyPeriod, pickDutyPharmacy } from "../duty-pharmacy";
 import ServicesClient from "./services-client";
 
@@ -12,6 +14,17 @@ function localDateISO(d: Date): string {
 export default async function ServicesPage() {
   const user = await getAuthorizedUser(["RESIDENT"]);
   if (!user) redirect("/login?next=/app");
+
+  // Résidence principale du résident → modules activés (l'onglet Services
+  // n'affiche que les modules actifs de CETTE résidence).
+  const firstMembership = await db.logementMember.findFirst({
+    where: { userId: user.id },
+    include: { logement: { select: { residenceId: true } } },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  });
+  const moduleStates = firstMembership
+    ? await getOrgModuleStates(residenceOrgKey(firstMembership.logement.residenceId), "CITE")
+    : {};
 
   const services = await db.service.findMany({
     orderBy: [{ rating: "desc" }, { name: "asc" }],
@@ -43,6 +56,7 @@ export default async function ServicesPage() {
         verified: s.verified,
       }))}
       dutyPharmacyId={duty?.id ?? null}
+      moduleStates={moduleStates}
     />
   );
 }

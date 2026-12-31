@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { CLASSIFIED_CATEGORY_LABELS, CLASSIFIED_CATEGORIES } from "@/lib/constants";
 import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_CHARS = 700_000;
@@ -12,6 +13,8 @@ const EXPIRY_DAYS = 14;
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "classifieds");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   if (memberships.length === 0) return jsonOk({ classifieds: [] });
@@ -54,6 +57,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "classifieds");
+  if (moduleError) return moduleError;
 
   let body: { categorie?: string; titre?: string; description?: string; prix?: number | null; photos?: string[]; logementId?: string };
   try {

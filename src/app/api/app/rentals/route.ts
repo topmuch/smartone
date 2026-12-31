@@ -3,11 +3,14 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { qrDataUrl, invitationQrPayload } from "@/lib/qr";
 import { runSweep } from "@/lib/sweep";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/rentals — mes séjours locatifs (propriétaire) avec QR d'accès temporaire. */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "locations");
+  if (moduleError) return moduleError;
 
   // Planificateur : passage EN_COURS / TERMINE + révocation des QR expirés
   await runSweep().catch(() => undefined);
@@ -64,6 +67,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "locations");
+  if (moduleError) return moduleError;
 
   let body: {
     locataireName?: string;
@@ -144,6 +149,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "locations");
+  if (moduleError) return moduleError;
 
   let body: {
     id?: string;

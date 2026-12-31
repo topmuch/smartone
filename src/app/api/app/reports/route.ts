@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers, staffUserIdsOfResidence } from "@/lib/notify";
 import { resolveResidentMemberships } from "../access";
+import { requireResidentModule } from "@/core/modules";
 
 const MAX_PHOTO_LENGTH = 500_000;
 
@@ -9,6 +10,8 @@ const MAX_PHOTO_LENGTH = 500_000;
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "signalements");
+  if (moduleError) return moduleError;
 
   const reports = await db.report.findMany({
     where: { authorId: user.id },
@@ -33,6 +36,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "signalements");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const membership = memberships[0];

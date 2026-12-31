@@ -29,17 +29,17 @@ const NAV_ITEMS = [
   { href: "/manager", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
   { href: "/manager/housings", label: "Logements", icon: DoorOpen, exact: false },
   { href: "/manager/guards", label: "Gardiens", icon: Shield, exact: false },
-  { href: "/manager/announcements", label: "Annonces", icon: Megaphone, exact: false },
-  { href: "/manager/reports", label: "Signalements", icon: ClipboardList, exact: false },
-  { href: "/manager/espaces", label: "Espaces communs", icon: Building2, exact: false },
-  { href: "/manager/factures", label: "Factures & paiements", icon: ReceiptText, exact: false },
-  { href: "/manager/classifieds", label: "Modération", icon: Store, exact: false },
-  { href: "/manager/lessons", label: "Cours à domicile", icon: GraduationCap, exact: false },
-  { href: "/manager/marketplace", label: "Marketplace", icon: ShoppingBag, exact: false },
-  { href: "/manager/community", label: "Communauté", icon: CalendarDays, exact: false },
-  { href: "/manager/security", label: "Sécurité", icon: ShieldAlert, exact: false },
+  { href: "/manager/announcements", label: "Annonces", icon: Megaphone, exact: false, moduleKey: "annonces" },
+  { href: "/manager/reports", label: "Signalements", icon: ClipboardList, exact: false, moduleKey: "signalements" },
+  { href: "/manager/espaces", label: "Espaces communs", icon: Building2, exact: false, moduleKey: "espaces" },
+  { href: "/manager/factures", label: "Factures & paiements", icon: ReceiptText, exact: false, moduleKey: "factures" },
+  { href: "/manager/classifieds", label: "Modération", icon: Store, exact: false, moduleKey: "classifieds" },
+  { href: "/manager/lessons", label: "Cours à domicile", icon: GraduationCap, exact: false, moduleKey: "cours" },
+  { href: "/manager/marketplace", label: "Marketplace", icon: ShoppingBag, exact: false, moduleKey: "marketplace" },
+  { href: "/manager/community", label: "Communauté", icon: CalendarDays, exact: false, moduleKey: "communaute" },
+  { href: "/manager/security", label: "Sécurité", icon: ShieldAlert, exact: false, moduleKey: "securite" },
   { href: "/manager/main-courante", label: "Main courante", icon: ScrollText, exact: false },
-  { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false },
+  { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false, moduleKey: "sos" },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
 ] as const;
 
@@ -51,14 +51,21 @@ export function ManagerShell({
   residenceName,
   managerName,
   hasResidence,
+  moduleStates,
   children,
 }: {
   residenceName: string | null;
   managerName: string;
   hasResidence: boolean;
+  moduleStates?: Record<string, boolean>;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  // Menu filtré par les modules activés pour LA résidence du syndic.
+  const visible = NAV_ITEMS.filter((item) => {
+    if (!moduleStates || !("moduleKey" in item) || !item.moduleKey) return true;
+    return moduleStates[item.moduleKey] !== false;
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -79,7 +86,7 @@ export function ManagerShell({
           </div>
         </div>
         <nav aria-label="Navigation syndic" className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {NAV_ITEMS.map((item) => {
+          {visible.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item.href, item.exact);
             return (
@@ -116,7 +123,7 @@ export function ManagerShell({
           )}
         </div>
         <nav aria-label="Navigation syndic" className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
-          {NAV_ITEMS.map((item) => {
+          {visible.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item.href, item.exact);
             return (

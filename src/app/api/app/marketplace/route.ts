@@ -3,11 +3,14 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { qrDataUrl, commandeQrPayload } from "@/lib/qr";
 import { runSweep } from "@/lib/sweep";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/marketplace — boutiques + produits + mes commandes + commandes récurrentes. */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
 
   // Planificateur : traite les commandes récurrentes arrivées à échéance + séjours/sécurité
   await runSweep().catch(() => undefined);

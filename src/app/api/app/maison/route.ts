@@ -3,11 +3,14 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { applyDeviceToggle, setModeAbsent } from "@/lib/maison";
 import { presenceOfMembers } from "@/lib/scan";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/maison — état maison en direct : appareils, proposition Mode Absent, derniers événements. */
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "maison");
+  if (moduleError) return moduleError;
 
   const url = new URL(request.url);
   const logementIdParam = url.searchParams.get("logementId");
@@ -64,6 +67,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "maison");
+  if (moduleError) return moduleError;
 
   let body: { action?: string; deviceId?: string; detail?: string; activate?: boolean; logementId?: string };
   try {

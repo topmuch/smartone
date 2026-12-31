@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { generateEvenementToken } from "@/lib/qr";
 import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/community/events — créer un événement de résidence
@@ -11,6 +12,8 @@ import { notifyUsers, allUserIdsOfResidence } from "@/lib/notify";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT", "MANAGER"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "communaute");
+  if (moduleError) return moduleError;
 
   let body: {
     title?: string;

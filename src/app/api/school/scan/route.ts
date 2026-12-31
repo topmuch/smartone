@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre, notifyOrgMembers, parseOrgConfig } from "@/core/org";
 import { appendScan } from "@/core/scan-journal";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 import {
   closeAlerteOnArrivee,
   dakarDateStr,
@@ -108,6 +109,8 @@ export async function POST(request: Request) {
     else return jsonError("Précisez l'organisation (orgId) — plusieurs écoles possibles", 400);
   }
   if (!orgId) return jsonError("orgId requis", 400);
+  const moduleError = await requireModule(organisationOrgKey(orgId), "presence");
+  if (moduleError) return moduleError;
   const { error: err } = await requireMembre(orgId, user.id, ["GARDIEN", "DIRECTEUR"], user.role);
   if (err) return err;
 

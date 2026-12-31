@@ -7,6 +7,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
+import { requireModule, organisationOrgKey } from "@/core/modules";
 
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser([]);
@@ -22,6 +23,11 @@ export async function POST(request: Request) {
 
   const eleve = await db.eleve.findUnique({ where: { id: eleveId } });
   if (!eleve) return jsonError("Élève introuvable", 404);
+
+  // Module « Prévenir l'école » — l'alerte critique non-arrivée reste active,
+  // seul l'écran de déclaration parentale est filtré par le module.
+  const moduleError = await requireModule(organisationOrgKey(eleve.organisationId), "prevenir");
+  if (moduleError) return moduleError;
 
   // Directeur de l'école de l'élève
   const membre = await db.membreOrganisation.findUnique({

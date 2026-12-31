@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../access";
 import { notifyUsers, memberUserIdsOfLogement, staffUserIdsOfResidence } from "@/lib/notify";
 import { createCommande } from "@/lib/marketplace";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/marketplace/orders — créer une commande réelle :
@@ -12,6 +13,8 @@ import { createCommande } from "@/lib/marketplace";
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
 
   let body: {
     boutiqueId?: string;
@@ -75,6 +78,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "marketplace");
+  if (moduleError) return moduleError;
 
   let body: { id?: string; action?: string; moyen?: string };
   try {

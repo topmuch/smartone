@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../../../access";
 import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@/lib/payments";
+import { requireResidentModule } from "@/core/modules";
 
 /**
  * POST /api/app/factures/[id]/pay — initie un paiement mobile RÉEL (Wave Checkout API ou
@@ -11,6 +12,8 @@ import { createCheckout, generatePaymentRef, isMobilePaymentConfigured } from "@
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "factures");
+  if (moduleError) return moduleError;
   const { id } = await params;
 
   let body: { moyen?: string };

@@ -4,11 +4,14 @@ import { resolveResidentMemberships } from "../access";
 import { dateStr, slotDateTime, minutesNow } from "@/lib/amenities";
 import { notifyUsers, memberUserIdsOfLogement } from "@/lib/notify";
 import { CANCEL_FREE_HOURS, PENALTY_HOURS } from "@/lib/constants";
+import { requireResidentModule } from "@/core/modules";
 
 /** GET /api/app/reservations — réservations à venir et passées des logements du résident. */
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "espaces");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const logementIds = memberships.map((m) => m.logementId);
@@ -46,6 +49,8 @@ export async function GET() {
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "espaces");
+  if (moduleError) return moduleError;
 
   let body: { id?: string };
   try {

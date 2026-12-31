@@ -3,6 +3,7 @@ import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { resolveResidentMemberships } from "../access";
 import { CONCIERGE_CATEGORIES } from "@/lib/constants";
 import { notifyUsers, staffUserIdsOfResidence } from "@/lib/notify";
+import { requireResidentModule } from "@/core/modules";
 
 async function premiumResidenceIdOf(user: { id: string }): Promise<{ residenceId: string; plan: string } | null> {
   const memberships = await resolveResidentMemberships(user.id);
@@ -19,6 +20,8 @@ async function premiumResidenceIdOf(user: { id: string }): Promise<{ residenceId
 export async function GET() {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "conciergerie");
+  if (moduleError) return moduleError;
 
   const memberships = await resolveResidentMemberships(user.id);
   const logementIds = memberships.map((m) => m.logementId);
@@ -59,6 +62,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser(["RESIDENT"]);
   if (error) return error;
+  const moduleError = await requireResidentModule(user.id, "conciergerie");
+  if (moduleError) return moduleError;
 
   let body: { category?: string; description?: string };
   try {
