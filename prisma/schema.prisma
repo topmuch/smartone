@@ -451,21 +451,47 @@ model Classified {
 // ═════════════════════════════════════════════════════════════
 
 // Types : NOUNOU | FEMME_DE_MENAGE | CHAUFFEUR | CUISINIER | JARDINIER
+// Une seule source de vérité : le personnel déclaré ici EST la personne vue
+// dans « Ma maison en direct » (sync) — jamais recréé dans les invitations.
 model StaffMember {
-  id              String            @id @default(cuid())
-  residenceId     String
-  ownerLogementId String
-  owner           Logement          @relation("staffOwner", fields: [ownerLogementId], references: [id])
-  name            String
-  phone           String?
-  type            String            @default("FEMME_DE_MENAGE")
-  qrCode          String            @unique
-  active          Boolean           @default(true)
-  createdAt       DateTime          @default(now())
-  assignments     StaffAssignment[]
-  horaires        StaffHoraire[]
+  id                  String            @id @default(cuid())
+  residenceId         String
+  ownerLogementId     String
+  owner               Logement          @relation("staffOwner", fields: [ownerLogementId], references: [id])
+  name                String
+  phone               String?
+  type                String            @default("FEMME_DE_MENAGE")
+  qrCode              String            @unique
+  active              Boolean           @default(true)
+  photo               String? // photo obligatoire à la déclaration (visage vu au vigile)
+  idNumber            String? // pièce d'identité enregistrée, JAMAIS affichée en entier
+  startDate           DateTime? // date de début de service
+  monthlySalary       Float? // salaire mensuel optionnel (FCFA)
+  advancesPaid        Float             @default(0) // avances versées (déduites du récap)
+  recupereEnfant      Boolean           @default(false) // autorisée à récupérer l'enfant à l'école (sync Smart School)
+  whatsappCardSentAt  DateTime? // carte QR envoyée par WhatsApp (auto à la déclaration)
+  whatsappCardStatus  String? // SENT | FAILED | SKIPPED | NONE
+  retiredAt           DateTime? // « Retirer définitivement » : carte révoquée, historique de paie conservé
+  createdAt           DateTime          @default(now())
+  assignments         StaffAssignment[]
+  horaires            StaffHoraire[]
+  exceptions          StaffException[]
 
   @@index([residenceId])
+}
+
+// Jour exceptionnel : autorise un samedi ponctuel (ou un horaire décalé)
+// SANS changer le planning permanent. Une ligne par date.
+model StaffException {
+  id       String      @id @default(cuid())
+  staffId  String
+  staff    StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date     String // YYYY-MM-DD
+  startMin Int // minutes depuis minuit
+  endMin   Int
+  note     String?
+
+  @@unique([staffId, date])
 }
 
 // Rattachement à 1..n logements + planning hebdomadaire autorisé
@@ -478,6 +504,10 @@ model StaffAssignment {
   days       String      @default("1,2,3,4,5") // jours prévus (1 = lundi … 7 = dimanche)
   startHour  Int         @default(8) // heure d'arrivée autorisée
   endHour    Int         @default(18) // heure de sortie autorisée
+  startMinute Int        @default(0) // minutes (horaires précis, ex. 7h30)
+  endMinute   Int        @default(0)
+  toleranceBefore Int    @default(30) // minutes sans alerte avant l'heure prévue
+  toleranceAfter  Int    @default(30) // minutes sans alerte après l'heure de fin
 
   @@unique([staffId, logementId])
 }

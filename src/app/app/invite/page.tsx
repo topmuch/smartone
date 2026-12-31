@@ -56,6 +56,7 @@ export default async function InvitePage() {
         batchId: inv.batchId,
         batchLabel: inv.batchLabel,
         whatsappStatus: inv.whatsappStatus,
+        whatsappSentAt: inv.whatsappSentAt?.toISOString() ?? null,
         note: inv.note,
         logementId: inv.logementId,
         logementName: inv.logement.name,

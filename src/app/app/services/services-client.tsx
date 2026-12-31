@@ -2,16 +2,26 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   BadgeCheck,
   Briefcase,
+  Building2,
   CalendarClock,
+  CalendarDays,
+  Crown,
+  GraduationCap,
   Home as HomeIcon,
+  KeyRound,
   Loader2,
   MapPin,
   Phone,
   Pill,
+  ShieldCheck,
+  Sparkles,
   Star,
+  Store,
+  Tags,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +63,21 @@ export type ServiceRow = {
 
 type Props = { today: string; period: "DAY" | "NIGHT"; services: ServiceRow[]; dutyPharmacyId: string | null };
 
+// Point 5 : les modules secondaires déplacés depuis l'accueil vivent ICI,
+// dans l'onglet Services.
+const MODULES_DEPLACES = [
+  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: HomeIcon },
+  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, SOS V3, alertes", icon: ShieldCheck },
+  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store },
+  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound },
+  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2 },
+  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: Tags },
+  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays },
+  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown },
+  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap },
+  { href: "/app/assistant", label: "Assistant IA", desc: "Chat + vocal FR/Wolof", icon: Sparkles },
+] as const;
+
 async function callApi(url: string, options: RequestInit): Promise<Record<string, unknown>> {
   const res = await fetch(url, options);
   const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -76,6 +101,29 @@ export default function ServicesClient({ today, period, services, dutyPharmacyId
           Artisans vérifiés, médecins, commerces et pharmacies de garde autour de vous.
         </p>
       </div>
+
+      {/* Point 5 : modules déplacés de l'accueil — un accès unique depuis Services */}
+      <section aria-label="Services de la résidence">
+        <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Services de la résidence</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {MODULES_DEPLACES.map((m) => {
+            const Icon = m.icon;
+            return (
+              <Link
+                key={m.href}
+                href={m.href}
+                className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-muted"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="text-sm font-semibold leading-tight">{m.label}</span>
+                <span className="text-[11px] leading-tight text-muted-foreground">{m.desc}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
       <Tabs defaultValue="artisans">
         <TabsList className="grid h-auto w-full grid-cols-4">

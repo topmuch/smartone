@@ -246,7 +246,7 @@ async function sejourLifecycle(now: Date) {
       userIds: [s.ownerUserId],
       title: `Séjour démarré : ${s.locataireName}`,
       body: `Le séjour de ${s.locataireName} dans ${s.logement.name} est en cours (jusqu'au ${s.endDate}). Tous les QR d'accès temporaires sont actifs jusqu'à la fin du séjour.`,
-      type: "SECURITY",
+      type: "RESERVATION", // point 6 : événement ordinaire de location → historique, pas d'alerte rouge
       push: true,
     });
   }
@@ -261,7 +261,7 @@ async function sejourLifecycle(now: Date) {
       userIds: [s.ownerUserId],
       title: `Séjour terminé : ${s.locataireName}`,
       body: `Le séjour de ${s.locataireName} dans ${s.logement.name} est terminé (${s.endDate}). Tous les accès temporaires (QR entrée, piscine, wifi partagé) ont expiré automatiquement. Réalisez l'état des lieux de sortie et réservez le ménage depuis l'onglet Locations.`,
-      type: "SECURITY",
+      type: "RESERVATION", // point 6 : événement ordinaire de location → historique, pas d'alerte rouge
       push: true,
     });
   }

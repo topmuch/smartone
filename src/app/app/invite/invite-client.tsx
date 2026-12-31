@@ -21,7 +21,6 @@ import {
   Clock,
   FileSpreadsheet,
   Info,
-  KeyRound,
   Loader2,
   MessageCircle,
   PartyPopper,
@@ -95,6 +94,7 @@ export type InvitationRow = {
   batchId: string | null;
   batchLabel: string | null;
   whatsappStatus: string | null;
+  whatsappSentAt: string | null;
   note: string | null;
   logementId: string;
   logementName: string;
@@ -139,23 +139,29 @@ function statutInvitation(inv: InvitationRow, now: Date): StatutInfo {
   if (inv.status === "USED") return { code: "USED", label: "Utilisée", cls: "bg-stone-200 text-stone-700 border-stone-300", order: 1 };
   const endPast = new Date(inv.endAt) < now;
   const startFuture = new Date(inv.startAt) > now;
-  if (endPast && !inv.entryAt) return { code: "JAMAIS_VENU", label: "Jamais venu", cls: "bg-red-50 text-red-700 border-red-200", order: 1 };
+  // Point 12 : « Jamais venu » n'est PAS un badge — c'est une mention unique
+  // dans la ligne d'historique, uniquement pour une expirée avec usage 0/1.
   if (endPast) return { code: "EXPIRED", label: "Expirée", cls: "bg-amber-100 text-amber-800 border-amber-200", order: 1 };
   if (startFuture) return { code: "A_VENIR", label: "À venir", cls: "bg-blue-100 text-blue-800 border-blue-200", order: 0 };
   return { code: "ACTIVE", label: "Active", cls: "bg-emerald-100 text-emerald-800 border-emerald-200", order: 0 };
 }
 
-/** Historique réel d'une invitation, issu des scans de guérite. */
-function historiqueLigne(inv: InvitationRow): string {
+/** Historique réel d'une invitation, issu des scans de guérite.
+ *  Point 12 : une Utilisée 1/1 affiche les heures réelles d'entrée ET de sortie,
+ *  JAMAIS « N'est jamais venu ». La mention « Jamais venu » apparaît une seule
+ *  fois — expirée avec usage 0/1 — et jamais en badge ni en ligne rouge. */
+function historiqueLigne(inv: InvitationRow): { text: string; cls: string } {
   const heure = (iso: string) => formatTime(iso);
-  if (inv.exitAt && inv.entryAt) return `Entré à ${heure(inv.entryAt)} · Sorti à ${heure(inv.exitAt)}`;
-  if (inv.exitAt) return `Sorti à ${heure(inv.exitAt)}`;
-  if (inv.entryAt) return `Entré à ${heure(inv.entryAt)} — pas encore sorti`;
+  if (inv.exitAt && inv.entryAt) return { text: `Entré à ${heure(inv.entryAt)} · Sorti à ${heure(inv.exitAt)}`, cls: "text-emerald-800" };
+  if (inv.exitAt) return { text: `Sorti à ${heure(inv.exitAt)}`, cls: "text-emerald-800" };
+  if (inv.entryAt) return { text: `Entré à ${heure(inv.entryAt)} — pas encore sorti`, cls: "text-emerald-800" };
   const now = new Date();
-  if (inv.status === "REVOKED") return "Révoquée avant son arrivée";
-  if (new Date(inv.endAt) < now) return "❌ N'est jamais venu";
-  if (new Date(inv.startAt) > now) return "Pas encore arrivé (à venir)";
-  return "Pas encore arrivé";
+  if (inv.status === "REVOKED") return { text: "Révoquée avant son arrivée — QR refusé à la guérite", cls: "text-stone-500" };
+  const endPast = new Date(inv.endAt) < now;
+  if (endPast && (inv.usedCount ?? 0) === 0) return { text: "Jamais venu — invitation expirée sans passage", cls: "text-stone-500" };
+  if (endPast) return { text: "Expirée sans sortie enregistrée", cls: "text-stone-500" };
+  if (new Date(inv.startAt) > now) return { text: "Pas encore arrivé (à venir)", cls: "text-stone-500" };
+  return { text: "Pas encore arrivé", cls: "text-stone-500" };
 }
 
 /** Détection « personne régulière » : oriente vers Mon personnel (point 14). */
@@ -199,19 +205,21 @@ export default function InviteClient({ today, logements, invitations: initial }:
   return (
     <div className="flex flex-col gap-4">
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="grid h-auto w-full grid-cols-3">
-          <TabsTrigger value="create" className="gap-1 py-2 sm:gap-1.5">
-            <QrCode className="h-4 w-4" aria-hidden="true" /> Inviter
+        {/* Point 7 : UNE SEULE barre d'onglets compacte — plus de double rangée
+            d'onglets en haut de l'écran. */}
+        <TabsList className="grid h-10 w-full grid-cols-3">
+          <TabsTrigger value="create" className="gap-1 px-1 text-xs sm:gap-1.5 sm:text-sm">
+            <QrCode className="h-4 w-4 shrink-0" aria-hidden="true" /> Inviter
           </TabsTrigger>
-          <TabsTrigger value="list" className="gap-1 py-2 sm:gap-1.5">
-            <Users className="h-4 w-4" aria-hidden="true" />
+          <TabsTrigger value="list" className="gap-1 px-1 text-xs sm:gap-1.5 sm:text-sm">
+            <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
             Mes invitations
             <span className="ml-0.5 rounded-full bg-emerald-100 px-1.5 text-[11px] font-bold text-emerald-800">
               {invitations.length}
             </span>
           </TabsTrigger>
-          <TabsTrigger value="event" className="gap-1 py-2 sm:gap-1.5">
-            <PartyPopper className="h-4 w-4" aria-hidden="true" /> Événement
+          <TabsTrigger value="event" className="gap-1 px-1 text-xs sm:gap-1.5 sm:text-sm">
+            <PartyPopper className="h-4 w-4 shrink-0" aria-hidden="true" /> Événement
           </TabsTrigger>
         </TabsList>
 
@@ -288,7 +296,10 @@ function LogementSelect({
   );
 }
 
-/* ── Dialogue « message WhatsApp envoyé au visiteur » ── */
+/* ── Dialogue « invitation créée » ──
+ * Point 8 : AVEC numéro → le message WhatsApp envoyé est rappelé.
+ * SANS numéro → le QR + le code de secours s'affichent EN PLEIN ÉCRAN avec un
+ * bouton Partager (partage natif, sinon WhatsApp puis copie). */
 
 export type CreatedInfo = {
   guestName: string;
@@ -300,6 +311,68 @@ export type CreatedInfo = {
 };
 
 function WhatsAppSentDialog({ info, onClose }: { info: CreatedInfo | null; onClose: () => void }) {
+  const [shared, setShared] = useState(false);
+  const sansNumero = info?.status === "NONE";
+
+  async function partager() {
+    if (!info) return;
+    const message =
+      info.message ||
+      `Vous êtes invité(e) chez nous. Présentez ce QR à la guérite${info.codeSecours ? ` — code de secours : ${info.codeSecours}` : ""}.`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title: `Invitation — ${info.guestName}`, text: message });
+        setShared(true);
+        return;
+      } catch {
+        // annulé ou non supporté → fallback wa.me ci-dessous
+      }
+    }
+    const lien = info.waMe ?? `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(lien, "_blank", "noopener,noreferrer");
+    setShared(true);
+  }
+
+  if (sansNumero && info) {
+    return (
+      <Dialog open={Boolean(info)} onOpenChange={(open) => (open ? undefined : onClose())}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <QrCode className="size-4 text-emerald-700" aria-hidden="true" />
+              QR à partager — {info.guestName}
+            </DialogTitle>
+            <DialogDescription>
+              Pas de numéro WhatsApp : montrez ce QR à l&apos;écran du visiteur, imprimez-le ou partagez-le — il
+              scanne à la guérite.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-3">
+            <div className="rounded-2xl border border-border bg-white p-4">
+              <QrImage value={invitationQrPayload(info.qrCode)} size={200} />
+            </div>
+            <p className="font-mono text-sm font-bold tracking-wider text-emerald-800">{info.qrCode}</p>
+            {info.codeSecours ? (
+              <p className="text-center text-xs text-muted-foreground">
+                Code de secours (sans smartphone) :{" "}
+                <span className="font-mono text-sm font-bold tracking-widest text-emerald-900">{info.codeSecours}</span>
+              </p>
+            ) : null}
+            <div className="flex w-full flex-wrap gap-2">
+              <Button className="flex-1 gap-1.5" onClick={() => void partager()}>
+                <MessageCircle className="size-4" aria-hidden="true" /> Partager
+              </Button>
+              <Button variant="outline" className="flex-1" onClick={onClose}>
+                Fermer
+              </Button>
+            </div>
+            {shared ? <p className="text-xs font-semibold text-emerald-700">Partagé ✓</p> : null}
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={Boolean(info)} onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="max-w-md">
@@ -370,6 +443,8 @@ function SingleInviteForm({
 
   const isDelivery = type === "DELIVERY";
   const suggestionPersonnel = estPersonnelRegulier(guestName, note);
+  // Point 8 : le libellé du bouton s'adapte au canal d'envoi.
+  const aNumeroWhatsApp = phone.trim().replace(/\D/g, "").length >= 7;
 
   async function submit() {
     if (!logementId) {
@@ -538,6 +613,7 @@ function SingleInviteForm({
         ) : null}
 
         {/* Champs optionnels affichés au vigile au scan */}
+        {/* Point 9 : une plaque saisie active l'accès véhicule automatiquement */}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="invite-plate" className="flex items-center gap-1.5">
@@ -546,7 +622,11 @@ function SingleInviteForm({
             <Input
               id="invite-plate"
               value={plate}
-              onChange={(e) => setPlate(e.target.value)}
+              onChange={(e) => {
+                const valeur = e.target.value;
+                setPlate(valeur);
+                if (valeur.trim()) setVehicleAccess(true); // plaque saisie → véhicule activé
+              }}
               placeholder="DK-1234-AB"
               autoCapitalize="characters"
             />
@@ -561,7 +641,10 @@ function SingleInviteForm({
             <p className="flex items-center gap-1.5 text-sm font-semibold">
               <Car className="size-4 text-stone-500" aria-hidden="true" /> Accès véhicule
             </p>
-            <p className="text-xs text-muted-foreground">Le véhicule du visiteur peut entrer dans la résidence.</p>
+            <p className="text-xs text-muted-foreground">
+              Le véhicule du visiteur peut entrer dans la résidence.
+              {vehicleAccess && !plate.trim() ? " Sans plaque saisie, le vigile verra « Plaque à vérifier à l'entrée »." : ""}
+            </p>
           </div>
           <Switch checked={vehicleAccess} onCheckedChange={setVehicleAccess} aria-label="Accès véhicule" />
         </div>
@@ -580,7 +663,11 @@ function SingleInviteForm({
 
         <Button onClick={submit} disabled={loading} className="min-h-[44px] gap-2">
           {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          {isDelivery ? "Générer QR livreur" : "Créer le QR d'accès + WhatsApp"}
+          {isDelivery
+            ? "Générer QR livreur"
+            : aNumeroWhatsApp
+              ? "Créer le QR + envoyer sur WhatsApp"
+              : "Créer le QR à partager"}
         </Button>
       </CardContent>
     </Card>
@@ -1024,7 +1111,7 @@ function LotCard({
             size="sm"
             className="gap-1.5 border-amber-300 text-amber-800 hover:bg-accent"
             disabled={busy !== null || actifs === 0}
-            onClick={() => void actionLot({ action: "extend", timeEnd: "23:59" }, "Heure de fin du lot prolongée — les QR restent valables.")}
+            onClick={() => setShowExtend(true)}
           >
             <Timer className="size-4" aria-hidden="true" />
             {busy === "extend" ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
@@ -1265,7 +1352,12 @@ function InvitationCard({
   const [busy, setBusy] = useState<string | null>(null);
   const now = new Date();
   const statut = statutInvitation(inv, now);
-  const active = statut.code === "ACTIVE";
+  // Point 11 : gestion possible tant que l'invitation est ACTIVE en base —
+  // y compris pour une invitation À VENIR (future-dated).
+  const canManage = inv.status === "ACTIVE";
+  // Point 13 : « Réinviter » uniquement sur l'HISTORIQUE (utilisée, expirée,
+  // jamais venu, révoquée) — jamais sur une invitation active ou à venir.
+  const historique = !canManage;
 
   async function revoke() {
     setBusy("revoke");
@@ -1353,11 +1445,8 @@ function InvitationCard({
           <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 font-medium">
             usage {inv.usedCount}/{inv.maxUses}
           </span>
-          {inv.codeSecours ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-medium">
-              <KeyRound className="size-3" aria-hidden="true" /> secours {inv.codeSecours}
-            </span>
-          ) : null}
+          {/* Point 14 : le code de secours n'apparaît JAMAIS dans la liste —
+              uniquement dans l'écran « Voir le QR » (écran dédié). */}
           {inv.plate ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 font-medium">
               <Car className="size-3" aria-hidden="true" /> {inv.plate}
@@ -1373,24 +1462,27 @@ function InvitationCard({
           ) : null}
         </div>
         {/* Historique réel, issu des scans de guérite */}
-        <p
-          className={cn(
-            "text-xs font-medium",
-            statut.code === "JAMAIS_VENU" ? "text-red-700" : inv.entryAt ? "text-emerald-800" : "text-muted-foreground"
-          )}
-        >
-          {historiqueLigne(inv)}
-        </p>
+        <p className={cn("text-xs font-medium", historiqueLigne(inv).cls)}>{historiqueLigne(inv).text}</p>
+        {/* Point 14 : preuve d'envoi WhatsApp — jamais de code de secours en clair ici. */}
+        {inv.whatsappStatus === "SENT" && inv.whatsappSentAt ? (
+          <p className="text-xs font-semibold text-emerald-700">📲 Envoyé sur WhatsApp à {formatTime(inv.whatsappSentAt)}</p>
+        ) : inv.whatsappStatus === "FAILED" ? (
+          <p className="text-xs font-bold text-red-700">⚠️ WhatsApp non envoyé — renvoyez via le bouton WhatsApp.</p>
+        ) : inv.whatsappStatus === "SKIPPED" ? (
+          <p className="text-xs font-semibold text-amber-700">⚠️ WhatsApp non envoyé automatiquement — partagez via le bouton WhatsApp.</p>
+        ) : null}
         {inv.note && !/^(QR|Lot)/.test(inv.note) ? <p className="text-xs italic text-muted-foreground">{inv.note}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <QrDialogButton inv={inv} />
-          <Button asChild variant="outline" size="sm" className="gap-1.5">
-            <a href={waShare} target="_blank" rel="noopener noreferrer">
-              <MessageCircle className="h-4 w-4" aria-hidden="true" /> WhatsApp
-            </a>
-          </Button>
-          {active ? (
+          {/* Point 13 : Voir le QR + WhatsApp seulement sur une invitation vivante —
+              on n'envoie pas un QR expiré. L'historique garde un seul bouton : Réinviter. */}
+          {canManage ? (
             <>
+              <QrDialogButton inv={inv} />
+              <Button asChild variant="outline" size="sm" className="gap-1.5">
+                <a href={waShare} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" /> WhatsApp
+                </a>
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -1413,7 +1505,7 @@ function InvitationCard({
               </Button>
             </>
           ) : null}
-          {onReinviter ? (
+          {historique && onReinviter ? (
             <Button variant="ghost" size="sm" className="gap-1.5" onClick={reinviter}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" /> Réinviter
             </Button>

@@ -55,6 +55,7 @@ export function serializeInvitation(inv: {
   batchId: string | null;
   batchLabel: string | null;
   whatsappStatus: string | null;
+  whatsappSentAt: Date | null;
   note: string | null;
   createdAt: Date;
 }) {
@@ -80,6 +81,7 @@ export function serializeInvitation(inv: {
     batchId: inv.batchId,
     batchLabel: inv.batchLabel,
     whatsappStatus: inv.whatsappStatus,
+    whatsappSentAt: inv.whatsappSentAt?.toISOString() ?? null,
     note: inv.note,
     createdAt: inv.createdAt.toISOString(),
   };

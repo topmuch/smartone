@@ -24,6 +24,18 @@ export function normalizePhone(raw: string) {
   return phone;
 }
 
+/** Normalise un nom pour la comparaison (une seule source de vérité) :
+ *  sans accents, minuscules, espaces simples. « Marème SOW » = « mareme sow ». */
+export function normalizeName(raw: string) {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // ─── Formatters Smart Business (noms, durées, jours, distances) ───
 
 /** Nom propre FORCÉ : « fATOU nIANG » → « FATOU NIANG » (majuscules, espaces simples). */

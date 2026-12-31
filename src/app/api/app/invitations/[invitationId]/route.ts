@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
+import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { membershipOfUserInLogement } from "../../access";
 
 type RouteContext = { params: Promise<{ invitationId: string }> };
@@ -46,6 +47,14 @@ export async function PATCH(request: Request, ctx: RouteContext) {
       where: { id: invitation.id },
       data: { status: "REVOKED", revokedAt: new Date() },
     });
+    // Journal infalsifiable : révocation par le résident (le scan refusé qui suivra
+    // affichera « ❌ QR révoqué par le résident » et sera journalisé à son tour).
+    await journalCiteEvent({
+      residenceId: invitation.logement.residenceId, residenceName: invitation.logement.residence.name,
+      direction: "EVENT", sujetType: "INVITE", sujetId: invitation.id, personName: invitation.guestName,
+      scannerUserId: user.id, scannerName: user.name, method: "SYSTEM",
+      result: "ACCEPTED", reason: CITE_EVENT_REASONS.REVOCATION,
+    });
     return jsonOk({
       ok: true,
       invitation: { id: updated.id, status: updated.status, guestName: updated.guestName },
@@ -65,6 +74,12 @@ export async function PATCH(request: Request, ctx: RouteContext) {
     const updated = await db.invitation.update({
       where: { id: invitation.id },
       data: { endAt, status: invitation.status === "EXPIRED" ? "ACTIVE" : invitation.status },
+    });
+    await journalCiteEvent({
+      residenceId: invitation.logement.residenceId, residenceName: invitation.logement.residence.name,
+      direction: "EVENT", sujetType: "INVITE", sujetId: invitation.id, personName: invitation.guestName,
+      scannerUserId: user.id, scannerName: user.name, method: "SYSTEM",
+      result: "ACCEPTED", reason: CITE_EVENT_REASONS.PROLONGATION,
     });
     return jsonOk({
       ok: true,

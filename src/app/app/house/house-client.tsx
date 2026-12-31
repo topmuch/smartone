@@ -36,7 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { MEMBER_TYPES, MEMBER_TYPE_LABELS } from "@/lib/constants";
+import { MEMBER_TYPES, MEMBER_TYPE_LABELS, STAFF_TYPES, STAFF_TYPE_LABELS } from "@/lib/constants";
 import { cn, formatDateTime, timeAgo } from "@/lib/utils";
 
 export type MemberPresence = {
@@ -83,6 +83,7 @@ const PERSON_TYPE_LABELS: Record<string, string> = {
 };
 
 const MEMBER_TYPE_OPTIONS = [MEMBER_TYPES.RESIDENT, MEMBER_TYPES.CONJOINT, MEMBER_TYPES.ENFANT, MEMBER_TYPES.PERSONNEL] as const;
+const STAFF_TYPE_OPTIONS = Object.values(STAFF_TYPES) as string[];
 
 /** Âge en années révolues depuis une date ISO (sécurité enfants). */
 function ageFrom(iso: string | null): number | null {
@@ -262,6 +263,9 @@ function AddMemberDialog() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [type, setType] = useState<string>(MEMBER_TYPES.CONJOINT);
+  // Principe « une seule source de vérité » : un membre de type PERSONNEL obtient
+  // automatiquement sa carte permanente dans « Mon personnel » (rôle obligatoire).
+  const [staffRole, setStaffRole] = useState<string>("NOUNOU");
   // Sécurité des enfants — date de naissance (sortie accompagnée).
   const [dateNaissance, setDateNaissance] = useState("");
   const [loading, setLoading] = useState(false);
@@ -290,10 +294,16 @@ function AddMemberDialog() {
           phone: phone.trim(),
           type,
           civility,
+          ...(type === MEMBER_TYPES.PERSONNEL ? { staffRole } : {}),
           ...(type === MEMBER_TYPES.ENFANT && dateNaissance ? { dateNaissance } : {}),
         }),
       });
-      toast.success(`${name.trim()} a été ajouté au logement.`);
+      toast.success(
+        data.staffCardNote
+          ? `${name.trim()} ajouté(e) — ${data.staffCardNote}`
+          : `${name.trim()} a été ajouté au logement.`,
+        { duration: 7000 },
+      );
       setOpen(false);
       const creds = (data.credentials ?? null) as { login: string; password: string } | null;
       if (creds) {
@@ -369,6 +379,27 @@ function AddMemberDialog() {
               </SelectContent>
             </Select>
           </div>
+          {type === MEMBER_TYPES.PERSONNEL ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="member-staff-role">Rôle du personnel (carte permanente)</Label>
+              <Select value={staffRole} onValueChange={setStaffRole}>
+                <SelectTrigger id="member-staff-role" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STAFF_TYPE_OPTIONS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {STAFF_TYPE_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Sa carte QR permanente est créée dans « Mon personnel » avec un planning Lun-Sam 7h30-18h30 —
+                ajustable. Elle n&apos;apparaîtra qu&apos;une fois dans Ma maison et jamais dans les invitations.
+              </p>
+            </div>
+          ) : null}
           {type === MEMBER_TYPES.ENFANT ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="member-birth">Date de naissance (sécurité sortie accompagnée)</Label>

@@ -1,7 +1,9 @@
 import { db } from "@/lib/db";
 import { parseQrPayload } from "@/lib/qr";
-import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence, memberUserIdsOfLogement } from "@/lib/notify";
+import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence, memberUserIdsOfLogement, syndicUserIdsOfResidence } from "@/lib/notify";
 import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, INVITATION_TYPE_RULES, STAFF_TYPE_LABELS } from "@/lib/constants";
+import { journalCiteEvent } from "@/lib/cite-journal";
+import { normalizeName } from "@/lib/utils";
 
 export type ScanResult = {
   status: "AUTHORIZED" | "DENIED" | "EXPIRED";
@@ -38,6 +40,8 @@ export type InviteMeta = {
   note: string | null;
   /** Le code de secours (6 chiffres) a été utilisé à la place du QR. */
   codeSecoursUsed?: boolean;
+  /** Accès véhicule activé sans plaque saisie → « Plaque à vérifier à l'entrée ». */
+  plateMissing?: boolean;
   entryAt: string | null;
   exitAt: string | null;
 };
@@ -51,6 +55,16 @@ function ageOf(dateNaissance: Date): number {
   const m = now.getMonth() - dateNaissance.getMonth();
   if (m < 0 || (m === 0 && now.getDate() < dateNaissance.getDate())) age -= 1;
   return age;
+}
+
+/** Point 6 — un refus à la guérite est une alerte sécurité CRITIQUE : rare, rouge,
+ *  elle reste jusqu'à lecture. Les événements ordinaires ne créent jamais d'alerte. */
+async function alerteRefusGuerite(logementId: string, titre: string, corps: string) {
+  try {
+    await notifyUsers({ userIds: await primaryUserIdsOfLogement(logementId), title: titre, body: corps, type: "SECURITY" });
+  } catch {
+    // jamais bloquant
+  }
 }
 
 /**
@@ -90,10 +104,17 @@ export async function processScan(params: {
       include: { memberships: { include: { logement: { include: { residence: true } } } } },
     });
     if (!user || user.role !== "RESIDENT") {
+      await journalCiteEvent({ residenceId, residenceName: "", direction, sujetType: "MEMBER", sujetId: parsed.id, personName: "Inconnu", scannerUserId: guardId, scannerName: guardName, result: "REFUSED", reason: "QR non reconnu comme résident" });
       return { ...base, kind: "member", status: "DENIED", reason: "QR non reconnu comme résident de cette résidence." };
     }
     const membership = user.memberships.find((m) => m.logement.residenceId === residenceId);
     if (!membership) {
+      await journalCiteEvent({ residenceId, residenceName: "", direction, sujetType: "MEMBER", sujetId: parsed.id, personName: user.name, scannerUserId: guardId, scannerName: guardName, result: "REFUSED", reason: "Personne non rattachée à cette résidence" });
+      void syndicUserIdsOfResidence(residenceId).then((ids) =>
+        ids.length
+          ? notifyUsers({ userIds: ids, title: "QR étranger refusé à la guérite", body: `${user.name} a présenté un QR d'une autre résidence. Refusé à l'entrée.`, type: "SECURITY" })
+          : undefined
+      ).catch(() => undefined);
       return {
         ...base,
         kind: "member",
@@ -117,6 +138,8 @@ export async function processScan(params: {
           scannedByName: guardName,
         },
       });
+      await journalCiteEvent({ residenceId, residenceName: logement.residence.name, direction, sujetType: "MEMBER", sujetId: user.id, personName: user.name, scannerUserId: guardId, scannerName: guardName, result: "REFUSED", reason: "Logement suspendu par le syndic" });
+      void alerteRefusGuerite(logement.id, "Personne refusée à la guérite", `${user.name} — accès suspendu par le syndic pour ${logement.name} (scan ${direction === "ENTRY" ? "entrée" : "sortie"} à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}).`);
       return {
         ...base,
         kind: "member",
@@ -174,6 +197,7 @@ export async function processScan(params: {
           body: `${user.name} a tenté de SORTIR SEUL(E) à ${heureLabel} — sortie bloquée par la guérite. Sortie autorisée uniquement avec ${liste}.`,
           type: "SECURITY",
         });
+        await journalCiteEvent({ residenceId, residenceName: logement.residence.name, direction, sujetType: "MEMBER", sujetId: user.id, personName: user.name, scannerUserId: guardId, scannerName: guardName, result: "REFUSED", reason: `Sortie seule bloquée — autorisée uniquement avec ${liste}` });
         return {
           ...base,
           kind: "member",
@@ -204,6 +228,7 @@ export async function processScan(params: {
         scannedByName: guardName,
       },
     });
+    await journalCiteEvent({ residenceId, residenceName: logement.residence.name, direction, sujetType: "MEMBER", sujetId: user.id, personName: user.name, scannerUserId: guardId, scannerName: guardName, result: "ACCEPTED" });
 
     const alerts: string[] = [];
 
@@ -282,8 +307,9 @@ export async function processScan(params: {
     const expired = invitation.endAt < now || invitation.status === "EXPIRED";
     const notYetValid = invitation.startAt > now;
 
-    /** Journalise un refus d'invitation (preuve anti-fraude, même journal que les scans). */
-    const journalRefus = async (result: "DENIED" | "EXPIRED", inv: NonNullable<typeof invitation>) => {
+    /** Journalise un refus d'invitation (preuve anti-fraude, même journal que les scans)
+     *  + alerte sécurité critique au résident (point 6 : « personne refusée à la guérite »). */
+    const journalRefus = async (result: "DENIED" | "EXPIRED", inv: NonNullable<typeof invitation>, motif: string) => {
       const refused = await db.scan.create({
         data: {
           logementId: logement.id,
@@ -296,13 +322,31 @@ export async function processScan(params: {
           scannedByName: guardName,
         },
       });
+      await journalCiteEvent({
+        residenceId,
+        residenceName: logement.residence.name,
+        direction,
+        sujetType: "INVITE",
+        sujetId: inv.id,
+        personName: inv.guestName,
+        scannerUserId: guardId,
+        scannerName: guardName,
+        result: "REFUSED",
+        reason: motif,
+      });
+      const sensLabel = direction === "ENTRY" ? "entrée" : "sortie";
+      void alerteRefusGuerite(
+        logement.id,
+        "Personne refusée à la guérite",
+        `${inv.guestName} (${INVITATION_TYPE_LABELS[inv.type] ?? "invité"} pour ${logement.name}) — refus ${sensLabel} à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} : ${motif}`
+      );
       return refused;
     };
 
     const inviteMeta = await buildInviteMeta(invitation, codeSecoursUtilise);
 
     if (logement.qrSuspended) {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, "Logement suspendu par le syndic");
       return {
         ...base,
         kind: "invitation",
@@ -318,7 +362,7 @@ export async function processScan(params: {
     }
 
     if (invitation.status === "REVOKED") {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, "QR révoqué par le résident");
       return {
         ...base,
         kind: "invitation",
@@ -333,7 +377,7 @@ export async function processScan(params: {
       };
     }
     if (expired) {
-      await journalRefus("EXPIRED", invitation);
+      await journalRefus("EXPIRED", invitation, `Invitation expirée le ${invitation.endAt.toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`);
       return {
         ...base,
         kind: "invitation",
@@ -348,7 +392,7 @@ export async function processScan(params: {
       };
     }
     if (notYetValid) {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, `Invitation pas encore valide — début le ${invitation.startAt.toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}`);
       return {
         ...base,
         kind: "invitation",
@@ -365,7 +409,7 @@ export async function processScan(params: {
 
     // ── Usage unique : 1 ENTRÉE + 1 SORTIE maximum, fenêtre horaire stricte ──
     if (direction === "ENTRY" && invitation.entryAt) {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, `QR déjà utilisé — entrée déjà enregistrée à ${invitation.entryAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} (usage unique)`);
       return {
         ...base,
         kind: "invitation",
@@ -380,7 +424,7 @@ export async function processScan(params: {
       };
     }
     if (direction === "EXIT" && !invitation.entryAt) {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, "Sortie impossible — aucune entrée enregistrée pour ce QR");
       return {
         ...base,
         kind: "invitation",
@@ -395,7 +439,7 @@ export async function processScan(params: {
       };
     }
     if (direction === "EXIT" && invitation.exitAt) {
-      await journalRefus("DENIED", invitation);
+      await journalRefus("DENIED", invitation, `Usage unique épuisé — entrée ${invitation.entryAt?.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} et sortie ${invitation.exitAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} déjà enregistrées`);
       return {
         ...base,
         kind: "invitation",
@@ -429,6 +473,7 @@ export async function processScan(params: {
         scannedByName: guardName,
       },
     });
+    await journalCiteEvent({ residenceId, residenceName: logement.residence.name, direction, sujetType: "INVITE", sujetId: invitation.id, personName: invitation.guestName, scannerUserId: guardId, scannerName: guardName, result: "ACCEPTED" });
 
     const alerts: string[] = [];
 
@@ -526,13 +571,51 @@ export async function processScan(params: {
   }
 
   // ── QR personnel de maison (entrée / sortie de service) ──
+  // Point 20 : horaires à la MINUTE avec tolérance réglable (30 min avant et
+  // après sans alerte), alerte douce au-delà, refus UNIQUEMENT hors jours
+  // autorisés (sauf « jour exceptionnel ») ou la nuit. Chaque entrée/sortie
+  // alimente la ligne Scan (main courante) ET le journal infalsifiable.
   if (parsed.kind === "staff") {
     const staff = await db.staffMember.findUnique({
       where: { qrCode: parsed.code },
-      include: { assignments: { include: { logement: { include: { residence: true } } } } },
+      include: {
+        assignments: { include: { logement: { include: { residence: true } } } },
+        exceptions: true,
+      },
     });
-    if (!staff || !staff.active || staff.residenceId !== residenceId) {
-      return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", reason: "Personnel inconnu ou désactivé dans cette résidence." };
+    if (!staff || staff.residenceId !== residenceId) {
+      // Carte inconnue (employé retiré définitivement ou QR falsifié) : refus journalisé.
+      await journalCiteEvent({
+        residenceId, residenceName: "", direction, sujetType: "STAFF", sujetId: parsed.code,
+        personName: "Carte personnel inconnue", scannerUserId: guardId, scannerName: guardName,
+        result: "REFUSED", reason: "Carte personnel inconnue dans cette résidence",
+      });
+      return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", reason: "❌ Personnel inconnu dans cette résidence — carte retirée ou falsifiée." };
+    }
+    if (!staff.active) {
+      // Point 18 : une carte suspendue ou d'un ancien employé ne passe JAMAIS la guérite.
+      const logementRef = staff.assignments[0]?.logement ?? null;
+      if (logementRef) {
+        await db.scan.create({
+          data: { logementId: logementRef.id, personName: staff.name, personType: "STAFF", direction, result: "DENIED", scannedById: guardId, scannedByName: guardName },
+        });
+        void alerteRefusGuerite(logementRef.id, "Personnel refusé à la guérite", `${staff.name} (${STAFF_TYPE_LABELS[staff.type] ?? staff.type}) a présenté une carte ${staff.retiredAt ? "RETIRÉE" : "SUSPENDUE"} à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} — accès bloqué.`);
+      }
+      await journalCiteEvent({
+        residenceId, residenceName: logementRef?.residence.name ?? "", direction, sujetType: "STAFF", sujetId: staff.id,
+        personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+        result: "REFUSED", reason: staff.retiredAt ? "Carte retirée (personnel sorti)" : "Carte suspendue par le résident",
+      });
+      return {
+        ...base,
+        kind: "staff",
+        personType: "STAFF",
+        personName: staff.name,
+        status: "DENIED",
+        reason: staff.retiredAt
+          ? "❌ Carte retirée — ce membre du personnel a quitté la maison, sa carte n'est plus valable."
+          : "❌ Carte suspendue par le résident — accès bloqué.",
+      };
     }
     const staffSuspended = staff.assignments.some((a) => a.logement.qrSuspended);
     if (staffSuspended) {
@@ -546,7 +629,10 @@ export async function processScan(params: {
       };
     }
     const todayDow = now.getDay() === 0 ? 7 : now.getDay(); // 1 = lundi
-    const currentHour = now.getHours() + now.getMinutes() / 60;
+    const currentMin = now.getHours() * 60 + now.getMinutes();
+    const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    // Jour exceptionnel : un samedi ponctuel autorisé (ou horaire décalé) sans toucher au planning permanent.
+    const exception = staff.exceptions.find((e) => e.date === todayISO) ?? null;
     // On choisit le logement rattaché prévu aujourd'hui (sinon le premier)
     const assignment =
       staff.assignments.find((a) => a.days.split(",").map(Number).includes(todayDow)) ?? staff.assignments[0] ?? null;
@@ -554,10 +640,64 @@ export async function processScan(params: {
       return { ...base, kind: "staff", personType: "STAFF", status: "DENIED", personName: staff.name, reason: "Ce membre du personnel n'est rattaché à aucun logement." };
     }
     const logement = assignment.logement;
-    const planned = assignment.days.split(",").map(Number).includes(todayDow);
+    const planned = assignment.days.split(",").map(Number).includes(todayDow) || Boolean(exception);
+    // Fenêtre du jour en MINUTES : exception (heures décalées) ou planning permanent.
+    const startMin = exception ? exception.startMin : assignment.startHour * 60 + assignment.startMinute;
+    const endMin = exception ? exception.endMin : assignment.endHour * 60 + assignment.endMinute;
+    const tolBefore = exception ? 30 : Math.max(0, assignment.toleranceBefore);
+    const tolAfter = exception ? 30 : Math.max(0, assignment.toleranceAfter);
+    const heureFmt = (min: number) => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+    const heureNow = now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     const alerts: string[] = [];
+    const scanRow = (result: "AUTHORIZED" | "DENIED") =>
+      db.scan.create({
+        data: { logementId: logement.id, personName: staff.name, personType: "STAFF", direction, result, scannedById: guardId, scannedByName: guardName },
+      });
 
     if (direction === "ENTRY") {
+      // ── Refus 1 : jour non prévu au planning (sauf jour exceptionnel) ──
+      if (!planned) {
+        await scanRow("DENIED");
+        await journalCiteEvent({
+          residenceId, residenceName: logement.residence.name, direction, sujetType: "STAFF", sujetId: staff.id,
+          personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+          result: "REFUSED", reason: `Jour non prévu au planning (${logement.name})`,
+        });
+        void alerteRefusGuerite(logement.id, "Personnel refusé à la guérite", `${staff.name} (${STAFF_TYPE_LABELS[staff.type] ?? staff.type}) a été refusé à ${heureNow} : jour non prévu au planning de ${logement.name}. Pour autoriser ce jour ponctuel, ajoutez un « jour exceptionnel » dans Mon personnel.`);
+        return {
+          ...base,
+          kind: "staff",
+          personType: "STAFF",
+          personName: staff.name,
+          logementName: logement.name,
+          residenceName: logement.residence.name,
+          neighborhood: logement.residence.neighborhood,
+          status: "DENIED",
+          reason: `Refusé : jour non prévu au planning de ${logement.name} (${STAFF_TYPE_LABELS[staff.type] ?? staff.type}). Le résident peut autoriser ce jour ponctuel avec un « jour exceptionnel ».`,
+        };
+      }
+      // ── Refus 2 : la nuit (si le planning est un service de jour) ──
+      const serviceDeNuit = startMin >= 22 * 60 || endMin <= 5 * 60;
+      if (!serviceDeNuit && (currentMin < 5 * 60 || currentMin >= 22 * 60)) {
+        await scanRow("DENIED");
+        await journalCiteEvent({
+          residenceId, residenceName: logement.residence.name, direction, sujetType: "STAFF", sujetId: staff.id,
+          personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+          result: "REFUSED", reason: "Horaire de nuit non autorisé",
+        });
+        void alerteRefusGuerite(logement.id, "Personnel refusé à la guérite", `${staff.name} a présenté sa carte à ${heureNow} (nuit) — service prévu de ${heureFmt(startMin)} à ${heureFmt(endMin)} pour ${logement.name}.`);
+        return {
+          ...base,
+          kind: "staff",
+          personType: "STAFF",
+          personName: staff.name,
+          logementName: logement.name,
+          residenceName: logement.residence.name,
+          neighborhood: logement.residence.neighborhood,
+          status: "DENIED",
+          reason: `Refusé : service de nuit — cette carte est valable de ${heureFmt(startMin)} à ${heureFmt(endMin)}.`,
+        };
+      }
       // Clôt un éventuel service encore ouvert (oubli de sortie)
       const open = await db.staffHoraire.findFirst({
         where: { staffId: staff.id, sortie: null },
@@ -566,45 +706,54 @@ export async function processScan(params: {
       if (open) {
         await db.staffHoraire.update({ where: { id: open.id }, data: { sortie: now } });
       }
+      // ── Tolérance réglable : ±tolérance sans alerte, alerte douce au-delà ──
+      const alerteCodes: string[] = [];
+      let retard = 0;
+      if (currentMin > startMin + tolBefore) {
+        retard = currentMin - startMin;
+        alerteCodes.push("RETARD");
+      } else if (currentMin < startMin - tolBefore) {
+        alerteCodes.push("ARRIVEE_EN_AVANCE");
+      }
+      if (currentMin > endMin) alerteCodes.push("HORS_HORAIRE");
       const horaire = await db.staffHoraire.create({
-        data: {
-          staffId: staff.id,
-          logementId: logement.id,
-          entree: now,
-          alerte: JSON.stringify(planned ? [] : ["JOUR_NON_PREVU"]),
-        },
+        data: { staffId: staff.id, logementId: logement.id, entree: now, alerte: JSON.stringify(alerteCodes) },
       });
-      if (!planned) {
+      if (alerteCodes.includes("ARRIVEE_EN_AVANCE")) {
         await notifyUsers({
           userIds: await memberUserIdsOfLogement(logement.id),
-          title: "Personnel : jour non prévu",
-          body: `${staff.name} (${STAFF_TYPE_LABELS[staff.type] ?? staff.type}) est entré aujourd'hui alors qu'il n'est pas prévu au planning de ${logement.name}.`,
+          title: "Personnel : arrivée en avance",
+          body: `${staff.name} est entré à ${heureNow}, avant la fenêtre autorisée (${heureFmt(startMin)} ±${tolBefore} min) pour ${logement.name}. Entrée tolérée.`,
           type: "STAFF",
         });
-        alerts.push("Alerte : jour non prévu au planning");
+        alerts.push("Arrivée en avance (tolérée)");
       }
-      if (currentHour < assignment.startHour - 0.5) {
+      if (alerteCodes.includes("RETARD")) {
         await notifyUsers({
           userIds: await memberUserIdsOfLogement(logement.id),
-          title: "Personnel : arrivée très en avance",
-          body: `${staff.name} est entré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} alors que le service commence à ${assignment.startHour}h.`,
+          title: "Personnel : arrivée en retard",
+          body: `${staff.name} est entré à ${heureNow} — retard de ${retard} min sur l'horaire prévu (${heureFmt(startMin)}) pour ${logement.name}.`,
           type: "STAFF",
         });
-        alerts.push("Arrivée très en avance");
+        alerts.push(`Retard de ${retard} min`);
       }
-      if (currentHour > assignment.endHour) {
-        await db.staffHoraire.update({
-          where: { id: horaire.id },
-          data: { alerte: JSON.stringify(planned ? ["HORS_HORAIRE"] : ["JOUR_NON_PREVU", "HORS_HORAIRE"]) },
-        });
+      if (alerteCodes.includes("HORS_HORAIRE")) {
+        // Point 6 : entrée du personnel hors horaire = alerte sécurité critique (rouge, jusqu'à lecture).
         await notifyUsers({
           userIds: await memberUserIdsOfLogement(logement.id),
           title: "Personnel : entrée hors horaire",
-          body: `${staff.name} est entré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}, après la fin du service prévu (${assignment.endHour}h) pour ${logement.name}.`,
-          type: "STAFF",
+          body: `${staff.name} est entré à ${heureNow}, après la fin du service prévu (${heureFmt(endMin)}) pour ${logement.name}.`,
+          type: "SECURITY",
         });
         alerts.push("Entrée après l'horaire autorisé");
       }
+      await scanRow("AUTHORIZED");
+      await journalCiteEvent({
+        residenceId, residenceName: logement.residence.name, direction, sujetType: "STAFF", sujetId: staff.id,
+        personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+        result: "ACCEPTED",
+        reason: alerteCodes.length ? `Entrée ${alerteCodes.join(" + ")}` : undefined,
+      });
       return {
         ...base,
         kind: "staff",
@@ -614,7 +763,7 @@ export async function processScan(params: {
         logementName: logement.name,
         residenceName: logement.residence.name,
         neighborhood: logement.residence.neighborhood,
-        reason: `Début de service enregistré à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`,
+        reason: `Début de service enregistré à ${heureNow}${retard ? ` — retard de ${retard} min` : ""}.`,
         alerts,
         scanId: horaire.id,
       };
@@ -626,6 +775,12 @@ export async function processScan(params: {
       orderBy: { entree: "desc" },
     });
     if (!open) {
+      await scanRow("DENIED");
+      await journalCiteEvent({
+        residenceId, residenceName: logement.residence.name, direction, sujetType: "STAFF", sujetId: staff.id,
+        personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+        result: "REFUSED", reason: "Sortie sans entrée enregistrée",
+      });
       return {
         ...base,
         kind: "staff",
@@ -640,11 +795,11 @@ export async function processScan(params: {
     }
     const minutes = Math.max(1, Math.round((now.getTime() - open.entree.getTime()) / 60000));
     const alertes2: string[] = [];
-    if (currentHour > assignment.endHour) {
+    if (currentMin > endMin + tolAfter) {
       await notifyUsers({
         userIds: await memberUserIdsOfLogement(logement.id),
         title: "Personnel : sortie après l'horaire",
-        body: `${staff.name} est sorti à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} après l'heure autorisée (${assignment.endHour}h) pour ${logement.name}.`,
+        body: `${staff.name} est sorti à ${heureNow}, au-delà de la tolérance (${heureFmt(endMin)} +${tolAfter} min) pour ${logement.name}.`,
         type: "STAFF",
       });
       alertes2.push("Sortie après l'horaire autorisé");
@@ -655,15 +810,22 @@ export async function processScan(params: {
         sortie: now,
         alerte: JSON.stringify([
           ...JSON.parse(open.alerte || "[]"),
-          ...(currentHour > assignment.endHour ? ["HORS_HORAIRE"] : []),
+          ...(currentMin > endMin + tolAfter ? ["HORS_HORAIRE"] : []),
         ]),
       },
     });
     await notifyUsers({
       userIds: await memberUserIdsOfLogement(logement.id),
       title: "Service terminé",
-      body: `${staff.name} est parti à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} — temps passé : ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}.`,
+      body: `${staff.name} est parti à ${heureNow} — temps passé : ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}.`,
       type: "STAFF",
+    });
+    await scanRow("AUTHORIZED");
+    await journalCiteEvent({
+      residenceId, residenceName: logement.residence.name, direction, sujetType: "STAFF", sujetId: staff.id,
+      personName: staff.name, scannerUserId: guardId, scannerName: guardName,
+      result: "ACCEPTED",
+      reason: `Sortie — service de ${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`,
     });
     return {
       ...base,
@@ -870,6 +1032,7 @@ async function buildInviteMeta(
     plate: invitation.plate,
     persons: invitation.persons,
     vehicleAccess: invitation.vehicleAccess,
+    plateMissing: invitation.vehicleAccess && !invitation.plate,
     note: invitation.note,
     codeSecoursUsed,
     entryAt: invitation.entryAt?.toISOString() ?? null,
@@ -877,7 +1040,10 @@ async function buildInviteMeta(
   };
 }
 
-/** Statut de présence d'un membre : dernier scan du jour. ENTRY → À la maison, EXIT → Absent. */
+/** Statut de présence d'un membre : dernier scan du jour. ENTRY → À la maison, EXIT → Absent.
+ *  Principe « une seule source de vérité » : un membre de type PERSONNEL déjà déclaré
+ *  dans Mon personnel (même nom ou même téléphone) n'apparaît qu'une fois — via sa
+ *  carte permanente du personnel, pas en doublon dans la liste des membres. */
 export async function presenceOfMembers(logementId: string) {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
@@ -885,11 +1051,23 @@ export async function presenceOfMembers(logementId: string) {
     where: { logementId },
     include: { user: true },
   });
+  // Déduplication avec Mon personnel : nom normalisé ou téléphone commun.
+  const assignments = await db.staffAssignment.findMany({
+    where: { logementId },
+    include: { staff: { select: { name: true, phone: true } } },
+  });
+  const staffNoms = new Set(assignments.map((a) => normalizeName(a.staff.name)));
+  const staffPhones = new Set(assignments.map((a) => (a.staff.phone ?? "").replace(/\D/g, "")).filter(Boolean));
+  const membersFiltres = members.filter((m) => {
+    if (m.type !== MEMBER_TYPES.PERSONNEL) return true;
+    if (m.user.phone && staffPhones.has(m.user.phone.replace(/\D/g, ""))) return false;
+    return !staffNoms.has(normalizeName(m.user.name));
+  });
   const scans = await db.scan.findMany({
     where: { logementId, userId: { not: null }, createdAt: { gte: startOfDay }, direction: { in: ["ENTRY", "EXIT"] }, result: "AUTHORIZED" },
     orderBy: { createdAt: "desc" },
   });
-  return members.map((member) => {
+  return membersFiltres.map((member) => {
     const last = scans.find((s) => s.userId === member.userId);
     return {
       memberId: member.id,
@@ -912,6 +1090,7 @@ export type PresenceStaff = {
   staffId: string;
   name: string;
   type: string;
+  photo: string | null;
   /** HOME = service en cours (entré, pas encore sorti) · AWAY = sorti aujourd'hui
    *  · UNKNOWN = pas encore rentré aujourd'hui. */
   status: "HOME" | "AWAY" | "UNKNOWN";
@@ -947,6 +1126,7 @@ export async function presenceOfStaffForLogement(logementId: string): Promise<Pr
       staffId: a.staff.id,
       name: a.staff.name,
       type: a.staff.type,
+      photo: a.staff.photo,
       status,
       sinceAt: status === "HOME" ? (last?.entree.toISOString() ?? null) : null,
       lastScanAt: last ? (last.sortie ?? last.entree).toISOString() : null,

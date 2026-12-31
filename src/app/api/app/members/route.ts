@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
-import { normalizePhone } from "@/lib/utils";
-import { MEMBER_TYPE_LABELS, MEMBER_TYPES } from "@/lib/constants";
+import { normalizePhone, normalizeName } from "@/lib/utils";
+import { MEMBER_TYPE_LABELS, MEMBER_TYPES, STAFF_TYPES, STAFF_TYPE_LABELS } from "@/lib/constants";
 import { resolveOrCreateAccount } from "@/core/credentials";
+import { generateStaffCode } from "@/lib/qr";
+import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { resolvePrimaryMembership } from "../access";
 
 const MEMBER_TYPE_VALUES: string[] = Object.values(MEMBER_TYPES);
@@ -19,7 +21,7 @@ export async function POST(request: Request) {
   }
   const logement = primary.logement;
 
-  let body: { name?: string; phone?: string; type?: string; civility?: string; dateNaissance?: string };
+  let body: { name?: string; phone?: string; type?: string; civility?: string; dateNaissance?: string; staffRole?: string };
   try {
     body = await request.json();
   } catch {
@@ -55,6 +57,21 @@ export async function POST(request: Request) {
   if (!MEMBER_TYPE_VALUES.includes(type)) {
     return jsonError("Type de membre invalide.");
   }
+  // Principe « une seule source de vérité » : un membre de type PERSONNEL est
+  // du PERSONNEL DE MAISON — sa carte permanente est créée automatiquement dans
+  // « Mon personnel » (point 1 : Marème Sow dans Ma maison = Marème Sow dans
+  // Mon personnel, avec UNE seule carte QR). Rôle obligatoire dans ce cas.
+  const staffRole = body.staffRole?.trim();
+  if (type === MEMBER_TYPES.PERSONNEL && (!staffRole || !(Object.values(STAFF_TYPES) as string[]).includes(staffRole))) {
+    return jsonError("Indiquez le rôle du personnel (nounou, femme de ménage, chauffeur…).");
+  }
+  if (type === MEMBER_TYPES.PERSONNEL) {
+    // Jamais deux cartes pour la même personne.
+    const staffExistant = await db.staffMember.findMany({ where: { residenceId: logement.residenceId }, select: { name: true } });
+    if (staffExistant.some((s) => normalizeName(s.name) === normalizeName(name))) {
+      return jsonError(`${name} a déjà une carte permanente dans « Mon personnel » — une seule carte par personne.`, 409);
+    }
+  }
 
   // Identité : compte existant réutilisé, sinon création avec identifiants
   // générés (email + mot de passe) que le résident principal transmet au membre.
@@ -89,6 +106,49 @@ export async function POST(request: Request) {
     include: { user: true },
   });
 
+  // ── Sync Mon personnel : le membre de type PERSONNEL obtient sa carte permanente ──
+  let staffCardId: string | null = null;
+  if (type === MEMBER_TYPES.PERSONNEL && staffRole) {
+    try {
+      const staffCard = await db.staffMember.create({
+        data: {
+          residenceId: logement.residenceId,
+          ownerLogementId: logement.id,
+          name: membership.user.name,
+          phone: membership.user.phone,
+          type: staffRole,
+          qrCode: generateStaffCode(),
+          assignments: {
+            create: {
+              logementId: logement.id,
+              days: "1,2,3,4,5,6",
+              startHour: 7,
+              startMinute: 30,
+              endHour: 18,
+              endMinute: 30,
+            },
+          },
+        },
+      });
+      staffCardId = staffCard.id;
+      await journalCiteEvent({
+        residenceId: logement.residenceId,
+        residenceName: logement.residence.name,
+        direction: "EVENT",
+        sujetType: "STAFF",
+        sujetId: staffCard.id,
+        personName: membership.user.name,
+        scannerUserId: user.id,
+        scannerName: user.name,
+        method: "SYSTEM",
+        result: "ACCEPTED",
+        reason: CITE_EVENT_REASONS.PERSONNEL_CREE,
+      });
+    } catch {
+      // La carte pourra être créée depuis Mon personnel — l'ajout du membre ne bloque pas.
+    }
+  }
+
   await notifyUsers({
     userIds: [target.id],
     title: "Ajouté au logement",
@@ -108,6 +168,11 @@ export async function POST(request: Request) {
       type: membership.type,
       isPrimary: membership.isPrimary,
     },
+    staffCardId,
+    staffCardNote:
+      staffCardId
+        ? `${membership.user.name} est aussi dans « Mon personnel » avec sa carte QR permanente (${STAFF_TYPE_LABELS[staffRole!] ?? staffRole}) — elle n'apparaît qu'une fois, pas dans les invitations.`
+        : null,
     // Identifiants générés (nouveau compte sans mot de passe) — à transmettre
     // au membre par WhatsApp. null si le compte existait déjà avec un mot de passe.
     credentials: resolution.credentials,
@@ -143,10 +208,23 @@ export async function DELETE(request: Request) {
 
   await db.logementMember.delete({ where: { id: membership.id } });
 
+  // Sync inverse : si une carte permanente du personnel porte le même nom dans
+  // cette résidence, elle reste gérée depuis « Mon personnel » (suspendue/retirée
+  // là-bas uniquement) — on prévient le résident plutôt que de supprimer en silence.
+  const staffResidence = await db.staffMember.findMany({
+    where: { residenceId: primary.logement.residenceId },
+    select: { id: true, name: true },
+  });
+  const carteLien = staffResidence.find((s) => normalizeName(s.name) === normalizeName(membership.user.name)) ?? null;
+
   return jsonOk({
     ok: true,
     removedName: membership.user.name,
     note: "Le compte SmartOne du membre est conservé.",
+    staffCardLinked: Boolean(carteLien),
+    staffCardNote: carteLien
+      ? "Une carte permanente existe dans « Mon personnel » pour cette personne — gérez-la (suspendre / retirer) depuis Mon personnel."
+      : null,
   });
 }
 

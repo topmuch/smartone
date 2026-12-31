@@ -62,7 +62,7 @@ db/*.db-journal
 worklog.md
 --timeout
 download/
-upload/
+/upload/
 .zscripts/
 mini-services/.zcode-site/
 

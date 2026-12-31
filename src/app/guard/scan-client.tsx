@@ -236,6 +236,11 @@ function ResultScreen({
                 {result.inviteMeta.codeSecoursUsed ? " · code de secours" : ""}
               </p>
               <p className="text-xs leading-snug text-stone-700">{result.inviteMeta.accessRule}</p>
+              {result.inviteMeta.plateMissing ? (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-800">
+                  ⚠️ Plaque à vérifier à l&apos;entrée — accès véhicule activé sans plaque enregistrée.
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-700">
                 {result.inviteMeta.plate ? (
                   <span>

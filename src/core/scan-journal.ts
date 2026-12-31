@@ -1,7 +1,6 @@
 // ─────────────────────────────────────────────────────────────
-// CORE — Journal de scan horodaté et scellé (Smart School + Smart Business).
-// Une seule table "scans" : élève, employé. Le produit cité conserve son journal
-// dédié (scan_legacy) — chaque produit reste étanche.
+// CORE — Journal de scan horodaté et scellé (Smart School + Smart Business +
+// Smart Cité via son ombre organisation CITE, voir lib/cite-journal.ts).
 // Append-only : chaque ligne scelle la précédente (chaîne de hash SHA-256).
 // Horodatage SERVEUR (serverTime) — jamais celui du téléphone.
 // ─────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import {
   MoonStar,
   Phone,
   ReceiptText,
+  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   QrCode,
@@ -36,6 +37,7 @@ import { hasOtherProductContexts } from "@/core/contexts";
 import { pickDutyPharmacy } from "./duty-pharmacy";
 import VisiteursEnAttente from "./visiteurs-en-attente";
 import { SosButton } from "./sos-button";
+import DemoButton from "./demo-button";
 import { UserAvatar, colorForId } from "@/components/smartone/UserAvatar";
 import { StatusBadge } from "@/components/smartone/StatusBadge";
 import { Badge } from "@/components/ui/badge";
@@ -51,19 +53,17 @@ const QUICK_ACTIONS = [
   { href: "/app/services", label: "Services", icon: Wrench },
 ] as const;
 
+// Point 5 : 6 tuiles en avant sur l'accueil — tout le reste (Marketplace,
+// Locations, Cours à domicile, Conciergerie, Petites annonces, Communauté,
+// Espaces communs, Maison intelligente, Sécurité avancée, Assistant IA)
+// vit dans l'onglet Services.
 const MODULES = [
-  { href: "/app/maison", label: "Maison intelligente", desc: "Porte, alarme, clim, eau — QR Maison", icon: Home },
-  { href: "/app/marketplace", label: "Marketplace", desc: "Boutiques, livraison villa, Wave/OM", icon: Store },
-  { href: "/app/community", label: "Communauté", desc: "Événements, groupes, sondages", icon: CalendarDays },
-  { href: "/app/security", label: "Sécurité avancée", desc: "Plaques, SOS V3, alertes", icon: ShieldCheck },
-  { href: "/app/rentals", label: "Locations", desc: "Airbnb, accès temporaires", icon: KeyRound },
-  { href: "/app/amenities", label: "Espaces communs", desc: "Piscine, tennis, salle de fête", icon: Building2 },
-  { href: "/app/classifieds", label: "Petites annonces", desc: "Entre voisins vérifiés", icon: QrCode },
-  { href: "/app/staff", label: "Mon personnel", desc: "Suivi QR entrée / sortie", icon: UserRoundCheck },
+  { href: "/app/invite", label: "Inviter", desc: "QR visiteur + WhatsApp", icon: QrCode },
+  { href: "/app/staff", label: "Mon personnel", desc: "Cartes QR permanentes", icon: UserRoundCheck },
   { href: "/app/invoices", label: "Mes factures", desc: "Charges, eau, électricité", icon: ReceiptText },
-  { href: "/app/concierge", label: "Conciergerie", desc: "Service premium 24/7", icon: Crown },
-  { href: "/app/lessons", label: "Cours à domicile", desc: "Profs validés par le syndic", icon: GraduationCap },
-  { href: "/app/assistant", label: "Assistant IA", desc: "Chat + vocal FR/Wolof", icon: Sparkles },
+  { href: "/app/announcements", label: "Annonces", desc: "Informations du syndic", icon: Megaphone },
+  { href: "/app/reports", label: "Signaler", desc: "Un problème ? Photo + suivi", icon: Camera },
+  { href: "#sos", label: "SOS", desc: "Alerte immédiate guérite + secours", icon: ShieldAlert },
 ] as const;
 
 export default async function AccueilPage() {
@@ -147,7 +147,7 @@ export default async function AccueilPage() {
       key: `staff-${s.staffId}`,
       name: s.name,
       label: `${STAFF_TYPE_LABELS[s.type] ?? "Personnel"} · personnel de maison`,
-      photo: null,
+      photo: s.photo,
       colorId: s.staffId,
       status: s.status,
       since: s.status === "HOME" ? (s.sinceAt ?? s.lastScanAt) : s.lastScanAt,
@@ -227,6 +227,127 @@ export default async function AccueilPage() {
         </Link>
       )}
 
+      {/* Actions rapides */}
+      <section aria-label="Actions rapides" className="grid grid-cols-4 gap-3">
+        {QUICK_ACTIONS.map((action) => {
+          const Icon = action.icon;
+          return (
+            <Link
+              key={action.href}
+              href={action.href}
+              className="flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card p-3 text-center transition-colors hover:bg-muted"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <span className="text-xs font-semibold text-foreground">{action.label}</span>
+            </Link>
+          );
+        })}
+      </section>
+
+      {/* Ma maison en direct — JUSTE SOUS les actions rapides (point 4), statuts
+          réels issus des scans de guérite (membres + personnel de maison). */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <div className="min-w-0">
+            <CardTitle className="text-base">Ma maison en direct</CardTitle>
+            <CardDescription>Qui est à la maison en ce moment — vu par la guérite</CardDescription>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <DemoButton />
+            <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
+              <Link href="/app/house">
+                Tout voir <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col divide-y divide-border">
+          {/* Compteurs alignés sur la liste affichée (aucun compteur fantôme) */}
+          <div className="flex gap-2 pb-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">
+              🟢 {homeCount} à la maison
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">
+              ⚪ {absentCount} absent{absentCount > 1 ? "s" : ""} ou pas encore rentré{absentCount > 1 ? "s" : ""}
+            </span>
+          </div>
+          {directRows.length === 0 && (
+            <p className="py-3 text-sm text-muted-foreground">
+              Aucun membre rattaché à ce logement pour le moment.
+            </p>
+          )}
+          {directRows.map((row) => {
+            const ligne = statutLigne(row);
+            return (
+              <div key={row.key} className="flex items-center gap-3 py-2.5">
+                <UserAvatar name={row.name} photo={row.photo} color={colorForId(row.colorId)} className="h-10 w-10" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{row.name}</p>
+                  <p className="text-xs text-muted-foreground">{row.label}</p>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <span className={cn("text-right text-xs font-bold", ligne.cls)}>{ligne.text}</span>
+                </div>
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      {/* SOS Santé — reste visible juste après Ma maison (point 4 : sans scroller) */}
+      <section aria-label="Urgence santé" id="sos">
+        <SosButton />
+        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+          Alerte immédiate : sécurité de la résidence, médecin de garde et membres principaux — avec position et présences.
+        </p>
+      </section>
+
+      {/* Services & vie de résidence — 6 tuiles en avant (point 5) */}
+      <section aria-label="Services de la résidence">
+        <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Vie de résidence</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {MODULES.map((m) => {
+            const Icon = m.icon;
+            const isAnchor = m.href.startsWith("#");
+            const inner = (
+              <>
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="text-sm font-semibold leading-tight">{m.label}</span>
+                <span className="text-[11px] leading-tight text-muted-foreground">{m.desc}</span>
+              </>
+            );
+            return isAnchor ? (
+              <a
+                key={m.href}
+                href={m.href}
+                className="flex flex-col gap-1.5 rounded-2xl border border-red-200 bg-red-50/40 p-3.5 transition-colors hover:bg-red-50"
+              >
+                {inner}
+              </a>
+            ) : (
+              <Link
+                key={m.href}
+                href={m.href}
+                className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-muted"
+              >
+                {inner}
+              </Link>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-center text-[11px] text-muted-foreground">
+          Marketplace, locations, cours, conciergerie, communauté, espaces communs, maison intelligente… dans l&apos;onglet{" "}
+          <Link href="/app/services" className="font-semibold text-emerald-700 underline underline-offset-2">
+            Services
+          </Link>
+          .
+        </p>
+      </section>
+
       {/* Résumé du matin — Assistant IA */}
       {morningSummary && (
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4" aria-label="Résumé du matin">
@@ -263,124 +384,6 @@ export default async function AccueilPage() {
           </Button>
         </section>
       )}
-
-      {/* Présence */}
-      <section className="grid grid-cols-2 gap-3" aria-label="Présence à la maison">
-        <Link
-          href="/app/house"
-          className="flex min-h-[76px] items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 p-4 transition-colors hover:bg-emerald-100"
-        >
-          <div>
-            <p className="text-2xl font-bold text-emerald-800">{homeCount}</p>
-            <p className="text-xs font-medium text-emerald-700">à la maison</p>
-          </div>
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-emerald-50">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M5 9.5V21h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-        </Link>
-        <Link
-          href="/app/house"
-          className="flex min-h-[76px] items-center justify-between rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted"
-        >
-          <div>
-            <p className="text-2xl font-bold text-stone-700">{absentCount}</p>
-            <p className="text-xs font-medium text-muted-foreground">absent{absentCount > 1 ? "s" : ""} ou pas encore rentré</p>
-          </div>
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-300 text-stone-700">
-            <LogOut className="h-5 w-5" aria-hidden="true" />
-          </span>
-        </Link>
-      </section>
-
-      {/* Actions rapides */}
-      <section aria-label="Actions rapides" className="grid grid-cols-4 gap-3">
-        {QUICK_ACTIONS.map((action) => {
-          const Icon = action.icon;
-          return (
-            <Link
-              key={action.href}
-              href={action.href}
-              className="flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card p-3 text-center transition-colors hover:bg-muted"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                <Icon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <span className="text-xs font-semibold text-foreground">{action.label}</span>
-            </Link>
-          );
-        })}
-      </section>
-
-      {/* Services & vie de résidence */}
-      <section aria-label="Services de la résidence">
-        <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted-foreground">Vie de résidence</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {MODULES.map((m) => {
-            const Icon = m.icon;
-            return (
-              <Link
-                key={m.href}
-                href={m.href}
-                className="flex flex-col gap-1.5 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-muted"
-              >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <span className="text-sm font-semibold leading-tight">{m.label}</span>
-                <span className="text-[11px] leading-tight text-muted-foreground">{m.desc}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* SOS Santé */}
-      <section aria-label="Urgence santé">
-        <SosButton />
-        <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
-          Alerte immédiate : sécurité de la résidence, médecin de garde et membres principaux — avec position et présences.
-        </p>
-      </section>
-
-      {/* Ma maison en direct — statuts réels issus des scans (membres + personnel) */}
-      <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-          <div>
-            <CardTitle className="text-base">Ma maison en direct</CardTitle>
-            <CardDescription>Qui est à la maison en ce moment — vu par la guérite</CardDescription>
-          </div>
-          <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
-            <Link href="/app/house">
-              Tout voir <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
-            </Link>
-          </Button>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y divide-border">
-          {directRows.length === 0 && (
-            <p className="py-3 text-sm text-muted-foreground">
-              Aucun membre rattaché à ce logement pour le moment.
-            </p>
-          )}
-          {directRows.map((row) => {
-            const ligne = statutLigne(row);
-            return (
-              <div key={row.key} className="flex items-center gap-3 py-2.5">
-                <UserAvatar name={row.name} photo={row.photo} color={colorForId(row.colorId)} className="h-10 w-10" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{row.name}</p>
-                  <p className="text-xs text-muted-foreground">{row.label}</p>
-                </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span className={cn("text-right text-xs font-bold", ligne.cls)}>{ligne.text}</span>
-                </div>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
 
       {/* Pharmacie de garde */}
       <Card>

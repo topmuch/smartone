@@ -13,6 +13,7 @@ import { normalizeGuestPhone, buildInvitationWhatsAppMessage, waMeLink } from "@
 import { INVITATION_TYPES } from "@/lib/constants";
 import { notifyUsers, syndicUserIdsOfResidence } from "@/lib/notify";
 import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
+import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
 import { resolveResidentMemberships } from "../../access";
 import {
   createInvitationAvecSecours,
@@ -111,6 +112,11 @@ export async function PATCH(request: Request) {
       where: { batchId, status: "ACTIVE" },
       data: { status: "REVOKED", revokedAt: new Date() },
     });
+    await journalCiteEvent({
+      residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: batchId,
+      personName: `Lot « ${first.batchLabel ?? "événement"} » — ${res.count} QR révoqués`, scannerUserId: user.id, scannerName: user.name,
+      method: "SYSTEM", result: "ACCEPTED", reason: CITE_EVENT_REASONS.LOT_REVOCATION,
+    });
     const updated = await db.invitation.findMany({ where: { batchId }, include: { logement: { include: { residence: true } } } });
     return jsonOk({ ok: true, revoked: res.count, batch: batchSummary(updated) });
   }
@@ -129,6 +135,11 @@ export async function PATCH(request: Request) {
     await db.invitation.updateMany({
       where: { batchId, status: { not: "REVOKED" } },
       data: { endAt },
+    });
+    await journalCiteEvent({
+      residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: batchId,
+      personName: `Lot « ${first.batchLabel ?? "événement"} » — fin prolongée à ${timeEnd}`, scannerUserId: user.id, scannerName: user.name,
+      method: "SYSTEM", result: "ACCEPTED", reason: CITE_EVENT_REASONS.LOT_PROLONGATION,
     });
     const updated = await db.invitation.findMany({ where: { batchId }, include: { logement: { include: { residence: true } } } });
     return jsonOk({ ok: true, endAt: endAt.toISOString(), batch: batchSummary(updated) });
@@ -208,6 +219,11 @@ export async function PATCH(request: Request) {
 
     // Seuil syndic (total du lot après ajout).
     const total = invitations.length + created.length;
+    await journalCiteEvent({
+      residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: batchId,
+      personName: `Lot « ${first.batchLabel ?? "événement"} » — ${created.length} invité(s) ajouté(s)`, scannerUserId: user.id, scannerName: user.name,
+      method: "SYSTEM", result: "ACCEPTED", reason: CITE_EVENT_REASONS.LOT_AJOUT,
+    });
     if (total > logement.residence.seuilInvites) {
       const syndicIds = await syndicUserIdsOfResidence(logement.residence.id);
       if (syndicIds.length > 0) {

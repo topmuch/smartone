@@ -81,7 +81,7 @@ export async function applyDeviceToggle(params: {
 }): Promise<{ ok: true; device: { id: string; type: string; state: string }; action: string } | { ok: false; error: string }> {
   const device = await db.maisonDevice.findUnique({ where: { id: params.deviceId } });
   if (!device) return { ok: false, error: "Appareil introuvable." };
-  const logement = await db.logement.findUnique({ where: { id: device.logementId }, select: { residenceId: true, name: true } });
+  const logement = await db.logement.findUnique({ where: { id: device.logementId }, select: { residenceId: true, name: true, absenceActive: true } });
   if (!logement) return { ok: false, error: "Logement introuvable." };
 
   const map = DEVICE_STATES[device.type];
@@ -109,7 +109,10 @@ export async function applyDeviceToggle(params: {
     detail: params.detail ?? null,
   });
 
-  // Notification résidents : actions sensibles uniquement (porte / portail / alarme / eau)
+  // Notification résidents : actions sensibles uniquement (porte / portail / alarme / eau).
+  // Point 6 : ces événements ORDINAIRES vont dans l'historique (type MAISON) — pas
+  // d'alerte rouge pour un toggle quotidien. Alerte SECURITY uniquement si le Mode
+  // Absent est actif (toute manipulation devient suspecte).
   if (["PORTE", "PORTAIL", "ALARME", "EAU"].includes(device.type)) {
     const label = deviceLabel(device.type);
     const stateLabel = deviceStateLabel(device.type, next);
@@ -118,8 +121,8 @@ export async function applyDeviceToggle(params: {
       userIds: await memberUserIdsOfLogement(device.logementId),
       title: `${label} : ${stateLabel.toLowerCase()}`,
       body: `${label} est maintenant « ${stateLabel} »${sourceLabel} — par ${params.userName}.${params.detail ? ` (${params.detail})` : ""}`,
-      type: "SECURITY",
-      push: true,
+      type: logement.absenceActive ? "SECURITY" : "MAISON",
+      push: logement.absenceActive,
     });
     // Le gardien est informé des ouvertures à distance (portail ouvert pour un invité)
     if (device.type === "PORTAIL" && next === map.on) {
@@ -127,8 +130,8 @@ export async function applyDeviceToggle(params: {
         userIds: await staffUserIdsOfResidence(logement.residenceId),
         title: "Ouverture à distance",
         body: `${logement.name} : ${params.userName} a ouvert le portail de la villa depuis l'app pour ${params.detail || "un visiteur"}.`,
-        type: "SECURITY",
-        push: true,
+        type: "MAISON",
+        push: logement.absenceActive,
       });
     }
   }
@@ -186,8 +189,7 @@ export async function setModeAbsent(logementId: string, activate: boolean, userN
     body: activate
       ? `Maison sécurisée : ${actions.join(", ") || "alarme armée"}. Le syndic et les gardiens sont informés — toute entrée déclenchera une alerte.`
       : "Retour à la maison : alarme désactivée, eau réouverte. Bon retour !",
-    type: "SECURITY",
-    push: true,
+    type: "MAISON", // point 6 : action volontaire du résident = message ordinaire, pas d'alerte rouge
   });
   await notifyUsers({
     userIds: await staffUserIdsOfResidence(logement.residenceId),
@@ -195,8 +197,7 @@ export async function setModeAbsent(logementId: string, activate: boolean, userN
     body: activate
       ? `${logement.name} est en Mode Absent (alarme armée, eau coupée, clim éteinte). Surveillez les tentatives d'accès.`
       : `${logement.name} a désactivé le Mode Absent.`,
-    type: "SECURITY",
-    push: true,
+    type: "MAISON",
   });
 
   return { ok: true as const, actions };

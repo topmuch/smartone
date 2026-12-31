@@ -8,6 +8,8 @@ import {
   INVITATION_TYPES,
 } from "@/lib/constants";
 import { notifyUsers, syndicUserIdsOfResidence } from "@/lib/notify";
+import { journalCiteEvent, CITE_EVENT_REASONS } from "@/lib/cite-journal";
+import { normalizeName } from "@/lib/utils";
 import { resolveResidentMemberships, type MembershipWithLogement } from "../access";
 import {
   createInvitationAvecSecours,
@@ -96,11 +98,29 @@ export async function POST(request: Request) {
     return jsonError("Type d'invitation invalide.");
   }
 
+  // ── Principe « une seule source de vérité » (point 1) ──
+  // Le personnel déclaré a une carte QR PERMANENTE dans « Mon personnel » :
+  // il ne se retrouve jamais dans les invitations ponctuelles.
+  const guestNomSaisi = (body.guestName ?? "").trim();
+  if (guestNomSaisi.length >= 2 && type !== INVITATION_TYPES.DELIVERY) {
+    const staffResidence = await db.staffMember.findMany({
+      where: { residenceId: logement.residence.id },
+      select: { name: true },
+    });
+    const matchStaff = staffResidence.find((s) => normalizeName(s.name) === normalizeName(guestNomSaisi));
+    if (matchStaff) {
+      return jsonError(
+        `${matchStaff.name} fait déjà partie de votre personnel — il/elle possède déjà une carte QR permanente dans « Mon personnel » (jours et horaires autorisés). Ne créez pas d'invitation ponctuelle.`,
+        400,
+      );
+    }
+  }
+
   // Champs optionnels communs : plaque, nombre de personnes, véhicule, note.
   const plate = typeof body.plate === "string" ? body.plate.trim().slice(0, 30) || null : null;
   const personsRaw = Math.trunc(Number(body.persons ?? 1));
   const persons = Number.isFinite(personsRaw) ? Math.min(50, Math.max(1, personsRaw)) : 1;
-  const vehicleAccess = Boolean(body.vehicleAccess);
+  const vehicleAccess = Boolean(body.vehicleAccess) || Boolean(plate); // point 9 : une plaque saisie active l'accès véhicule
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
   const phone = typeof body.phone === "string" && body.phone.trim() ? normalizeGuestPhone(body.phone) : null;
   if (typeof body.phone === "string" && body.phone.trim() && !phone) {
@@ -158,6 +178,8 @@ export async function POST(request: Request) {
     });
     const wa = await envoyerWhatsApp(created, phone, { hostName, logementName, residenceName, origin });
     await marquerWhatsApp(created.id, wa.status);
+    await journalCiteEvent({ residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: created.id, personName: created.guestName, scannerUserId: user.id, scannerName: user.name, method: "SYSTEM", result: "ACCEPTED", reason: CITE_EVENT_REASONS.INVITATION_CREEE });
+    await journalCiteEvent({ residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: created.id, personName: created.guestName, scannerUserId: user.id, scannerName: user.name, method: "SYSTEM", result: wa.status === "SENT" ? "ACCEPTED" : "REFUSED", reason: wa.status === "SENT" ? CITE_EVENT_REASONS.WHATSAPP_ENVOYE : wa.status === "FAILED" ? CITE_EVENT_REASONS.WHATSAPP_ECHOUE : CITE_EVENT_REASONS.WHATSAPP_MANUEL });
     return jsonOk(
       { ok: true, invitations: [serializeInvitation(created)], whatsappMessage: wa.message, whatsappStatus: wa.status, waMe: wa.waMe },
       201,
@@ -223,6 +245,15 @@ export async function POST(request: Request) {
       );
     }
 
+    // Journal infalsifiable : création du lot (un événement par lot, arrivée/sortie
+    // de chaque invité journalisée au scan par la guérite).
+    await journalCiteEvent({
+      residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: batchId,
+      personName: `Lot « ${batchLabel} » — ${created.length} QR`, scannerUserId: user.id, scannerName: user.name,
+      method: "SYSTEM", result: "ACCEPTED",
+      reason: mode === "B" ? "Création du lot nominatif d'événement" : "Création du lot rapide (QR non nominatifs)",
+    });
+
     // Messages WhatsApp individuels (Mode B) — best effort, jamais bloquant.
     const whatsappResults: { guestName: string; status: string; message: string; waMe: string | null }[] = [];
     for (const inv of created) {
@@ -284,6 +315,8 @@ export async function POST(request: Request) {
   });
   const wa = await envoyerWhatsApp(created, phone, { hostName, logementName, residenceName, origin });
   await marquerWhatsApp(created.id, wa.status);
+  await journalCiteEvent({ residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: created.id, personName: created.guestName, scannerUserId: user.id, scannerName: user.name, method: "SYSTEM", result: "ACCEPTED", reason: CITE_EVENT_REASONS.INVITATION_CREEE });
+  await journalCiteEvent({ residenceId: logement.residence.id, residenceName, direction: "EVENT", sujetType: "INVITE", sujetId: created.id, personName: created.guestName, scannerUserId: user.id, scannerName: user.name, method: "SYSTEM", result: wa.status === "SENT" ? "ACCEPTED" : "REFUSED", reason: wa.status === "SENT" ? CITE_EVENT_REASONS.WHATSAPP_ENVOYE : wa.status === "FAILED" ? CITE_EVENT_REASONS.WHATSAPP_ECHOUE : CITE_EVENT_REASONS.WHATSAPP_MANUEL });
   return jsonOk(
     { ok: true, invitations: [serializeInvitation(created)], whatsappMessage: wa.message, whatsappStatus: wa.status, waMe: wa.waMe },
     201,
