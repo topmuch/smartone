@@ -33,12 +33,14 @@ export function isWithinRadius(
   return haversineMeters(lat, lng, centerLat, centerLng) <= radiusM;
 }
 
-/** Parse les détails d'une unité boutique : { lat, lng, rayonM, horaireParJour }. */
+/** Parse les détails d'une unité boutique : { lat, lng, rayonM, horaireParJour, joursFermes }. */
 export function parseBoutiqueDetails(details: string | null | undefined): {
   lat: number | null;
   lng: number | null;
   rayonM: number;
   horaireParJour: Record<string, { openHour: number; closeHour: number }>;
+  /** Jours de fermeture hebdomadaire (1 = lundi … 7 = dimanche) : scan refusé toute la journée. */
+  joursFermes: number[];
 } {
   try {
     const parsed = JSON.parse(details || "{}");
@@ -50,8 +52,17 @@ export function parseBoutiqueDetails(details: string | null | undefined): {
         parsed.horaireParJour && typeof parsed.horaireParJour === "object"
           ? parsed.horaireParJour
           : {},
+      joursFermes: Array.isArray(parsed.joursFermes)
+        ? [
+            ...new Set(
+              (parsed.joursFermes as unknown[])
+                .map((n) => Number(n))
+                .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
+            ),
+          ]
+        : [],
     };
   } catch {
-    return { lat: null, lng: null, rayonM: 150, horaireParJour: {} };
+    return { lat: null, lng: null, rayonM: 150, horaireParJour: {}, joursFermes: [] };
   }
 }

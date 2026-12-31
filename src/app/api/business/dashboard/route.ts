@@ -94,15 +94,18 @@ export async function GET(request: Request) {
           ? "Absences de pointage signalées"
           : null;
     // Horaire du jour : boutique d'abord, sinon plage des affectations du jour.
+    // Jour de fermeture hebdomadaire → pas d'horaire affiché (boutique fermée).
+    const fermeeAujourdhui = details.joursFermes.includes(Number(jourSemaine));
     const affsJour = affectationsDuJourParBoutique.get(b.id) ?? [];
-    const horaireDuJour =
-      details.horaireParJour[jourSemaine] ??
-      (affsJour.length
-        ? {
-            openHour: Math.min(...affsJour.map((a) => a.startHour)),
-            closeHour: Math.max(...affsJour.map((a) => a.endHour)),
-          }
-        : null);
+    const horaireDuJour = fermeeAujourdhui
+      ? null
+      : details.horaireParJour[jourSemaine] ??
+        (affsJour.length
+          ? {
+              openHour: Math.min(...affsJour.map((a) => a.startHour)),
+              closeHour: Math.max(...affsJour.map((a) => a.endHour)),
+            }
+          : null);
     return {
       id: b.id,
       name: b.name,
@@ -112,6 +115,7 @@ export async function GET(request: Request) {
       closedAt: statut?.closedAt?.toISOString() ?? null,
       employesPresents: presents.map((p) => p.name),
       horaireDuJour,
+      fermeeAujourdhui,
       lat: details.lat,
       lng: details.lng,
       rayonM: details.rayonM,

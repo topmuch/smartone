@@ -77,6 +77,7 @@ const REASON_LABELS: Record<string, string> = {
   GPS_REQUIS: "Position GPS indisponible",
   HORS_ZONE: "Hors de la boutique",
   NON_AFFECTE: "Boutique non autorisée",
+  BOUTIQUE_FERMEE: "Boutique fermée (hors horaires)",
 };
 
 function geoErrorMessage(code: number): string {

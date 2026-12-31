@@ -12,6 +12,7 @@ import {
   jourIso,
   jourSemaineIso,
   normalizeHoraireParJour,
+  normalizeJoursFermes,
   presencesDuJour,
 } from "@/core/business";
 
@@ -67,7 +68,8 @@ export async function GET(request: Request) {
       lng: details.lng,
       rayonM: details.rayonM,
       horaireParJour: details.horaireParJour,
-      horaireDuJour: details.horaireParJour[js] ?? null,
+      joursFermes: details.joursFermes,
+      horaireDuJour: details.joursFermes.includes(Number(js)) ? null : (details.horaireParJour[js] ?? null),
       statutJour: statut
         ? {
             statut: statut.statut,
@@ -85,7 +87,7 @@ export async function GET(request: Request) {
   return jsonOk({ boutiques: rows, jour });
 }
 
-/** POST ?orgId { name, lat?, lng?, rayonM?, horaireParJour? } — nouvelle boutique. */
+/** POST ?orgId { name, lat?, lng?, rayonM?, horaireParJour?, joursFermes? } — nouvelle boutique. */
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
@@ -99,12 +101,14 @@ export async function POST(request: Request) {
   if (!name) return jsonError("Nom de boutique requis", 400);
 
   const horaireParJour = normalizeHoraireParJour(body?.horaireParJour);
+  const joursFermes = normalizeJoursFermes(body?.joursFermes);
   const details = JSON.stringify({
     lat: typeof body?.lat === "number" ? body.lat : null,
     lng: typeof body?.lng === "number" ? body.lng : null,
     // Contrôle GPS ACTIVÉ PAR DÉFAUT : rayon 50 m autour de la boutique.
     rayonM: typeof body?.rayonM === "number" && body.rayonM > 0 ? Math.round(body.rayonM) : 50,
     horaireParJour,
+    joursFermes,
   });
 
   const boutique = await db.unite.create({
@@ -120,7 +124,7 @@ export async function POST(request: Request) {
   return jsonOk({ boutique: { id: boutique.id, name: boutique.name, code: boutique.code } }, 201);
 }
 
-/** PATCH ?orgId { id, name?, lat?, lng?, rayonM?, horaireParJour?, active? } — PATRON. */
+/** PATCH ?orgId { id, name?, lat?, lng?, rayonM?, horaireParJour?, joursFermes?, active? } — PATRON. */
 export async function PATCH(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
@@ -158,6 +162,8 @@ export async function PATCH(request: Request) {
         : details.rayonM,
     horaireParJour:
       body?.horaireParJour !== undefined ? normalizeHoraireParJour(body.horaireParJour) : details.horaireParJour,
+    // Jours de fermeture hebdomadaire : scan refusé toute la journée ces jours-là.
+    joursFermes: body?.joursFermes !== undefined ? normalizeJoursFermes(body.joursFermes) : details.joursFermes,
   };
 
   const updated = await db.unite.update({

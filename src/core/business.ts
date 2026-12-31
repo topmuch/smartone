@@ -98,6 +98,36 @@ export function normalizeHoraireParJour(
   return out;
 }
 
+/** Valide une liste de jours de fermeture hebdomadaire (1 = lundi … 7 = dimanche). */
+export function normalizeJoursFermes(input: unknown): number[] {
+  if (!Array.isArray(input)) return [];
+  const nums = input
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7);
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+/** Libellés des jours de la semaine (1 = lundi … 7 = dimanche). */
+export const JOURS_SEMAINE_LABELS: Record<string, string> = {
+  "1": "lundi",
+  "2": "mardi",
+  "3": "mercredi",
+  "4": "jeudi",
+  "5": "vendredi",
+  "6": "samedi",
+  "7": "dimanche",
+};
+
+/** Libellé « 08h » d'une heure entière (0 → « 00h », 24 → « 24h »). */
+export function labelHeureEntiere(h: number): string {
+  return `${String(Math.max(0, Math.min(24, Math.round(h)))).padStart(2, "0")}h`;
+}
+
+/** Marge de sortie après la fermeture : un employé encore sur place à la fermeture
+ *  peut quand même pointer sa SORTIE pendant 30 min (sinon sa sortie ne serait
+ *  jamais enregistrée et la paie du jour serait fausse). */
+export const GRACE_SORTIE_APRES_FERMETURE_MIN = 30;
+
 // ─── Présence du jour (source unique pour tous les écrans) ───
 
 export type PresenceEmploye = {
@@ -272,6 +302,49 @@ export async function processPointage(input: PointageInput): Promise<PointageRes
     select: { direction: true },
   });
   const direction: "ENTRY" | "EXIT" = dernier?.direction === "ENTRY" ? "EXIT" : "ENTRY";
+
+  // 1 bis. Horaires d'ouverture de la boutique (définis par le patron dans
+  // Paramètres) : en dehors de l'ouverture, LE SCAN NE MARCHE PAS — la
+  // boutique est fermée. Le refus est journalisé comme preuve anti-triche.
+  // Règles :
+  //   • jour dans joursFermes → refus toute la journée (« fermée le dimanche ») ;
+  //   • avant l'heure d'ouverture → refus (« ouvre à 08h ») ;
+  //   • à partir de l'heure de fermeture → ENTRY refusé ; la SORTIE reste
+  //     possible 30 min (GRACE_SORTIE_APRES_FERMETURE_MIN) pour que l'équipe
+  //     sur place puisse pointer sa sortie — au-delà, refus aussi ;
+  //   • aucun horaire défini pour la boutique → scan possible 24h/24
+  //     (comportement historique conservé).
+  const horaireJour = details.horaireParJour[String(jourSemaineIso(now))];
+  const jourFerme = details.joursFermes.includes(jourSemaineIso(now));
+  if (jourFerme || horaireJour) {
+    const nowMin = minutesDuJour(now);
+    const fermetureMin = (horaireJour?.closeHour ?? 24) * 60;
+    const ouvertureMin = (horaireJour?.openHour ?? 0) * 60;
+    const fermeAujourdhui = jourFerme;
+    const avantOuverture = !fermeAujourdhui && nowMin < ouvertureMin;
+    const apresFermeture = !fermeAujourdhui && nowMin >= fermetureMin;
+    const graceSortie = apresFermeture && direction === "EXIT" && nowMin < fermetureMin + GRACE_SORTIE_APRES_FERMETURE_MIN;
+    if (fermeAujourdhui || avantOuverture || (apresFermeture && !graceSortie)) {
+      await journalRefus(input, direction, "BOUTIQUE_FERMEE", null, {
+        fermeTouteLaJournee: fermeAujourdhui || undefined,
+        openHour: horaireJour?.openHour,
+        closeHour: horaireJour?.closeHour,
+        minutesDuJour: nowMin,
+        ...(graceSortie ? {} : { direction }),
+      });
+      const nomBoutique = input.unite.name;
+      const jourLabel = JOURS_SEMAINE_LABELS[String(jourSemaineIso(now))] ?? "";
+      return {
+        status: "REFUSED",
+        reasonCode: "BOUTIQUE_FERMEE",
+        reason: fermeAujourdhui
+          ? `Boutique fermée — ${nomBoutique} est fermée le ${jourLabel}.`
+          : avantOuverture
+            ? `Boutique fermée — ${nomBoutique} ouvre à ${labelHeureEntiere(horaireJour!.openHour)}. Réessayez après l'ouverture.`
+            : `Boutique fermée — ${nomBoutique} a fermé à ${labelHeureEntiere(horaireJour!.closeHour)}.`,
+      };
+    }
+  }
 
   // 2. Selfie obligatoire.
   if (!input.selfie || !input.selfie.startsWith("data:image/")) {
@@ -508,6 +581,11 @@ export async function sweepBusinessAlerts(now: Date): Promise<void> {
     for (const boutique of boutiques) {
       const details = parseBoutiqueDetails(boutique.details);
       const horaire = details.horaireParJour[jourSemaine];
+
+      // Boutique fermée toute la journée (jour de fermeture hebdomadaire défini
+      // par le patron) : aucune alerte « non ouverte » ni « absence » ce jour —
+      // l'équipe n'est pas censée pointer.
+      if (details.joursFermes.includes(Number(jourSemaine))) continue;
 
       // Affectations du jour (employés actifs attendus dans CETTE boutique).
       const affectations = await db.affectationEmploye.findMany({

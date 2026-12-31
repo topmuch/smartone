@@ -66,6 +66,8 @@ type BoutiqueJour = {
   closedAt: string | null;
   employesPresents: string[];
   horaireDuJour: { openHour: number; closeHour: number } | null;
+  /** Jour de fermeture hebdomadaire (défini dans Paramètres) : scan refusé toute la journée. */
+  fermeeAujourdhui: boolean;
   lat: number | null;
   lng: number | null;
   rayonM: number;
@@ -154,6 +156,7 @@ const REASON_LABELS: Record<string, string> = {
   QR_EXPIRE: "QR périmé",
   EMPLOYE_INCONNU: "Employé inconnu",
   EMPLOYE_INACTIF: "Employé désactivé",
+  BOUTIQUE_FERMEE: "Boutique fermée (hors horaires)",
 };
 
 type AlerteKind = "ouverte" | "fermee" | "probleme";
@@ -629,7 +632,7 @@ export default function DashboardClient() {
                           ? `Fermée à ${formatTime(b.closedAt)}`
                           : "Pas encore ouverte aujourd'hui"}
                       {" · "}
-                      {horaireLabel(b.horaireDuJour)}
+                      {b.fermeeAujourdhui ? "Fermée aujourd'hui (jour de fermeture)" : horaireLabel(b.horaireDuJour)}
                     </p>
                     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       {b.lat != null && b.lng != null ? (

@@ -81,6 +81,7 @@ type BoutiqueRow = {
   lat: number | null;
   lng: number | null;
   horaireParJour: Record<string, { openHour: number; closeHour: number }>;
+  joursFermes?: number[];
   statutJour: { statut: string; openedAt: string | null; openedByName: string | null } | null;
   employesPresents: string[];
 };
@@ -456,7 +457,7 @@ export default function EmployesClient() {
     setBoutiqueLng(b?.lng != null ? String(b.lng) : "");
     setBoutiqueGeoOn(b ? b.lat != null && b.lng != null : true);
     const jours = b?.horaireParJour && Object.keys(b.horaireParJour).length
-      ? Object.keys(b.horaireParJour).map(Number)
+      ? Object.keys(b.horaireParJour).map(Number).filter((n) => !(b.joursFermes ?? []).includes(n))
       : [1, 2, 3, 4, 5, 6];
     setBoutiqueDays(jours.filter((n) => n >= 1 && n <= 7).sort((x, y) => x - y));
     setBoutiquePointages(null);
@@ -490,12 +491,16 @@ export default function EmployesClient() {
       for (const d of boutiqueDays) {
         horaireParJour[String(d)] = { openHour: Number(boutiqueOpenHour) || 8, closeHour: Number(boutiqueCloseHour) || 18 };
       }
+      // Jours non cochés = jours de fermeture hebdomadaire : le scan est refusé
+      // toute la journée ces jours-là (« Boutique fermée »).
+      const joursFermes = [1, 2, 3, 4, 5, 6, 7].filter((j) => !boutiqueDays.includes(j));
       const body = {
         name: boutiqueNom.trim(),
         lat: boutiqueGeoOn && boutiqueLat.trim() ? Number(boutiqueLat) : boutiqueGeoOn ? undefined : null,
         lng: boutiqueGeoOn && boutiqueLng.trim() ? Number(boutiqueLng) : boutiqueGeoOn ? undefined : null,
         rayonM: Number(boutiqueRayon) || 50,
         horaireParJour,
+        joursFermes,
         ...(boutiqueEdit ? { id: boutiqueEdit.id } : {}),
       };
       const res = await fetch(`/api/business/boutiques?orgId=${orgId}`, {
@@ -1130,6 +1135,10 @@ export default function EmployesClient() {
                   );
                 })}
               </div>
+              <p className="text-xs text-muted-foreground">
+                Jour non coché = boutique fermée ce jour-là — le scan est refusé toute la journée. Les horaires détaillés jour par
+                jour se règlent dans Paramètres.
+              </p>
             </div>
 
             {/* Contrôle GPS — ACTIVÉ PAR DÉFAUT (rayon 50 m) */}

@@ -32,10 +32,18 @@ export async function GET(request: Request) {
   const origin = new URL(request.url).origin;
   const qrUrl = `${origin}/business/pointer?u=${boutique.id}`;
 
+  const JOUR_NOMS = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
   const horaires = Object.entries(details.horaireParJour)
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([jour, h]) => `${["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][Number(jour)] ?? jour} : ${h.openHour}h – ${h.closeHour}h`)
+    .filter(([jour]) => !details.joursFermes.includes(Number(jour)))
+    .map(([jour, h]) => `${JOUR_NOMS[Number(jour)] ?? jour} : ${h.openHour}h – ${h.closeHour}h`)
     .join("  ·  ");
+  const joursFermesLabel = details.joursFermes
+    .slice()
+    .sort((a, b) => a - b)
+    .map((j) => JOUR_NOMS[j] ?? "")
+    .filter(Boolean)
+    .join(", ");
 
   const content = [
     { type: "title" as const, text: "Pointage boutique — scannez ce QR" },
@@ -49,6 +57,7 @@ export async function GET(request: Request) {
     { type: "kv" as const, label: "Code boutique", value: boutique.code ?? "—" },
     { type: "kv" as const, label: "Contrôle GPS", value: details.lat != null ? `Activé — rayon ${details.rayonM} m` : "Non configuré" },
     ...(horaires ? [{ type: "kv" as const, label: "Horaires", value: horaires }] : []),
+    ...(joursFermesLabel ? [{ type: "kv" as const, label: "Fermée le(s)", value: joursFermesLabel }] : []),
     { type: "space" as const, h: 4 },
     { type: "text" as const, text: "Sans selfie ou hors de la boutique, le pointage est refusé et le patron est informé.", size: 8.5 },
   ];
