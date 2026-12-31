@@ -857,27 +857,30 @@ export async function syncParentAccess(userId: string): Promise<void> {
     const user = await db.user.findUnique({ where: { id: userId }, select: { phone: true } });
     if (!user) return;
 
-    const linked = await db.tuteur.updateMany({
+    // 1) Rattache les fiches tuteur sans compte dont le téléphone correspond.
+    await db.tuteur.updateMany({
       where: { phone: user.phone, userId: null },
       data: { userId },
     });
-    if (linked.count === 0) return;
 
+    // 2) Garantit l'appartenance PARENT dans chaque école où l'utilisateur a
+    // une fiche tuteur — même si la fiche était déjà liée (ex : compte créé par
+    // le directeur depuis le dashboard, ou compte déjà membre staff de
+    // l'école : un directeur-parent garde son rôle, l'appartenance manquante
+    // est créée en PARENT sans jamais écraser un rôle existant).
     const liens = await db.tuteur.findMany({
       where: { userId },
       select: { eleve: { select: { organisationId: true } } },
     });
     const orgIds = [...new Set(liens.map((l) => l.eleve.organisationId))];
     for (const orgId of orgIds) {
-      const exists = await db.membreOrganisation.findUnique({
-        where: { organisationId_userId: { organisationId: orgId, userId } },
-        select: { id: true },
-      });
-      if (!exists) {
-        await db.membreOrganisation
-          .create({ data: { organisationId: orgId, userId, role: "PARENT" } })
-          .catch(() => undefined);
-      }
+      await db.membreOrganisation
+        .upsert({
+          where: { organisationId_userId: { organisationId: orgId, userId } },
+          create: { organisationId: orgId, userId, role: "PARENT" },
+          update: {}, // déjà membre (staff ou parent, actif ou suspendu) : rien à changer
+        })
+        .catch(() => undefined);
     }
   } catch (e) {
     // Best-effort : la connexion ne doit jamais échouer à cause de la liaison.

@@ -271,7 +271,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       if (!alive) return;
       if (list.length === 0) {
         toast.error("Accès réservé aux parents d'élèves inscrits.");
-        router.replace("/");
+        router.replace("/organisations");
         return;
       }
       setOrgs(list);

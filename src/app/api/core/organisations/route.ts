@@ -25,12 +25,25 @@ function normalizePhone(phone: string): string {
   return digits;
 }
 
-/** GET — mes organisations (tout utilisateur connecté). */
+/** GET — mes organisations (tout utilisateur connecté).
+ *  `isTuteur` : l'utilisateur a une fiche tuteur d'élève dans cette organisation
+ *  (source de vérité de l'accès parent) — un directeur également parent d'un
+ *  élève garde son rôle staff ET accède à l'espace parent /school/parent. */
 export async function GET() {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
   const orgs = await organisationsDuUser(user.id);
-  return jsonOk({ organisations: orgs });
+  const tuteurOrgIds = new Set(
+    (
+      await db.tuteur.findMany({
+        where: { userId: user.id },
+        select: { eleve: { select: { organisationId: true } } },
+      })
+    ).map((t) => t.eleve.organisationId)
+  );
+  return jsonOk({
+    organisations: orgs.map((o) => ({ ...o, isTuteur: tuteurOrgIds.has(o.organisation.id) })),
+  });
 }
 
 /**

@@ -9,6 +9,10 @@ export type SchoolOrg = {
   membreId: string;
   role: string;
   roleLabel: string;
+  /** Fiche tuteur d'élève liée dans cette école — accès parent indépendant du
+   *  rôle d'appartenance (un directeur-parent garde la direction ET l'espace
+   *  parent). Renseigné par /api/core/organisations. */
+  isTuteur?: boolean;
   organisation: {
     id: string;
     name: string;
@@ -26,7 +30,9 @@ export type SchoolOrg = {
 
 const ORG_KEY = "smartone-school-org";
 
-/** Écoles où l'utilisateur a l'un des rôles demandés (via /api/core/organisations). */
+/** Écoles où l'utilisateur a l'un des rôles demandés (via /api/core/organisations).
+ *  « PARENT » accepte AUSSI les écoles où l'utilisateur a une fiche tuteur
+ *  (isTuteur) : l'accès parent suit la fiche tuteur, pas le rôle d'appartenance. */
 export async function fetchSchoolOrgs(roles?: string[]): Promise<SchoolOrg[]> {
   try {
     const res = await fetch("/api/core/organisations");
@@ -35,7 +41,10 @@ export async function fetchSchoolOrgs(roles?: string[]): Promise<SchoolOrg[]> {
     return (data.organisations ?? []).filter(
       (o) =>
         o.organisation?.type === "SCHOOL" &&
-        (!roles || roles.length === 0 || roles.includes(o.role))
+        (!roles ||
+          roles.length === 0 ||
+          roles.includes(o.role) ||
+          (roles.includes("PARENT") && o.isTuteur === true))
     );
   } catch {
     return [];
