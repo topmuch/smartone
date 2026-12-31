@@ -1,12 +1,14 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Identifiants de connexion des parents (tuteurs). DIRECTEUR.
-// POST { orgId, tuteurId, action: "reset" | "create" }
+// POST { orgId, tuteurId, action: "reset" | "create", email? }
 //   → tuteur AVEC compte    : nouveau mot de passe lisible, sessions
-//     invalidées, identifiant conservé.
-//   → tuteur SANS compte    : création du compte PWA (identifiant
-//     prenom.nom@smartone.pro + mot de passe lisible), rattachement
-//     PARENT de l'école. Les tuteurs créés avant cette fonctionnalité
-//     obtiennent ainsi leurs identifiants, affichés prêts à partager.
+//     invalidées, identifiant conservé — SAUF si un email est fourni :
+//     l'EMAIL DU PARENT devient le nouvel identifiant (compte à identifiant
+//     généré ou changement explicite demandé par le directeur).
+//   → tuteur SANS compte    : création du compte PWA — l'email du parent
+//     fourni devient son identifiant, sinon identifiant généré
+//     prenom.nom@smartone.pro + mot de passe lisible, rattachement PARENT
+//     de l'école. Le numéro de téléphone fonctionne aussi à la connexion.
 // Les identifiants s'affichent (afficher / masquer) et se partagent par
 // WhatsApp (wa.me) ou email (mailto) via la carte d'identifiants.
 // Le mot de passe en clair n'est JAMAIS stocké : il n'est connu qu'au moment
@@ -16,7 +18,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { resolveOrCreateAccount } from "@/core/credentials";
-import { generateReadablePassword, hashPassword } from "@/lib/passwords";
+import { generateReadablePassword, hashPassword, normalizeEmail } from "@/lib/passwords";
 
 export async function POST(request: Request) {
   const { user, error } = await requireApiUser([]);
@@ -30,6 +32,10 @@ export async function POST(request: Request) {
   if (action !== "reset" && action !== "create") {
     return jsonError("action invalide : « create » ou « reset » attendu", 400);
   }
+  // Email du parent (optionnel) : devient l'identifiant de connexion du compte.
+  const emailInput = body?.email && typeof body.email === "string" && body.email.trim() ? body.email : null;
+  const email = emailInput ? normalizeEmail(emailInput) : null;
+  if (emailInput && !email) return jsonError("Adresse email invalide.", 400);
 
   const { error: err } = await requireMembre(orgId, user.id, ["DIRECTEUR"], user.role);
   if (err) return err;
@@ -47,6 +53,7 @@ export async function POST(request: Request) {
     const resolution = await resolveOrCreateAccount({
       name: tuteur.name,
       phone: tuteur.phone,
+      email,
       isVerifiedOnCreate: true,
     });
     if (!resolution.ok) return jsonError(resolution.message, resolution.status);
@@ -79,14 +86,26 @@ export async function POST(request: Request) {
   }
   const compte = await db.user.findUnique({
     where: { id: tuteur.userId },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, phone: true },
   });
   if (!compte?.email) return jsonError("Le compte de ce tuteur n'a pas d'identifiant email de connexion", 400);
+
+  // Email du parent fourni : il devient le nouvel identifiant (changement
+  // explicite du directeur — l'ancien identifiant généré est remplacé, ou un
+  // email différent est refusé si l'email appartient à un autre compte).
+  let login = compte.email;
+  if (email && email !== compte.email) {
+    const taken = await db.user.findUnique({ where: { email }, select: { id: true, phone: true } });
+    if (taken && taken.id !== compte.id) {
+      return jsonError(`L'email ${email} est déjà utilisé par le compte du numéro ${taken.phone}.`, 409);
+    }
+    login = email;
+  }
 
   const password = generateReadablePassword();
   await db.user.update({
     where: { id: compte.id },
-    data: { passwordHash: await hashPassword(password) },
+    data: { passwordHash: await hashPassword(password), ...(login !== compte.email ? { email: login } : {}) },
   });
   // Sessions existantes invalidées : les anciens identifiants ne servent plus.
   await db.session.deleteMany({ where: { userId: compte.id } });
@@ -97,7 +116,7 @@ export async function POST(request: Request) {
     action,
     tuteur: { id: tuteur.id, name: tuteur.name, phone: tuteur.phone, relation: tuteur.relation },
     eleve: { firstName: tuteur.eleve.firstName, lastName: tuteur.eleve.lastName },
-    credentials: { login: compte.email, password },
+    credentials: { login, password },
     space: `Smart School — ${org?.name ?? ""}`,
   });
 }

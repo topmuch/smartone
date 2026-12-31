@@ -107,9 +107,9 @@ const RELATIONS = [
   { value: "AUTRE", label: "Autre" },
 ];
 
-type TuteurForm = { name: string; phone: string; relation: string; photoUrl: string | null; isPrimary: boolean };
+type TuteurForm = { name: string; phone: string; email: string; relation: string; photoUrl: string | null; isPrimary: boolean };
 
-const emptyTuteur = (isPrimary = false): TuteurForm => ({ name: "", phone: "", relation: "PERE", photoUrl: null, isPrimary });
+const emptyTuteur = (isPrimary = false): TuteurForm => ({ name: "", phone: "", email: "", relation: "PERE", photoUrl: null, isPrimary });
 
 function PhotoOrInitials({ photoUrl, name, className }: { photoUrl: string | null; name: string; className?: string }) {
   if (photoUrl) {
@@ -209,6 +209,7 @@ export default function ElevesClient() {
   const [tuteurEleve, setTuteurEleve] = useState<EleveDto | null>(null);
   const [tuteurForm, setTuteurForm] = useState<TuteurForm>(emptyTuteur());
   const [tuteurSaving, setTuteurSaving] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
   const [credentials, setCredentials] = useState<{
     name: string;
     phone: string;
@@ -400,6 +401,10 @@ export default function ElevesClient() {
       toast.error("La photo du tuteur est obligatoire.");
       return;
     }
+    if (tuteurForm.email.trim() && !tuteurForm.email.trim().includes("@")) {
+      toast.error("Adresse email invalide (ou laissez le champ vide).");
+      return;
+    }
     setTuteurSaving(true);
     try {
       const res = await fetch("/api/school/tuteurs", {
@@ -410,6 +415,7 @@ export default function ElevesClient() {
           eleveId: tuteurEleve.id,
           name: tuteurForm.name.trim(),
           phone: tuteurForm.phone.trim(),
+          email: tuteurForm.email.trim() || undefined,
           relation: tuteurForm.relation,
           photoUrl: tuteurForm.photoUrl,
           isPrimary: tuteurForm.isPrimary,
@@ -453,13 +459,17 @@ export default function ElevesClient() {
   /** Réinitialise ou crée les identifiants du parent : mot de passe lisible, sessions invalidées. */
   async function resetCredentialsTuteur() {
     if (!orgId || !resetTuteur || resetSaving) return;
+    if (resetEmail.trim() && !resetEmail.trim().includes("@")) {
+      toast.error("Adresse email invalide (ou laissez le champ vide).");
+      return;
+    }
     setResetSaving(true);
     const action = resetTuteur.hasAccount ? "reset" : "create";
     try {
       const res = await fetch("/api/school/tuteurs/credentials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action }),
+        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action, email: resetEmail.trim() || undefined }),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: string;
@@ -488,6 +498,7 @@ export default function ElevesClient() {
           "Compte existant rattaché — le mot de passe actuel est conservé. Utilisez Réinitialiser pour en générer un nouveau à partager."
         );
       }
+      setResetEmail("");
       setResetTuteur(null);
       void reload();
     } finally {
@@ -800,7 +811,7 @@ export default function ElevesClient() {
                                 className="size-8 text-emerald-700"
                                 aria-label={`Gérer les identifiants de ${t.name}`}
                                 title="Réinitialiser les identifiants du parent (à repartager par WhatsApp ou email)"
-                                onClick={() => setResetTuteur(t)}
+                                onClick={() => { setResetEmail(""); setResetTuteur(t); }}
                               >
                                 <KeyRound className="size-4" aria-hidden="true" />
                               </Button>
@@ -811,7 +822,7 @@ export default function ElevesClient() {
                                 className="size-8 text-amber-700"
                                 aria-label={`Créer le compte PWA de ${t.name}`}
                                 title="Créer le compte PWA du parent et générer ses identifiants (à partager par WhatsApp ou email)"
-                                onClick={() => setResetTuteur(t)}
+                                onClick={() => { setResetEmail(""); setResetTuteur(t); }}
                               >
                                 <UserPlus className="size-4" aria-hidden="true" />
                               </Button>
@@ -1082,6 +1093,22 @@ export default function ElevesClient() {
               <Input id="tuteur-phone" type="tel" inputMode="tel" value={tuteurForm.phone} onChange={(e) => setTuteurForm((f) => ({ ...f, phone: e.target.value }))} className="h-11" />
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="tuteur-email">Email du parent (optionnel — sert d&apos;identifiant de connexion)</Label>
+              <Input
+                id="tuteur-email"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                placeholder="Ex : maman.fatou@gmail.com — sinon un identifiant est généré"
+                value={tuteurForm.email}
+                onChange={(e) => setTuteurForm((f) => ({ ...f, email: e.target.value }))}
+                className="h-11"
+              />
+              <p className="text-xs text-muted-foreground">
+                Le parent se connectera avec cet email <span className="font-medium">ou son numéro de téléphone</span> et le mot de passe partagé.
+              </p>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="tuteur-relation">Relation</Label>
               <Select value={tuteurForm.relation} onValueChange={(v) => setTuteurForm((f) => ({ ...f, relation: v }))}>
                 <SelectTrigger id="tuteur-relation" className="h-11">
@@ -1247,6 +1274,22 @@ export default function ElevesClient() {
                 : "Ce tuteur n'a pas encore de compte PWA : un compte sera créé (identifiant email + mot de passe lisible), prêt à être partagé par WhatsApp ou email. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="reset-email">Email du parent (optionnel — devient son identifiant)</Label>
+            <Input
+              id="reset-email"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="Ex : maman.fatou@gmail.com — sinon l'identifiant actuel est conservé"
+              value={resetEmail}
+              onChange={(e) => setResetEmail(e.target.value)}
+              className="h-11"
+            />
+            <p className="text-xs text-muted-foreground">
+              Le parent se connectera avec cet email <span className="font-medium">ou son numéro de téléphone</span> ({resetTuteur?.phone ?? ""}) et le mot de passe généré.
+            </p>
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetTuteur(null)}>
               Annuler

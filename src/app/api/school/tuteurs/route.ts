@@ -1,8 +1,11 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Tuteurs (personnes autorisées à récupérer). DIRECTEUR uniquement.
-// POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?}
-//        → compte créé au besoin avec identifiants générés (email + mot de
-//          passe à partager par WhatsApp) + appartenance PARENT de l'école
+// POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?, email?}
+//        → compte créé au besoin : l'EMAIL DU PARENT fourni devient son
+//          identifiant de connexion (sinon identifiant généré
+//          prenom.nom@smartone.pro) ; le numéro fonctionne aussi à la
+//          connexion ; mot de passe lisible à partager par WhatsApp
+//        → appartenance PARENT de l'école
 //        → QR tuteur : « TUT-<tuteurId> »
 // DELETE ?orgId&id
 // ─────────────────────────────────────────────────────────────
@@ -12,6 +15,7 @@ import { requireMembre } from "@/core/org";
 import { resolveOrCreateAccount } from "@/core/credentials";
 import { relationLabel } from "@/core/school";
 import { normalizePhone } from "@/lib/utils";
+import { normalizeEmail } from "@/lib/passwords";
 
 const MAX_PHOTO_CHARS = 600_000;
 
@@ -39,11 +43,22 @@ export async function POST(request: Request) {
 
   const phone = normalizePhone(phoneRaw);
 
+  // Email du parent (optionnel) : s'il est fourni, il devient l'identifiant de
+  // connexion du compte (au lieu de l'identifiant généré). Un compte existant
+  // avec le même email est refusé avec un message explicite (jamais de fusion).
+  const email = body?.email && typeof body.email === "string" && body.email.trim()
+    ? normalizeEmail(body.email)
+    : null;
+  if (body?.email && typeof body.email === "string" && body.email.trim() && !email) {
+    return jsonError("Adresse email invalide.", 400);
+  }
+
   // Identité : compte réutilisé ou créé avec identifiants générés, puis
   // rattaché comme PARENT de l'école (espace /school/parent).
   const resolution = await resolveOrCreateAccount({
     name,
     phone,
+    email,
     isVerifiedOnCreate: false,
   });
   if (!resolution.ok) {
