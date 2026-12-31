@@ -227,6 +227,59 @@ function ResultScreen({
             </p>
           ) : null}
 
+          {/* Détails de l'invitation : règle du type, plaque, personnes, véhicule, note,
+              téléphone du résident (technicien = appel obligatoire avant d'entrer). */}
+          {result.inviteMeta ? (
+            <div className="mt-3 w-full space-y-2 rounded-xl bg-white p-3 text-left ring-1 ring-black/5">
+              <p className="text-xs font-bold uppercase tracking-wide text-stone-500">
+                Invitation {result.inviteMeta.typeLabel}
+                {result.inviteMeta.codeSecoursUsed ? " · code de secours" : ""}
+              </p>
+              <p className="text-xs leading-snug text-stone-700">{result.inviteMeta.accessRule}</p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-700">
+                {result.inviteMeta.plate ? (
+                  <span>
+                    Plaque : <span className="font-bold">{result.inviteMeta.plate}</span>
+                  </span>
+                ) : null}
+                {result.inviteMeta.persons > 1 ? (
+                  <span>
+                    Personnes : <span className="font-bold">{result.inviteMeta.persons}</span>
+                  </span>
+                ) : null}
+                <span>
+                  Véhicule : <span className="font-bold">{result.inviteMeta.vehicleAccess ? "Oui" : "Non"}</span>
+                </span>
+                {result.inviteMeta.entryAt && !result.inviteMeta.exitAt ? (
+                  <span className="font-semibold text-emerald-700">Entré à {formatTime(result.inviteMeta.entryAt)}</span>
+                ) : null}
+                {result.inviteMeta.exitAt ? (
+                  <span className="text-stone-500">Sorti à {formatTime(result.inviteMeta.exitAt)}</span>
+                ) : null}
+              </div>
+              {result.inviteMeta.note ? (
+                <p className="rounded-lg bg-stone-50 px-2.5 py-1.5 text-xs italic text-stone-600">Note : {result.inviteMeta.note}</p>
+              ) : null}
+              {result.inviteMeta.requireCallResident ? (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2">
+                  <p className="text-xs font-bold text-amber-900">
+                    ⚠️ Appelez le résident AVANT de laisser entrer ce technicien.
+                  </p>
+                  {result.inviteMeta.hostPhone ? (
+                    <a
+                      href={`tel:${result.inviteMeta.hostPhone}`}
+                      className="mt-1.5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-bold text-white"
+                    >
+                      Appeler {result.inviteMeta.hostName ?? "le résident"} — {result.inviteMeta.hostPhone}
+                    </a>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-800">Numéro du résident indisponible — contactez le syndic.</p>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {result.alerts && result.alerts.length > 0 ? (
             <ul className="mt-3 w-full space-y-2">
               {result.alerts.map((alert) => (
@@ -575,11 +628,12 @@ export default function ScanClient({ residenceName }: { residenceName: string })
               ref={manualInputRef}
               value={manualCode}
               onChange={(event) => setManualCode(event.target.value)}
-              placeholder="INV-XXXXXX ou code QR collé"
-              aria-label="Code d’invitation ou contenu du QR"
+              placeholder="INV-XXXXXX, code QR collé ou code de secours à 6 chiffres"
+              aria-label="Code d’invitation, contenu du QR ou code de secours"
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
+              inputMode="text"
               className="h-12 flex-1 text-base"
             />
             <Button
@@ -596,7 +650,7 @@ export default function ScanClient({ residenceName }: { residenceName: string })
             </Button>
           </form>
           <p className="mt-2 text-xs text-muted-foreground">
-            L’invité peut présenter son code papier (INV-…) ou son QR : saisissez-le ou collez-le ici.
+            L’invité peut présenter son QR, son code papier (INV-…) ou son code de secours à 6 chiffres — saisissez-le ou collez-le ici.
           </p>
         </CardContent>
       </Card>

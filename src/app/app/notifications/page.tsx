@@ -33,6 +33,8 @@ const FALLBACK_META: { icon: React.ElementType; className: string; label: string
   label: "Info",
 };
 
+const SECURITY_TYPES = new Set(["SECURITY", "SOS"]);
+
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -144,9 +146,18 @@ export default function NotificationsPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
-          {notifications.map((n) => {
+          {/* Alertes sécurité TOUJOURS en premier, en rouge — puis le reste par date. */}
+          {[...notifications]
+            .sort((a, b) => {
+              const secA = SECURITY_TYPES.has(a.type) ? 1 : 0;
+              const secB = SECURITY_TYPES.has(b.type) ? 1 : 0;
+              if (secA !== secB) return secB - secA;
+              return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+            })
+            .map((n) => {
             const meta = TYPE_ICONS[n.type] ?? FALLBACK_META;
             const Icon = meta.icon;
+            const estSecurite = SECURITY_TYPES.has(n.type);
             return (
               <Card
                 key={n.id}
@@ -162,27 +173,46 @@ export default function NotificationsPage() {
                 aria-label={`Notification : ${n.title}. ${n.read ? "Lue" : "Non lue"}`}
                 className={cn(
                   "cursor-pointer py-0 transition-colors hover:bg-muted/60",
-                  n.read ? "bg-card" : "border-emerald-200 bg-accent/40"
+                  estSecurite
+                    ? n.read
+                      ? "border-red-200 bg-red-50/40"
+                      : "border-red-300 bg-red-50"
+                    : n.read
+                      ? "bg-card"
+                      : "border-emerald-200 bg-accent/40"
                 )}
               >
                 <CardContent className="flex gap-3 p-4">
                   <span
-                    className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", meta.className)}
+                    className={cn(
+                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
+                      estSecurite ? "bg-red-100 text-red-700" : meta.className,
+                    )}
                     aria-hidden="true"
                   >
                     <Icon className="h-5 w-5" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-bold leading-snug">
+                      <p className={cn("text-sm font-bold leading-snug", estSecurite && "text-red-900")}>
                         {n.title}
-                        {!n.read && <span className="ml-2 inline-block h-2 w-2 rounded-full bg-amber-500" aria-label="Non lue" />}
+                        {!n.read && (
+                          <span
+                            className={cn("ml-2 inline-block h-2 w-2 rounded-full", estSecurite ? "bg-red-600" : "bg-amber-500")}
+                            aria-label="Non lue"
+                          />
+                        )}
                       </p>
                       <span className="shrink-0 text-[11px] text-muted-foreground">{timeAgo(n.createdAt)}</span>
                     </div>
                     <p className="mt-1 text-sm text-foreground/85">{n.body}</p>
-                    <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {meta.label}
+                    <p
+                      className={cn(
+                        "mt-1 text-[11px] font-medium uppercase tracking-wide",
+                        estSecurite ? "text-red-600" : "text-muted-foreground",
+                      )}
+                    >
+                      {estSecurite ? "⚠️ Alerte sécurité" : meta.label}
                     </p>
                   </div>
                 </CardContent>

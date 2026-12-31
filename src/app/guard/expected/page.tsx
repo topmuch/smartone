@@ -56,13 +56,73 @@ function InvitationCard({
               {invitation.usedCount > 1 ? "s" : ""}
             </span>
           ) : null}
+          {invitation.codeSecours ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 font-mono font-bold text-stone-700">
+              secours {invitation.codeSecours}
+            </span>
+          ) : null}
           {finished ? <StatusBadge status={invitation.status} /> : null}
+        </div>
+        {/* Infos pratiques du vigile : plaque, personnes, véhicule, règle du type */}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-700">
+          {invitation.plate ? (
+            <span>
+              Plaque : <span className="font-bold">{invitation.plate}</span>
+            </span>
+          ) : null}
+          {invitation.persons > 1 ? (
+            <span>
+              Personnes : <span className="font-bold">{invitation.persons}</span>
+            </span>
+          ) : null}
+          <span>
+            Véhicule : <span className="font-bold">{invitation.vehicleAccess ? "Oui" : "Non"}</span>
+          </span>
+          {invitation.entryAt && !invitation.exitAt ? (
+            <span className="font-semibold text-emerald-700">Entré à {formatTime(invitation.entryAt)}</span>
+          ) : null}
+          {invitation.exitAt ? <span className="text-stone-500">Sorti à {formatTime(invitation.exitAt)}</span> : null}
+          {invitation.type === "ARTISAN" ? (
+            <span className="font-bold text-amber-800">⚠️ Appeler le résident avant d'entrer</span>
+          ) : null}
+          {invitation.type === "DELIVERY" ? (
+            <span className="text-stone-600">Accès limité à la porte</span>
+          ) : null}
         </div>
         {invitation.note ? (
           <p className="border-t border-stone-100 pt-2 text-sm italic text-stone-500">{invitation.note}</p>
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+/** Compteur d'un lot d'événement : « X / N invités arrivés ». */
+function LotCounter({ invitations }: { invitations: InvitationWithLogement[] }) {
+  const arrived = invitations.filter((i) => i.entryAt).length;
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+      <p className="text-sm font-extrabold text-emerald-800">
+        {arrived} / {invitations.length} invités arrivés
+      </p>
+      <p className="text-[11px] text-muted-foreground">
+        {invitations[0]?.batchLabel ?? "Lot d'événement"} · {invitations[0]?.logement.name}
+      </p>
+    </div>
+  );
+}
+
+
+/** Compteurs des lots présents dans une liste d'invitations (arrivés en direct). */
+function lotCounters(list: InvitationWithLogement[]) {
+  const batchIds = [...new Set(list.filter((i) => i.batchId).map((i) => i.batchId!))];
+  if (batchIds.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      {batchIds.map((batchId) => (
+        <LotCounter key={batchId} invitations={list.filter((i) => i.batchId === batchId)} />
+      ))}
+    </div>
   );
 }
 
@@ -133,6 +193,7 @@ export default async function GuardExpectedPage() {
                 En cours maintenant ({ongoing.length})
               </h2>
               <div className="space-y-3">
+                {lotCounters(ongoing)}
                 {ongoing.map((invitation) => (
                   <InvitationCard key={invitation.id} invitation={invitation} highlight />
                 ))}

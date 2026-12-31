@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, Loader2 } from "lucide-react";
+import { CheckCircle2, Download, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,7 @@ export function SecurityManagerClient() {
   const [month, setMonth] = useState(MONTHS[0]?.value ?? new Date().toISOString().slice(0, 7));
   const [data, setData] = useState<{ rapport: RapportDto; evenements: EvenementDto[]; sos: SosDto[] } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [seuil, setSeuil] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/manager/security?month=${month}`, { cache: "no-store" });
@@ -52,6 +53,29 @@ export function SecurityManagerClient() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Seuil d'invités par événement (modifiable par le syndic).
+  useEffect(() => {
+    fetch("/api/manager/residence-seuil", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { seuil?: number } | null) => setSeuil(j?.seuil ?? null))
+      .catch(() => undefined);
+  }, []);
+
+  async function enregistrerSeuil(v: number) {
+    setSeuil(v);
+    const res = await fetch("/api/manager/residence-seuil", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seuil: v }),
+    });
+    const json = (await res.json().catch(() => null)) as { error?: string; seuil?: number } | null;
+    if (!res.ok || json?.error) {
+      toast.error(json?.error ?? "Enregistrement impossible");
+      return;
+    }
+    toast.success(`Seuil enregistré : le syndic est alerté au-delà de ${json?.seuil} invités par événement.`);
+  }
 
   async function markHandled(e: EvenementDto) {
     setBusy(e.id);
@@ -206,6 +230,37 @@ export function SecurityManagerClient() {
               )}
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      {/* Seuil d'invités par événement — alerte automatique au syndic au-delà du seuil */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Users className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+            Seuil d&apos;invités par événement
+          </CardTitle>
+          <CardDescription>
+            Au-delà de ce nombre d&apos;invités dans un lot d&apos;événement, SmartOne vous alerte automatiquement
+            (résident, villa, date, heures, invités et véhicules prévus).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={String(seuil ?? "")} onValueChange={(v) => void enregistrerSeuil(Number(v))}>
+              <SelectTrigger className="w-[120px]">
+                <SelectValue placeholder="—" />
+              </SelectTrigger>
+              <SelectContent>
+                {[10, 15, 20, 25, 30, 40, 50, 75, 100].map((v) => (
+                  <SelectItem key={v} value={String(v)}>
+                    {v} invités
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">Actuel : {seuil ?? "—"} invités par événement</span>
+          </div>
         </CardContent>
       </Card>
     </div>

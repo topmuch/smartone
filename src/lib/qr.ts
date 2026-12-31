@@ -18,6 +18,13 @@ export function generateInvitationCode() {
   return `INV-${bytes}`;
 }
 
+/** Code de secours à 6 chiffres d'une invitation — mêmes règles que le QR
+ *  (usage unique : 1 entrée + 1 sortie, même fenêtre horaire). Le vigile le
+ *  saisit à la main quand le visiteur n'a pas de smartphone ou plus de batterie. */
+export function generateCodeSecours(): string {
+  return String(100_000 + Math.floor(Math.random() * 900_000));
+}
+
 /** Code QR Maison unique par logement, ex : MAISON-4X9K2Q */
 export function generateHouseCode() {
   const bytes = randomBytes(3).toString("hex").toUpperCase();

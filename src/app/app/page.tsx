@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { getAuthorizedUser, getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { presenceOfMembers } from "@/lib/scan";
+import { presenceOfMembers, presenceOfStaffForLogement } from "@/lib/scan";
 import { runSweep } from "@/lib/sweep";
 import { morningSummaryFor } from "@/lib/assistant";
 import { hasOtherProductContexts } from "@/core/contexts";
@@ -41,8 +41,8 @@ import { StatusBadge } from "@/components/smartone/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { MEMBER_TYPE_LABELS, REPORT_STATUS_LABELS } from "@/lib/constants";
-import { formatDate, formatDateTime, googleMapsUrl, timeAgo } from "@/lib/utils";
+import { MEMBER_TYPE_LABELS, REPORT_STATUS_LABELS, STAFF_TYPE_LABELS } from "@/lib/constants";
+import { cn, formatDate, formatDateTime, formatTime, googleMapsUrl, timeAgo } from "@/lib/utils";
 
 const QUICK_ACTIONS = [
   { href: "/app/invite", label: "Inviter", icon: QrCode },
@@ -97,8 +97,9 @@ export default async function AccueilPage() {
   // Lien de changement d'espace (école / commerce) si le compte est multi-produits.
   const hasOtherSpaces = await hasOtherProductContexts(user.id);
 
-  const [presence, unreadCount, announcements, pharmacies, reports] = await Promise.all([
+  const [presence, staffPresence, unreadCount, announcements, pharmacies, reports] = await Promise.all([
     presenceOfMembers(logement.id),
+    presenceOfStaffForLogement(logement.id),
     db.notification.count({ where: { userId: user.id, read: false } }),
     db.announcement.findMany({
       where: { residenceId: residence.id },
@@ -113,9 +114,53 @@ export default async function AccueilPage() {
     }),
   ]);
 
+  // Alertes sécurité (SECURITY + SOS) séparées des messages ordinaires — badge dédié rouge.
+  const securityUnread = await db.notification.count({
+    where: { userId: user.id, read: false, type: { in: ["SECURITY", "SOS"] } },
+  });
+  const ordinaryUnread = Math.max(0, unreadCount - securityUnread);
+
   const dutyPharmacy = pickDutyPharmacy(pharmacies);
-  const homeCount = presence.filter((p) => p.status === "HOME").length;
-  const awayCount = presence.filter((p) => p.status === "AWAY").length;
+  // « Ma maison en direct » : chaque personne (membre OU personnel) a un statut
+  // réel issu des scans de guérite. Les compteurs correspondent à la liste :
+  // à la maison = 🟢 · absents = 🔵 sorti(e) + ⚪ pas encore rentré(e).
+  type DirectRow = {
+    key: string;
+    name: string;
+    label: string;
+    photo: string | null;
+    colorId: string;
+    status: "HOME" | "AWAY" | "UNKNOWN";
+    since: string | null; // heure du dernier mouvement pertinent
+  };
+  const directRows: DirectRow[] = [
+    ...presence.map((p) => ({
+      key: p.memberId,
+      name: p.name,
+      label: MEMBER_TYPE_LABELS[p.type] ?? "Membre",
+      photo: p.photo,
+      colorId: p.userId ?? p.memberId,
+      status: p.status as "HOME" | "AWAY" | "UNKNOWN",
+      since: p.lastScanAt,
+    })),
+    ...staffPresence.map((s) => ({
+      key: `staff-${s.staffId}`,
+      name: s.name,
+      label: `${STAFF_TYPE_LABELS[s.type] ?? "Personnel"} · personnel de maison`,
+      photo: null,
+      colorId: s.staffId,
+      status: s.status,
+      since: s.status === "HOME" ? (s.sinceAt ?? s.lastScanAt) : s.lastScanAt,
+    })),
+  ];
+  const homeCount = directRows.filter((r) => r.status === "HOME").length;
+  const absentCount = directRows.length - homeCount;
+  const statutLigne = (row: DirectRow): { text: string; cls: string } => {
+    const heure = row.since ? formatTime(row.since) : "";
+    if (row.status === "HOME") return { text: `🟢 À la maison depuis ${heure}`, cls: "text-emerald-800" };
+    if (row.status === "AWAY") return { text: `🔵 Sorti(e) à ${heure}`, cls: "text-blue-800" };
+    return { text: "⚪ Pas encore rentré(e) aujourd'hui", cls: "text-stone-500" };
+  };
   const firstName = user.name.split(" ")[0] ?? user.name;
   const now = new Date();
   const morningSummary = await morningSummaryFor(user.id).catch(() => null);
@@ -141,13 +186,24 @@ export default async function AccueilPage() {
                 Résident vérifié
               </Badge>
             )}
-            {unreadCount > 0 && (
+            {/* Compteur « non lus » détaillé : alertes sécurité (rouge, toujours en premier)
+                séparées des messages ordinaires. */}
+            {securityUnread > 0 && (
+              <Link
+                href="/app/notifications"
+                className="inline-flex animate-pulse items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-bold text-white"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {securityUnread} alerte{securityUnread > 1 ? "s" : ""} sécurité
+              </Link>
+            )}
+            {ordinaryUnread > 0 && (
               <Link
                 href="/app/notifications"
                 className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-emerald-950"
               >
                 <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
-                {unreadCount} non lue{unreadCount > 1 ? "s" : ""}
+                {ordinaryUnread} message{ordinaryUnread > 1 ? "s" : ""} non lu{ordinaryUnread > 1 ? "s" : ""}
               </Link>
             )}
           </div>
@@ -230,8 +286,8 @@ export default async function AccueilPage() {
           className="flex min-h-[76px] items-center justify-between rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted"
         >
           <div>
-            <p className="text-2xl font-bold text-stone-700">{awayCount}</p>
-            <p className="text-xs font-medium text-muted-foreground">absent{awayCount > 1 ? "s" : ""}</p>
+            <p className="text-2xl font-bold text-stone-700">{absentCount}</p>
+            <p className="text-xs font-medium text-muted-foreground">absent{absentCount > 1 ? "s" : ""} ou pas encore rentré</p>
           </div>
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-300 text-stone-700">
             <LogOut className="h-5 w-5" aria-hidden="true" />
@@ -289,12 +345,12 @@ export default async function AccueilPage() {
         </p>
       </section>
 
-      {/* Ma maison en direct */}
+      {/* Ma maison en direct — statuts réels issus des scans (membres + personnel) */}
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
           <div>
             <CardTitle className="text-base">Ma maison en direct</CardTitle>
-            <CardDescription>Qui est à la maison en ce moment</CardDescription>
+            <CardDescription>Qui est à la maison en ce moment — vu par la guérite</CardDescription>
           </div>
           <Button asChild variant="ghost" size="sm" className="text-emerald-700 hover:text-emerald-800">
             <Link href="/app/house">
@@ -303,29 +359,26 @@ export default async function AccueilPage() {
           </Button>
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border">
-          {presence.length === 0 && (
+          {directRows.length === 0 && (
             <p className="py-3 text-sm text-muted-foreground">
               Aucun membre rattaché à ce logement pour le moment.
             </p>
           )}
-          {presence.map((member) => (
-            <div key={member.memberId} className="flex items-center gap-3 py-2.5">
-              <UserAvatar name={member.name} photo={member.photo} color={colorForId(member.userId)} className="h-10 w-10" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{member.name}</p>
-                <p className="text-xs text-muted-foreground">{MEMBER_TYPE_LABELS[member.type] ?? "Membre"}</p>
+          {directRows.map((row) => {
+            const ligne = statutLigne(row);
+            return (
+              <div key={row.key} className="flex items-center gap-3 py-2.5">
+                <UserAvatar name={row.name} photo={row.photo} color={colorForId(row.colorId)} className="h-10 w-10" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{row.name}</p>
+                  <p className="text-xs text-muted-foreground">{row.label}</p>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <span className={cn("text-right text-xs font-bold", ligne.cls)}>{ligne.text}</span>
+                </div>
               </div>
-              <div className="flex flex-col items-end gap-1">
-                <StatusBadge status={member.status} />
-                {member.lastScanAt && (
-                  <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <Clock className="h-3 w-3" aria-hidden="true" />
-                    {timeAgo(member.lastScanAt)}
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </CardContent>
       </Card>
 

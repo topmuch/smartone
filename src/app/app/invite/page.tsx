@@ -24,7 +24,7 @@ export default async function InvitePage() {
     where: { logementId: { in: logementIds } },
     include: { logement: { include: { residence: true } } },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: 150,
   });
 
   return (
@@ -39,13 +39,23 @@ export default async function InvitePage() {
       invitations={invitations.map((inv) => ({
         id: inv.id,
         guestName: inv.guestName,
+        phone: inv.phone,
         qrCode: inv.qrCode,
+        codeSecours: inv.codeSecours,
         type: inv.type,
         status: inv.status,
         startAt: inv.startAt.toISOString(),
         endAt: inv.endAt.toISOString(),
         maxUses: inv.maxUses,
         usedCount: inv.usedCount,
+        plate: inv.plate,
+        persons: inv.persons,
+        vehicleAccess: inv.vehicleAccess,
+        entryAt: inv.entryAt?.toISOString() ?? null,
+        exitAt: inv.exitAt?.toISOString() ?? null,
+        batchId: inv.batchId,
+        batchLabel: inv.batchLabel,
+        whatsappStatus: inv.whatsappStatus,
         note: inv.note,
         logementId: inv.logementId,
         logementName: inv.logement.name,

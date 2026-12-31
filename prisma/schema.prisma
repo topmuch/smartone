@@ -18,6 +18,7 @@ model Residence {
   address            String
   joinCode           String              @unique
   status             String              @default("ACTIVE") // ACTIVE | SUSPENDED
+  seuilInvites       Int                 @default(20) // nb d'invités par événement au-delà duquel le syndic est alerté
   createdAt          DateTime            @default(now())
   housings           Logement[]
   announcements      Announcement[]
@@ -220,25 +221,40 @@ model Scan {
   @@map("scan_legacy")
 }
 
-// Type : GUEST | DELIVERY | ARTISAN — Statut : ACTIVE | USED | EXPIRED | REVOKED
+// Type : GUEST | FAMILLE | DELIVERY | ARTISAN — Statut : ACTIVE | USED | EXPIRED | REVOKED
+// Usage : 1 ENTRÉE + 1 SORTIE maximum (entryAt / exitAt), strictement dans la
+// fenêtre horaire. Code de secours à 6 chiffres = mêmes règles que le QR.
 model Invitation {
-  id         String   @id @default(cuid())
-  logementId String
-  logement   Logement @relation(fields: [logementId], references: [id])
-  guestName  String
-  qrCode     String   @unique
-  type       String   @default("GUEST")
-  startAt    DateTime
-  endAt      DateTime
-  maxUses    Int      @default(1)
-  usedCount  Int      @default(0)
-  status     String   @default("ACTIVE")
-  note       String?
-  createdAt  DateTime @default(now())
-  scans      Scan[]
-  sejours    Sejour[]
+  id             String    @id @default(cuid())
+  logementId     String
+  logement       Logement  @relation(fields: [logementId], references: [id])
+  guestName      String
+  phone          String? // WhatsApp du visiteur (message auto à la création)
+  qrCode         String    @unique
+  codeSecours    String?   @unique // 6 chiffres — si le visiteur n'a pas de smartphone / plus de batterie
+  type           String    @default("GUEST")
+  startAt        DateTime
+  endAt          DateTime
+  maxUses        Int       @default(1)
+  usedCount      Int       @default(0) // 1 dès l'entrée enregistrée (badge « usage 1/1 »)
+  status         String    @default("ACTIVE")
+  plate          String? // plaque d'immatriculation (facultatif, affichée au vigile)
+  persons        Int       @default(1) // nombre de personnes (facultatif, affiché au vigile)
+  vehicleAccess  Boolean   @default(false) // accès véhicule Oui/Non (affiché au vigile)
+  entryAt        DateTime? // heure de l'entrée réelle (scan guérite)
+  exitAt         DateTime? // heure de la sortie réelle (scan guérite)
+  revokedAt      DateTime? // date de la révocation par le résident
+  batchId        String? // lot d'événement (QR créés ensemble) — actions de lot + compteur
+  batchLabel     String? // libellé du lot (« Événement du 05/01 »)
+  whatsappSentAt DateTime? // envoi WhatsApp réel au visiteur
+  whatsappStatus String? // SENT | FAILED | SKIPPED (non configuré) | NONE
+  note           String?
+  createdAt      DateTime  @default(now())
+  scans          Scan[]
+  sejours        Sejour[]
 
   @@index([logementId, status])
+  @@index([batchId])
 }
 
 // Registre des visiteurs sans smartphone : le gardien enregistre le passage à

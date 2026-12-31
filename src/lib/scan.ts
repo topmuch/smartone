@@ -1,13 +1,13 @@
 import { db } from "@/lib/db";
 import { parseQrPayload } from "@/lib/qr";
 import { notifyUsers, primaryUserIdsOfLogement, staffUserIdsOfResidence, memberUserIdsOfLogement } from "@/lib/notify";
-import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, STAFF_TYPE_LABELS } from "@/lib/constants";
+import { MEMBER_TYPES, MEMBER_TYPE_LABELS, INVITATION_TYPE_LABELS, INVITATION_TYPE_RULES, STAFF_TYPE_LABELS } from "@/lib/constants";
 
 export type ScanResult = {
   status: "AUTHORIZED" | "DENIED" | "EXPIRED";
   kind: "member" | "invitation" | "reservation" | "staff" | "cours" | "commande" | "evenement" | "unknown";
   personName: string;
-  personType: string; // MEMBER | GUEST | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON | COMMANDE | EVENT
+  personType: string; // MEMBER | GUEST | FAMILLE | DELIVERY | ARTISAN | AMENITY | STAFF | LESSON | COMMANDE | EVENT
   memberTypeLabel?: string;
   civility?: string | null; // civilité pour l'accueil vocal : MME | MR
   logementName: string;
@@ -19,6 +19,27 @@ export type ScanResult = {
   avatarColor?: string;
   scanId?: string;
   time: string;
+  /** Détails de l'invitation affichés au vigile : règle du type, plaque,
+   *  nombre de personnes, véhicule, note, téléphone du résident (technicien). */
+  inviteMeta?: InviteMeta | null;
+};
+
+export type InviteMeta = {
+  typeLabel: string;
+  accessRule: string;
+  /** Technicien : le vigile doit appeler le résident avant de laisser entrer. */
+  requireCallResident: boolean;
+  hostName: string | null;
+  hostPhone: string | null;
+  guestPhone: string | null;
+  plate: string | null;
+  persons: number;
+  vehicleAccess: boolean;
+  note: string | null;
+  /** Le code de secours (6 chiffres) a été utilisé à la place du QR. */
+  codeSecoursUsed?: boolean;
+  entryAt: string | null;
+  exitAt: string | null;
 };
 
 const AVATAR_COLORS = ["#065f46", "#b45309", "#7c2d12", "#4c1d95", "#155e75", "#9d174d"];
@@ -229,13 +250,27 @@ export async function processScan(params: {
     };
   }
 
-  // ── QR invitation (invité / livreur / artisan) ───────────
-  if (parsed.kind === "invitation") {
-    const invitation = await db.invitation.findUnique({
-      where: { qrCode: parsed.code },
-      include: { logement: { include: { residence: true } } },
-    });
+  // ── QR invitation (invité / famille / livreur / technicien) OU code de secours ──
+  // Le code de secours à 6 chiffres suit EXACTEMENT les mêmes règles que le QR :
+  // usage unique (1 entrée + 1 sortie), même fenêtre horaire, révocation identique.
+  const rawTrim = rawCode.trim();
+  const codeSecoursUtilise = parsed.kind === "unknown" && /^\d{6}$/.test(rawTrim);
+  if (parsed.kind === "invitation" || codeSecoursUtilise) {
+    const invitationInclude = { logement: { include: { residence: true } } } as const;
+    const invitation = codeSecoursUtilise
+      ? await db.invitation.findFirst({ where: { codeSecours: rawTrim, logement: { residenceId } }, include: invitationInclude })
+      : await db.invitation.findUnique({ where: { qrCode: parsed.kind === "invitation" ? parsed.code : "" }, include: invitationInclude });
     if (!invitation || invitation.logement.residenceId !== residenceId) {
+      // Code de secours inconnu : aucun logement rattaché, donc pas de ligne de
+      // journal possible (le journal est rattaché à un logement) — refus sec.
+      if (codeSecoursUtilise) {
+        return {
+          ...base,
+          kind: "invitation",
+          status: "DENIED",
+          reason: "Code de secours inconnu dans cette résidence.",
+        };
+      }
       return {
         ...base,
         kind: "invitation",
@@ -244,11 +279,30 @@ export async function processScan(params: {
       };
     }
     const logement = invitation.logement;
-    const expired = invitation.endAt < now || invitation.status === "EXPIRED" || invitation.status === "REVOKED";
-    const exhausted = invitation.usedCount >= invitation.maxUses || invitation.status === "USED";
+    const expired = invitation.endAt < now || invitation.status === "EXPIRED";
     const notYetValid = invitation.startAt > now;
 
+    /** Journalise un refus d'invitation (preuve anti-fraude, même journal que les scans). */
+    const journalRefus = async (result: "DENIED" | "EXPIRED", inv: NonNullable<typeof invitation>) => {
+      const refused = await db.scan.create({
+        data: {
+          logementId: logement.id,
+          invitationId: inv.id,
+          personName: inv.guestName,
+          personType: inv.type,
+          direction,
+          result,
+          scannedById: guardId,
+          scannedByName: guardName,
+        },
+      });
+      return refused;
+    };
+
+    const inviteMeta = await buildInviteMeta(invitation, codeSecoursUtilise);
+
     if (logement.qrSuspended) {
+      await journalRefus("DENIED", invitation);
       return {
         ...base,
         kind: "invitation",
@@ -259,10 +313,12 @@ export async function processScan(params: {
         neighborhood: logement.residence.neighborhood,
         status: "DENIED",
         reason: "Accès suspendu par le syndic pour ce logement — contactez la résidence.",
+        inviteMeta,
       };
     }
 
     if (invitation.status === "REVOKED") {
+      await journalRefus("DENIED", invitation);
       return {
         ...base,
         kind: "invitation",
@@ -272,10 +328,12 @@ export async function processScan(params: {
         logementName: logement.name,
         residenceName: logement.residence.name,
         neighborhood: logement.residence.neighborhood,
-        reason: "Invitation révoquée par le résident.",
+        reason: "❌ QR révoqué par le résident",
+        inviteMeta,
       };
     }
     if (expired) {
+      await journalRefus("EXPIRED", invitation);
       return {
         ...base,
         kind: "invitation",
@@ -286,9 +344,11 @@ export async function processScan(params: {
         residenceName: logement.residence.name,
         neighborhood: logement.residence.neighborhood,
         reason: `Invitation expirée le ${invitation.endAt.toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}.`,
+        inviteMeta,
       };
     }
     if (notYetValid) {
+      await journalRefus("DENIED", invitation);
       return {
         ...base,
         kind: "invitation",
@@ -299,9 +359,13 @@ export async function processScan(params: {
         residenceName: logement.residence.name,
         neighborhood: logement.residence.neighborhood,
         reason: `Invitation pas encore valide — début le ${invitation.startAt.toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}.`,
+        inviteMeta,
       };
     }
-    if (exhausted) {
+
+    // ── Usage unique : 1 ENTRÉE + 1 SORTIE maximum, fenêtre horaire stricte ──
+    if (direction === "ENTRY" && invitation.entryAt) {
+      await journalRefus("DENIED", invitation);
       return {
         ...base,
         kind: "invitation",
@@ -311,15 +375,47 @@ export async function processScan(params: {
         logementName: logement.name,
         residenceName: logement.residence.name,
         neighborhood: logement.residence.neighborhood,
-        reason: "QR déjà utilisé (usage unique épuisé).",
+        reason: `QR déjà utilisé — entrée déjà enregistrée à ${invitation.entryAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} (usage unique).`,
+        inviteMeta,
+      };
+    }
+    if (direction === "EXIT" && !invitation.entryAt) {
+      await journalRefus("DENIED", invitation);
+      return {
+        ...base,
+        kind: "invitation",
+        status: "DENIED",
+        personName: invitation.guestName,
+        personType: invitation.type,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        reason: "Sortie impossible — aucune entrée enregistrée pour ce QR.",
+        inviteMeta,
+      };
+    }
+    if (direction === "EXIT" && invitation.exitAt) {
+      await journalRefus("DENIED", invitation);
+      return {
+        ...base,
+        kind: "invitation",
+        status: "DENIED",
+        personName: invitation.guestName,
+        personType: invitation.type,
+        logementName: logement.name,
+        residenceName: logement.residence.name,
+        neighborhood: logement.residence.neighborhood,
+        reason: `QR déjà utilisé — entrée ${invitation.entryAt?.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} et sortie ${invitation.exitAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} déjà enregistrées (usage unique épuisé).`,
+        inviteMeta,
       };
     }
 
-    // Autorisé → enregistrement + consommation de l'usage
-    const usedCount = invitation.usedCount + 1;
+    // Autorisé → mise à jour entrée/sortie + enregistrement du scan.
     await db.invitation.update({
       where: { id: invitation.id },
-      data: { usedCount, status: usedCount >= invitation.maxUses ? "USED" : "ACTIVE" },
+      data: direction === "ENTRY"
+        ? { entryAt: now, usedCount: 1 }
+        : { exitAt: now, status: "USED" },
     });
     const scan = await db.scan.create({
       data: {
@@ -336,7 +432,7 @@ export async function processScan(params: {
 
     const alerts: string[] = [];
 
-    // QR livreur 15 min à usage unique consommé → prévenir le résident
+    // QR livreur consommé → prévenir le résident
     if (invitation.type === "DELIVERY") {
       await notifyUsers({
         userIds: await primaryUserIdsOfLogement(logement.id),
@@ -352,7 +448,7 @@ export async function processScan(params: {
           ...(await staffUserIdsOfResidence(residenceId)),
         ],
         title: "Alerte Mode Absent",
-        body: `Tentative d'entrée sur ${logement.name} (Mode Absent actif) : ${invitation.guestName} — invitation ${INVITATION_TYPE_LABELS[invitation.type] ?? invitation.type.toLowerCase()} refusée d'office ? Non : QR valide admis, vérifiez.`,
+        body: `Entrée sur ${logement.name} alors que le Mode Absent est activé : ${invitation.guestName}. Vérifiez si ce visiteur est attendu.`,
         type: "SECURITY",
       });
       alerts.push("Mode Absent actif : alerte sécurité envoyée");
@@ -368,11 +464,11 @@ export async function processScan(params: {
       residenceName: logement.residence.name,
       neighborhood: logement.residence.neighborhood,
       avatarColor: AVATAR_COLORS[invitation.id.charCodeAt(0) % AVATAR_COLORS.length],
-      reason:
-        invitation.type === "DELIVERY"
-          ? "QR livreur 15 min — usage unique consommé."
-          : `${INVITATION_TYPE_LABELS[invitation.type] ?? "Invité"} autorisé jusqu'à ${invitation.endAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.`,
+      reason: direction === "ENTRY"
+        ? `${INVITATION_TYPE_LABELS[invitation.type] ?? "Invité"} autorisé — fin de fenêtre à ${invitation.endAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. Pensez au scan de SORTIE.`
+        : `Sortie enregistrée — merci et bonne route.`,
       alerts,
+      inviteMeta,
       scanId: scan.id,
     };
   }
@@ -742,6 +838,45 @@ export async function processScan(params: {
   return { ...base, kind: "unknown", status: "DENIED", reason: "Code non reconnu par SmartOne." };
 }
 
+/** Détails d'invitation pour l'écran du vigile : règle du type, plaque, nombre
+ *  de personnes, véhicule, note, téléphone du résident (règle technicien). */
+async function buildInviteMeta(
+  invitation: {
+    id: string;
+    logementId: string;
+    guestName: string;
+    phone: string | null;
+    type: string;
+    plate: string | null;
+    persons: number;
+    vehicleAccess: boolean;
+    note: string | null;
+    entryAt: Date | null;
+    exitAt: Date | null;
+  },
+  codeSecoursUsed: boolean
+): Promise<InviteMeta> {
+  const primary = await db.logementMember.findFirst({
+    where: { logementId: invitation.logementId, isPrimary: true },
+    include: { user: { select: { name: true, phone: true } } },
+  });
+  return {
+    typeLabel: INVITATION_TYPE_LABELS[invitation.type] ?? "Invité",
+    accessRule: INVITATION_TYPE_RULES[invitation.type] ?? "",
+    requireCallResident: invitation.type === "ARTISAN",
+    hostName: primary?.user.name ?? null,
+    hostPhone: primary?.user.phone ?? null,
+    guestPhone: invitation.phone,
+    plate: invitation.plate,
+    persons: invitation.persons,
+    vehicleAccess: invitation.vehicleAccess,
+    note: invitation.note,
+    codeSecoursUsed,
+    entryAt: invitation.entryAt?.toISOString() ?? null,
+    exitAt: invitation.exitAt?.toISOString() ?? null,
+  };
+}
+
 /** Statut de présence d'un membre : dernier scan du jour. ENTRY → À la maison, EXIT → Absent. */
 export async function presenceOfMembers(logementId: string) {
   const startOfDay = new Date();
@@ -771,4 +906,51 @@ export async function presenceOfMembers(logementId: string) {
       sortieSeuleAutorisee: member.sortieSeuleAutorisee,
     };
   });
+}
+
+export type PresenceStaff = {
+  staffId: string;
+  name: string;
+  type: string;
+  /** HOME = service en cours (entré, pas encore sorti) · AWAY = sorti aujourd'hui
+   *  · UNKNOWN = pas encore rentré aujourd'hui. */
+  status: "HOME" | "AWAY" | "UNKNOWN";
+  /** Début du service en cours (HOME) — affiché « à la maison depuis 8h03 ». */
+  sinceAt: string | null;
+  /** Dernier mouvement du jour (entrée ou sortie) — affiché « sorti(e) à 17h12 ». */
+  lastScanAt: string | null;
+};
+
+/**
+ * Présence du personnel de maison d'un logement, déduite des scans de guérite
+ * (StaffHoraire : entrée/sortie de service) — « Ma maison en direct ».
+ */
+export async function presenceOfStaffForLogement(logementId: string): Promise<PresenceStaff[]> {
+  const assignments = await db.staffAssignment.findMany({
+    where: { logementId },
+    include: { staff: true },
+  });
+  if (assignments.length === 0) return [];
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const staffIds = [...new Set(assignments.map((a) => a.staffId))];
+  const horaires = await db.staffHoraire.findMany({
+    where: { staffId: { in: staffIds }, entree: { gte: startOfDay } },
+    orderBy: { entree: "desc" },
+  });
+  const seen = new Map<string, PresenceStaff>();
+  for (const a of assignments) {
+    if (seen.has(a.staffId)) continue;
+    const last = horaires.find((h) => h.staffId === a.staffId) ?? null;
+    const status: PresenceStaff["status"] = !last ? "UNKNOWN" : last.sortie ? "AWAY" : "HOME";
+    seen.set(a.staffId, {
+      staffId: a.staff.id,
+      name: a.staff.name,
+      type: a.staff.type,
+      status,
+      sinceAt: status === "HOME" ? (last?.entree.toISOString() ?? null) : null,
+      lastScanAt: last ? (last.sortie ?? last.entree).toISOString() : null,
+    });
+  }
+  return [...seen.values()];
 }

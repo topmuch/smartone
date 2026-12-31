@@ -34,6 +34,13 @@ export async function GET() {
     note: invitation.note,
     maxUses: invitation.maxUses,
     usedCount: invitation.usedCount,
+    plate: invitation.plate,
+    persons: invitation.persons,
+    vehicleAccess: invitation.vehicleAccess,
+    entryAt: invitation.entryAt?.toISOString() ?? null,
+    exitAt: invitation.exitAt?.toISOString() ?? null,
+    batchId: invitation.batchId,
+    codeSecours: invitation.codeSecours,
     logementName: invitation.logement.name,
   }));
 

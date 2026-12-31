@@ -22,22 +22,59 @@ export const MEMBER_TYPE_LABELS: Record<string, string> = {
 
 export const INVITATION_TYPES = {
   GUEST: "GUEST",
+  FAMILLE: "FAMILLE",
   DELIVERY: "DELIVERY",
   ARTISAN: "ARTISAN",
 } as const;
 
 export const INVITATION_TYPE_LABELS: Record<string, string> = {
   GUEST: "Invité",
+  FAMILLE: "Famille",
   DELIVERY: "Livreur",
-  ARTISAN: "Artisan",
+  ARTISAN: "Technicien",
 };
 
 export const INVITATION_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: "Actif",
-  USED: "Utilisé",
-  EXPIRED: "Expiré",
-  REVOKED: "Révoqué",
+  ACTIVE: "Active",
+  USED: "Utilisée",
+  EXPIRED: "Expirée",
+  REVOKED: "Révoquée",
+  A_VENIR: "À venir",
+  JAMAIS_VENU: "Jamais venu",
 };
+
+/** Livreur : fenêtre MAXIMALE (le résident peut choisir moins ; sans fenêtre
+ *  saisie, le QR instantané reste valable DELIVERY_QR_MINUTES). */
+export const DELIVERY_WINDOW_MAX_MINUTES = 30;
+
+/** Règle d'accès par type de visiteur — affichée au résident sous le sélecteur
+ *  et rappelée au vigile au moment du scan. */
+export const INVITATION_TYPE_RULES: Record<string, string> = {
+  GUEST: "Invité : fenêtre définie par vous, accès à la villa — 1 entrée + 1 sortie maximum.",
+  FAMILLE: "Famille : fenêtre définie par vous, accès à la villa — 1 entrée + 1 sortie maximum.",
+  DELIVERY: "Livreur : fenêtre de 30 minutes maximum, accès limité à la porte — pas d'accès à la villa.",
+  ARTISAN: "Technicien : fenêtre définie par vous — le vigile doit vous appeler avant de laisser entrer.",
+};
+
+/** Mots-clés « personne qui vient régulièrement » : si une invitation les
+ *  contient (nom ou note), le résident est orienté vers « Mon personnel »
+ *  (carte QR permanente) plutôt qu'un QR d'invitation ponctuel. */
+export const PERSONNEL_KEYWORDS = [
+  "ménage",
+  "menage",
+  "femme de ménage",
+  "chauffeur",
+  "gardien",
+  "nounou",
+  "cuisin",
+  "jardin",
+  "majordome",
+  "nettoyage",
+  "menagère",
+  "menagere",
+  "bonne à tout faire",
+  "sécurité privée",
+];
 
 export const SCAN_DIRECTIONS = {
   ENTRY: "ENTRY",
@@ -355,7 +392,7 @@ export const SEJOUR_STATUT_LABELS: Record<string, string> = {
   ANNULE: "Annulé",
 };
 
-/** QR livreur : valable 15 minutes, une seule utilisation. */
+/** QR livreur : valable 15 minutes par défaut (fenêtre saisie : 30 minutes max), une seule entrée + une sortie. */
 export const DELIVERY_QR_MINUTES = 15;
 
 export const DAKAR_NEIGHBORHOODS = [

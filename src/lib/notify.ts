@@ -62,6 +62,15 @@ export async function staffUserIdsOfResidence(residenceId: string) {
   return staff.map((s) => s.id);
 }
 
+/** Comptes syndic (MANAGER) d'une résidence — alerte événement à gros effectif. */
+export async function syndicUserIdsOfResidence(residenceId: string) {
+  const managers = await db.user.findMany({
+    where: { residenceId, role: "MANAGER", blocked: false },
+    select: { id: true },
+  });
+  return managers.map((m) => m.id);
+}
+
 /** Tous les utilisateurs rattachés à une résidence (membres de logements + staff). */
 export async function allUserIdsOfResidence(residenceId: string) {
   const housings = await db.logement.findMany({ where: { residenceId }, select: { id: true } });
