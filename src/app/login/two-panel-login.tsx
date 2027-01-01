@@ -272,6 +272,69 @@ const VARIANT_LINKS: { href: string; label: string; variant: LoginVariant }[] = 
   { href: "/login/admin", label: "Admin", variant: "admin" },
 ];
 
+/** Couleurs par portail : la page change de couleur selon l'entrée choisie —
+ *  Résident/Cité = vert émeraude, École = bleu, Commerce = orange, Admin = violet. */
+const THEMES: Record<
+  LoginVariant,
+  { aside: string; chip: string; chipLight: string; button: string; iconBox: string; activeLink: string; hoverLink: string; stat: string; radial: string }
+> = {
+  general: {
+    aside: "bg-gradient-to-br from-emerald-950 via-[#052a1f] to-emerald-900",
+    chip: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200",
+    chipLight: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    button: "bg-emerald-700 hover:bg-emerald-800",
+    iconBox: "bg-white/10 text-amber-300",
+    activeLink: "border-emerald-700 bg-emerald-700 text-white",
+    hoverLink: "hover:border-emerald-600 hover:text-emerald-700",
+    stat: "text-amber-400",
+    radial: "radial-gradient(circle at 20% 25%, rgba(251,191,36,0.12) 0, transparent 30%), radial-gradient(circle at 85% 75%, rgba(16,185,129,0.15) 0, transparent 40%)",
+  },
+  resident: {
+    aside: "bg-gradient-to-br from-teal-950 via-emerald-950 to-teal-900",
+    chip: "border-teal-400/30 bg-teal-400/10 text-teal-200",
+    chipLight: "border-teal-200 bg-teal-50 text-teal-800",
+    button: "bg-teal-700 hover:bg-teal-800",
+    iconBox: "bg-white/10 text-teal-300",
+    activeLink: "border-teal-700 bg-teal-700 text-white",
+    hoverLink: "hover:border-teal-600 hover:text-teal-700",
+    stat: "text-teal-300",
+    radial: "radial-gradient(circle at 20% 25%, rgba(45,212,191,0.14) 0, transparent 30%), radial-gradient(circle at 85% 75%, rgba(16,185,129,0.12) 0, transparent 40%)",
+  },
+  ecole: {
+    aside: "bg-gradient-to-br from-blue-950 via-blue-900 to-blue-950",
+    chip: "border-blue-400/30 bg-blue-400/10 text-blue-200",
+    chipLight: "border-blue-200 bg-blue-50 text-blue-800",
+    button: "bg-blue-700 hover:bg-blue-800",
+    iconBox: "bg-white/10 text-sky-300",
+    activeLink: "border-blue-700 bg-blue-700 text-white",
+    hoverLink: "hover:border-blue-600 hover:text-blue-700",
+    stat: "text-sky-300",
+    radial: "radial-gradient(circle at 20% 25%, rgba(56,189,248,0.14) 0, transparent 30%), radial-gradient(circle at 85% 75%, rgba(59,130,246,0.16) 0, transparent 40%)",
+  },
+  commerce: {
+    aside: "bg-gradient-to-br from-amber-950 via-orange-950 to-amber-950",
+    chip: "border-amber-400/30 bg-amber-400/10 text-amber-200",
+    chipLight: "border-amber-200 bg-amber-50 text-amber-800",
+    button: "bg-amber-600 hover:bg-amber-700",
+    iconBox: "bg-white/10 text-amber-300",
+    activeLink: "border-amber-600 bg-amber-600 text-white",
+    hoverLink: "hover:border-amber-500 hover:text-amber-700",
+    stat: "text-amber-300",
+    radial: "radial-gradient(circle at 20% 25%, rgba(251,191,36,0.16) 0, transparent 30%), radial-gradient(circle at 85% 75%, rgba(249,115,22,0.15) 0, transparent 40%)",
+  },
+  admin: {
+    aside: "bg-gradient-to-br from-purple-950 via-purple-900 to-slate-950",
+    chip: "border-purple-400/30 bg-purple-400/10 text-purple-200",
+    chipLight: "border-purple-200 bg-purple-50 text-purple-800",
+    button: "bg-purple-700 hover:bg-purple-800",
+    iconBox: "bg-white/10 text-purple-300",
+    activeLink: "border-purple-700 bg-purple-700 text-white",
+    hoverLink: "hover:border-purple-600 hover:text-purple-700",
+    stat: "text-purple-300",
+    radial: "radial-gradient(circle at 20% 25%, rgba(196,181,253,0.14) 0, transparent 30%), radial-gradient(circle at 85% 75%, rgba(139,92,246,0.15) 0, transparent 40%)",
+  },
+};
+
 /**
  * Page de connexion « pro » à deux volets : à gauche les informations produit
  * (fond émeraude), à droite le formulaire de connexion (email + mot de passe).
@@ -286,6 +349,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
   const [loading, setLoading] = useState(false);
 
   const conf = VARIANTS[variant];
+  const theme = THEMES[variant];
   const ProductIcon = conf.icon;
 
   async function loginWithPassword() {
@@ -294,7 +358,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, portal: variant }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -316,19 +380,16 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
   return (
     <div className="flex min-h-screen">
       {/* ── Volet gauche : informations produit ── */}
-      <aside className="relative hidden w-[44%] max-w-2xl flex-col justify-between overflow-hidden bg-[#052a1f] p-10 text-white lg:flex xl:p-14">
+      <aside className={`relative hidden w-[44%] max-w-2xl flex-col justify-between overflow-hidden p-10 text-white transition-colors duration-300 lg:flex xl:p-14 ${theme.aside}`}>
         <div
-          className="pointer-events-none absolute inset-0 opacity-[0.08]"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 20% 25%, #fbbf24 0, transparent 30%), radial-gradient(circle at 85% 75%, #10b981 0, transparent 40%)",
-          }}
+          className="pointer-events-none absolute inset-0 opacity-[0.12] transition-all duration-300"
+          style={{ backgroundImage: theme.radial }}
         />
         <div className="relative">
           <Link href="/" aria-label="SmartOne — accueil">
             <SmartOneLogo dark />
           </Link>
-          <span className="mt-8 inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-200">
+          <span className={`mt-8 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${theme.chip}`}>
             <ProductIcon className="h-3.5 w-3.5" aria-hidden="true" />
             {conf.chip}
           </span>
@@ -340,7 +401,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
           <ul className="mt-8 space-y-5">
             {conf.features.map((f) => (
               <li key={f.title} className="flex gap-3.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-amber-300">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${theme.iconBox}`}>
                   <f.icon className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div>
@@ -355,8 +416,8 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
         <div className="relative mt-10 grid grid-cols-3 gap-4 border-t border-white/10 pt-6">
           {conf.stats.map((s) => (
             <div key={s.label}>
-              <p className="text-xl font-extrabold text-amber-400">{s.value}</p>
-              <p className="mt-1 text-[11px] leading-tight text-emerald-100/70">{s.label}</p>
+              <p className={`text-xl font-extrabold ${theme.stat}`}>{s.value}</p>
+              <p className="mt-1 text-[11px] leading-tight text-white/70">{s.label}</p>
             </div>
           ))}
         </div>
@@ -370,7 +431,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
             <Link href="/" aria-label="SmartOne — accueil">
               <SmartOneLogo />
             </Link>
-            <span className="mt-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+            <span className={`mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${theme.chipLight}`}>
               <ProductIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {conf.chip}
             </span>
@@ -413,7 +474,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
               </div>
             </div>
             <Button
-              className="h-12 w-full bg-emerald-700 text-base font-bold text-white hover:bg-emerald-800"
+              className={`h-12 w-full text-base font-bold text-white ${theme.button}`}
               disabled={loading || !email || !password}
               onClick={loginWithPassword}
             >
@@ -437,9 +498,7 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
                   href={l.href}
                   className={cn(
                     "rounded-lg border px-2 py-2.5 text-center text-xs font-bold transition-colors",
-                    l.variant === variant
-                      ? "border-emerald-700 bg-emerald-700 text-white"
-                      : "border-border text-foreground hover:border-emerald-600 hover:text-emerald-700"
+                    l.variant === variant ? theme.activeLink : `border-border text-foreground ${theme.hoverLink}`
                   )}
                 >
                   {l.label}

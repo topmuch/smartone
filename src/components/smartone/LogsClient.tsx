@@ -24,6 +24,7 @@ const REASON_LABELS: Record<string, string> = {
   DELETED: "Compte supprimé",
   SCHOOL_SUSPENDED: "École suspendue",
   RATE_LIMITED: "Blocage 15 min (5 échecs)",
+  PORTAL_MISMATCH: "Mauvaise entrée (espace sans accès)",
   UNKNOWN: "Compte inconnu",
 };
 

@@ -106,7 +106,7 @@ async function resolveIdentifier(raw: string): Promise<{ user: User | null; atte
 }
 
 export async function POST(request: Request) {
-  let body: { email?: string; identifier?: string; password?: string };
+  let body: { email?: string; identifier?: string; password?: string; portal?: string };
   try {
     body = await request.json();
   } catch {
@@ -204,9 +204,6 @@ export async function POST(request: Request) {
     );
   }
 
-  await createSession(user.id);
-  await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-
   // Liaison parent : fiches tuteur créées par le directeur avant le compte du parent
   await syncParentAccess(user.id);
 
@@ -216,7 +213,55 @@ export async function POST(request: Request) {
     role: user.role,
     residenceId: user.residenceId,
   });
-  const next = homeFromContexts(contexts, user.role);
+  let next = homeFromContexts(contexts, user.role);
+
+  // ── Entrée dédiée : le compte doit correspondre AU PORTAIL utilisé ──
+  // Un compte école qui se connecte depuis /login/commerce (ou l'inverse) est
+  // rejeté avec un message indiquant la bonne entrée — la page choisie doit
+  // correspondre à l'espace du compte.
+  const PORTAL_TYPE: Record<string, string> = { resident: "CITE", ecole: "SCHOOL", commerce: "BUSINESS" };
+  const PORTAL_LABEL: Record<string, string> = {
+    resident: "Résident (Smart Cité)",
+    ecole: "École (Smart School)",
+    commerce: "Commerce (Smart Business)",
+    admin: "Administrateur",
+  };
+  const portal = typeof body.portal === "string" ? body.portal : "general";
+  const portalType = PORTAL_TYPE[portal];
+  let portalOk = true;
+  if (portal === "admin") {
+    portalOk = user.role === "SUPERADMIN";
+  } else if (portalType) {
+    portalOk =
+      portalType === "CITE"
+        ? contexts.some((c) => c.type === "CITE") || user.role === "RESIDENT"
+        : contexts.some((c) => c.type === portalType);
+  }
+  if (!portalOk) {
+    const suggestions: string[] = [];
+    if (user.role === "SUPERADMIN") suggestions.push("Admin");
+    if (contexts.some((c) => c.type === "SCHOOL")) suggestions.push("École");
+    if (contexts.some((c) => c.type === "BUSINESS")) suggestions.push("Commerce");
+    if (contexts.some((c) => c.type === "CITE") || user.role === "RESIDENT") suggestions.push("Résident");
+    await logLogin({ user, email: rawIdentifier, success: false, reason: "PORTAL_MISMATCH", userAgent });
+    return jsonError(
+      `Ce compte n'a pas accès à l'espace « ${PORTAL_LABEL[portal] ?? portal} ». ` +
+        (suggestions.length > 0
+          ? `Utilisez l'entrée : ${suggestions.join(", ")}.`
+          : "Contactez votre école ou l'administration SmartOne."),
+      403
+    );
+  }
+
+  // Entrée dédiée + UN SEUL espace correspondant → arrivée directe dans SON
+  // espace (sans passer par le sélecteur /organisations).
+  if (portalType) {
+    const match = contexts.filter((c) => c.type === portalType);
+    if (match.length === 1 && match[0]) next = match[0].href;
+  }
+
+  await createSession(user.id);
+  await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
 
   await logLogin({ user, email: rawIdentifier, success: true, reason: "OK", userAgent });
 
