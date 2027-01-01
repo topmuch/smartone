@@ -45,7 +45,6 @@ type VariantConf = {
   formTitle: string;
   formSub: string;
   fallbackNext: string;
-  help: React.ReactNode;
 };
 
 const VARIANTS: Record<LoginVariant, VariantConf> = {
@@ -79,14 +78,6 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     formTitle: "Connexion",
     formSub: "Entrez vos identifiants : votre espace s'ouvre automatiquement.",
     fallbackNext: "/app",
-    help: (
-      <>
-        <p className="font-bold">Comptes de démonstration :</p>
-        <p>resident@smartone.pro / Resident2026!</p>
-        <p>syndic.almadies@smartone.pro / Syndic2026!</p>
-        <p>gardien.almadies@smartone.pro / Gardien2026! · admin@smartone.pro / Admin2026!</p>
-      </>
-    ),
   },
   resident: {
     chip: "Smart Cité",
@@ -123,12 +114,6 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     formTitle: "Connexion résident",
     formSub: "Vos identifiants vous sont transmis par votre syndic (WhatsApp ou email).",
     fallbackNext: "/app",
-    help: (
-      <>
-        <p className="font-bold">Compte de démonstration :</p>
-        <p>resident@smartone.pro / Resident2026!</p>
-      </>
-    ),
   },
   ecole: {
     chip: "Smart School",
@@ -165,15 +150,6 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     formTitle: "Connexion école",
     formSub: "Directeurs, enseignants et parents : un identifiant par personne.",
     fallbackNext: "/school",
-    help: (
-      <>
-        <p className="font-bold">Pas encore d'identifiants ?</p>
-        <p>
-          Les comptes école sont créés par l'administrateur SmartOne, puis le directeur invite
-          enseignants et parents (identifiant + mot de passe envoyés par WhatsApp ou email).
-        </p>
-      </>
-    ),
   },
   admin: {
     chip: "Back-office SmartOne",
@@ -205,12 +181,6 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     formTitle: "Connexion administrateur",
     formSub: "Espace réservé aux administrateurs de la plateforme SmartOne.",
     fallbackNext: "/superadmin",
-    help: (
-      <>
-        <p className="font-bold">Accès réservé</p>
-        <p>Les comptes administrateurs sont créés depuis le back-office, menu Utilisateurs → « Créer un admin ».</p>
-      </>
-    ),
   },
   commerce: {
     chip: "Smart Business",
@@ -247,30 +217,10 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     formTitle: "Connexion commerce",
     formSub: "Patrons et managers : retrouvez vos boutiques et vos équipes.",
     fallbackNext: "/business",
-    help: (
-      <>
-        <p className="font-bold">Pas encore d&apos;identifiants ?</p>
-        <p>
-          Les comptes commerce sont créés par le patron de l&apos;organisation (identifiant + mot de
-          passe envoyés par WhatsApp ou email aux employés).
-        </p>
-        <p className="mt-2">
-          Vous êtes patron et n&apos;avez pas encore de boutique ?{" "}
-          <a href="/business/inscription" className="font-bold text-emerald-700 underline">
-            Créez votre boutique en 2 minutes →
-          </a>
-        </p>
-      </>
-    ),
   },
 };
 
-const VARIANT_LINKS: { href: string; label: string; variant: LoginVariant }[] = [
-  { href: "/login/resident", label: "Résident", variant: "resident" },
-  { href: "/login/ecole", label: "École", variant: "ecole" },
-  { href: "/login/commerce", label: "Commerce", variant: "commerce" },
-  { href: "/login/admin", label: "Admin", variant: "admin" },
-];
+
 
 /** Couleurs par portail : la page change de couleur selon l'entrée choisie —
  *  Résident/Cité = vert émeraude, École = bleu, Commerce = orange, Admin = violet. */
@@ -480,31 +430,6 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Se connecter"}
             </Button>
-          </div>
-
-          <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            {conf.help}
-          </div>
-
-          {/* Entrées séparées par profil */}
-          <div className="mt-7 rounded-xl border p-4">
-            <p className="text-center text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-              Connexions dédiées
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {VARIANT_LINKS.map((l) => (
-                <Link
-                  key={l.href}
-                  href={l.href}
-                  className={cn(
-                    "rounded-lg border px-2 py-2.5 text-center text-xs font-bold transition-colors",
-                    l.variant === variant ? theme.activeLink : `border-border text-foreground ${theme.hoverLink}`
-                  )}
-                >
-                  {l.label}
-                </Link>
-              ))}
-            </div>
           </div>
 
           <p className="mt-6 text-center text-xs text-muted-foreground">

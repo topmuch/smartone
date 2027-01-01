@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, GraduationCap, ShieldCheck, Store, UserRound } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  GraduationCap,
+  ShieldCheck,
+  Store,
+} from "lucide-react";
 import { SmartOneLogo } from "@/components/smartone/Logo";
 import { cn } from "@/lib/utils";
 
@@ -14,10 +20,18 @@ export type SpaceCard = {
   href: string;
   /** Nom affiché quand une session existe déjà pour ce portail. */
   badge: string | null;
-  theme: "blue" | "purple";
+  theme: "green" | "blue" | "amber" | "purple";
 };
 
 const THEMES = {
+  green: {
+    icon: Building2,
+    iconBox: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    ring: "hover:border-emerald-500 focus-visible:ring-emerald-600",
+    cta: "bg-emerald-800 hover:bg-emerald-900 text-white",
+    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    glow: "from-emerald-100/60",
+  },
   blue: {
     icon: GraduationCap,
     iconBox: "bg-blue-100 text-blue-700 border-blue-200",
@@ -25,6 +39,14 @@ const THEMES = {
     cta: "bg-blue-700 hover:bg-blue-800 text-white",
     badge: "border-blue-200 bg-blue-50 text-blue-800",
     glow: "from-blue-100/60",
+  },
+  amber: {
+    icon: Store,
+    iconBox: "bg-amber-100 text-amber-800 border-amber-200",
+    ring: "hover:border-amber-400 focus-visible:ring-amber-500",
+    cta: "bg-amber-600 hover:bg-amber-700 text-white",
+    badge: "border-amber-200 bg-amber-50 text-amber-800",
+    glow: "from-amber-100/60",
   },
   purple: {
     icon: ShieldCheck,
@@ -36,9 +58,9 @@ const THEMES = {
   },
 } as const;
 
-/** Page intermédiaire de sélection du portail : École ou Admin.
- *  Affichée depuis l'accueil (« Se connecter ») et après chaque déconnexion
- *  depuis la console d'administration ou l'espace école. */
+/** Page intermédiaire de sélection du portail : Résident, École, Commerce ou
+ *  Admin. Affichée depuis l'accueil (« Se connecter ») et après chaque
+ *  déconnexion depuis la console d'administration ou les espaces pro. */
 export function SelectionEspaceClient({ cards }: { cards: SpaceCard[] }) {
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-b from-emerald-950 via-[#04231b] to-emerald-900">
@@ -53,8 +75,8 @@ export function SelectionEspaceClient({ cards }: { cards: SpaceCard[] }) {
       </header>
 
       {/* Sélection du portail */}
-      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-8">
-        <div className="w-full max-w-3xl">
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-8">
+        <div className="w-full max-w-4xl">
           <div className="text-center text-white">
             <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-200">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -64,12 +86,12 @@ export function SelectionEspaceClient({ cards }: { cards: SpaceCard[] }) {
               Choisissez votre espace
             </h1>
             <p className="mx-auto mt-3 max-w-md text-base leading-relaxed text-emerald-100/80">
-              Sélectionnez le portail auquel vous voulez accéder : école ou
-              administration. Vous y serez redirigé après connexion.
+              Sélectionnez le portail auquel vous voulez accéder. Vous y serez
+              redirigé après connexion.
             </p>
           </div>
 
-          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
             {cards.map((card) => {
               const theme = THEMES[card.theme];
               const Icon = theme.icon;
@@ -107,29 +129,6 @@ export function SelectionEspaceClient({ cards }: { cards: SpaceCard[] }) {
                 </Link>
               );
             })}
-          </div>
-
-          {/* Autres portails (accès direct aux formulaires dédiés) */}
-          <div className="mt-8 rounded-xl border border-white/10 bg-white/5 p-4">
-            <p className="text-center text-xs font-semibold uppercase tracking-widest text-emerald-100/60">
-              Autres connexions
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Link
-                href="/login/resident"
-                className="flex items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 text-sm font-bold text-emerald-100/90 transition-colors hover:border-emerald-400/50 hover:text-white"
-              >
-                <UserRound className="h-4 w-4" aria-hidden="true" />
-                Résident
-              </Link>
-              <Link
-                href="/login/commerce"
-                className="flex items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2.5 text-sm font-bold text-emerald-100/90 transition-colors hover:border-emerald-400/50 hover:text-white"
-              >
-                <Store className="h-4 w-4" aria-hidden="true" />
-                Commerce
-              </Link>
-            </div>
           </div>
         </div>
       </main>
