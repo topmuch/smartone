@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { resolveOrCreateAccount } from "@/core/credentials";
+import { MAX_TUTEURS_PAR_NUMERO } from "@/core/school";
 import { generateReadablePassword, hashPassword, normalizeEmail } from "@/lib/passwords";
 
 export async function POST(request: Request) {
@@ -50,6 +51,28 @@ export async function POST(request: Request) {
 
   // ── Tuteur sans compte PWA : création du compte + rattachement ──
   if (!tuteur.userId) {
+    // Garde-fous identiques à la création de tuteur : max fiches par numéro,
+    // rattachement à un compte existant jamais silencieux (confirmReuse).
+    const fichesMemeNumero = await db.tuteur.count({ where: { phone: tuteur.phone } });
+    if (fichesMemeNumero >= MAX_TUTEURS_PAR_NUMERO) {
+      return jsonError(
+        `Ce numéro est déjà présent sur ${fichesMemeNumero} fiches tuteur (maximum ${MAX_TUTEURS_PAR_NUMERO}). Deux parents différents doivent avoir des numéros différents — vérifiez la saisie.`,
+        400
+      );
+    }
+    const compteNumero = await db.user.findUnique({
+      where: { phone: tuteur.phone },
+      select: { id: true, name: true, email: true },
+    });
+    if (compteNumero && body?.confirmReuse !== true) {
+      return jsonOk(
+        {
+          error: `Le numéro ${tuteur.phone} appartient déjà au compte de ${compteNumero.name} (${compteNumero.email ?? "sans identifiant email"}). S'agit-il de la même personne ?`,
+          needsConfirmation: { name: compteNumero.name, login: compteNumero.email ?? tuteur.phone },
+        },
+        409
+      );
+    }
     const resolution = await resolveOrCreateAccount({
       name: tuteur.name,
       phone: tuteur.phone,

@@ -4,12 +4,17 @@
 // POST   {orgId, classeId, firstName, lastName, matricule?, birthDate?, photoUrl?, tuteurs:[...]}
 //        → carteCode unique ELV-XXXXXX, lien auto des tuteurs par téléphone
 // PATCH  {orgId, id, ...champs, classeId?, statut?}
-// DELETE ?orgId&id → statut « SORTI » (jamais de suppression physique)
+// DELETE ?orgId&id              → statut « SORTI » (sortie douce, historique conservé)
+// DELETE ?orgId&id&purge=true   → suppression définitive : élève + fiches
+//        tuteur + personnes autorisées + cantine/bus + alertes/déclarations ;
+//        comptes parents orphelins désactivés ; scans conservés (audit).
+//        POST accepte aussi confirmReuse (rattachement explicite d'un numéro
+//        déjà titulaire d'un compte) et applique MAX_TUTEURS_PAR_NUMERO.
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
-import { dakarDateStr, generateUniqueCarteCode, jourStateForEleves, statutDuJour } from "@/core/school";
+import { dakarDateStr, generateUniqueCarteCode, jourStateForEleves, MAX_TUTEURS_PAR_NUMERO, statutDuJour } from "@/core/school";
 import { normalizePhone } from "@/lib/utils";
 
 const MAX_PHOTO_CHARS = 600_000; // dataURL compressé côté client
@@ -135,6 +140,7 @@ export async function POST(request: Request) {
 
   const rawTuteurs = Array.isArray(body?.tuteurs) ? (body.tuteurs as TuteurInput[]) : [];
   const tuteursData: { name: string; phone: string; relation: string; photoUrl: string; isPrimary: boolean; userId: string | null }[] = [];
+  const conflits: { name: string; login: string; phone: string }[] = [];
   for (const t of rawTuteurs) {
     const name = typeof t.name === "string" ? t.name.trim() : "";
     const phoneRaw = typeof t.phone === "string" ? t.phone.trim() : "";
@@ -143,7 +149,23 @@ export async function POST(request: Request) {
     if (!name || !phoneRaw) return jsonError("Chaque tuteur requiert un nom et un téléphone", 400);
     if (!photo) return jsonError("Photo du tuteur obligatoire", 400);
     const phone = normalizePhone(phoneRaw);
-    const account = await db.user.findUnique({ where: { phone }, select: { id: true } });
+    // Garde-fou numéro (anti « tous les parents dans un même compte »).
+    const fichesMemeNumero = await db.tuteur.count({ where: { phone } });
+    if (fichesMemeNumero >= MAX_TUTEURS_PAR_NUMERO) {
+      return jsonError(
+        `Le numéro ${phone} est déjà présent sur ${fichesMemeNumero} fiches tuteur (maximum ${MAX_TUTEURS_PAR_NUMERO}). Deux parents différents doivent avoir des numéros différents — vérifiez la saisie.`,
+        400
+      );
+    }
+    // Rattachement jamais silencieux : numéro déjà titulaire d'un compte →
+    // le directeur confirme qu'il s'agit de la même personne (ex : fratrie).
+    const account = await db.user.findUnique({
+      where: { phone },
+      select: { id: true, name: true, email: true },
+    });
+    if (account && body?.confirmReuse !== true) {
+      conflits.push({ name: account.name, login: account.email ?? phone, phone });
+    }
     tuteursData.push({
       name,
       phone,
@@ -152,6 +174,16 @@ export async function POST(request: Request) {
       isPrimary: t.isPrimary === true,
       userId: account?.id ?? null,
     });
+  }
+  if (conflits.length > 0 && conflits[0]) {
+    const c = conflits[0];
+    return jsonOk(
+      {
+        error: `Le numéro ${c.phone} appartient déjà au compte de ${c.name} (${c.login}). S'agit-il de la même personne ?`,
+        needsConfirmation: { conflits },
+      },
+      409
+    );
   }
   if (tuteursData.length === 0) return jsonError("Au moins un tuteur est requis", 400);
   if (!tuteursData.some((t) => t.isPrimary)) {
@@ -245,6 +277,65 @@ export async function DELETE(request: Request) {
   const eleve = await db.eleve.findUnique({ where: { id } });
   if (!eleve || eleve.organisationId !== orgId) return jsonError("Élève introuvable", 404);
 
-  await db.eleve.update({ where: { id }, data: { statut: "SORTI" } });
-  return jsonOk({ id, statut: "SORTI" });
+  // Sans purge=true : sortie douce (statut SORTI, historique conservé).
+  if (params.get("purge") !== "true") {
+    await db.eleve.update({ where: { id }, data: { statut: "SORTI" } });
+    return jsonOk({ id, statut: "SORTI" });
+  }
+
+  // ── Suppression définitive (bouton « Supprimer » du dashboard école) ──
+  // Élève + fiches tuteur + personnes autorisées + abonnements cantine/bus +
+  // alertes et déclarations. Les SCANS restent en base (journal infalsifiable,
+  // preuve d'audit) — simplement dissociés de l'élève supprimé.
+  const tuteurs = await db.tuteur.findMany({
+    where: { eleveId: id },
+    select: { id: true, userId: true, name: true },
+  });
+  const tuteurUserIds = [...new Set(tuteurs.map((t) => t.userId).filter((v): v is string => Boolean(v)))];
+
+  await db.$transaction([
+    db.tuteur.deleteMany({ where: { eleveId: id } }),
+    db.personneAutorisee.deleteMany({ where: { eleveId: id } }),
+    db.declarationAbsence.deleteMany({ where: { eleveId: id } }),
+    db.alerteNonArrive.deleteMany({ where: { eleveId: id } }),
+    db.abonnementCantine.deleteMany({ where: { eleveId: id } }),
+    db.affectationBus.deleteMany({ where: { eleveId: id } }),
+    db.eleve.delete({ where: { id } }),
+  ]);
+
+  // Comptes parents devenus totalement orphelins (plus aucune fiche tuteur,
+  // aucun logement, aucune organisation, pas de rôle cité) → DÉSACTIVÉS
+  // (bloqués, sessions + abonnements push purgés) plutôt que supprimés : le
+  // graphe de données du compte rend la suppression risquée, et la
+  // désactivation est réversible en cas d'erreur.
+  const comptesDesactives: { name: string; email: string | null }[] = [];
+  for (const userId of tuteurUserIds) {
+    const compte = await db.user.findUnique({
+      where: { id: userId },
+      select: { role: true, residenceId: true, blocked: true, name: true, email: true },
+    });
+    if (!compte || compte.blocked) continue;
+    if (compte.role === "SUPERADMIN" || compte.role === "MANAGER" || compte.role === "GUARD" || compte.residenceId) {
+      continue;
+    }
+    const [autresTuteurs, logements, membres] = await Promise.all([
+      db.tuteur.count({ where: { userId } }),
+      db.logementMember.count({ where: { userId } }),
+      db.membreOrganisation.count({ where: { userId } }),
+    ]);
+    if (autresTuteurs > 0 || logements > 0 || membres > 0) continue;
+    await db.$transaction([
+      db.session.deleteMany({ where: { userId } }),
+      db.pushSubscription.deleteMany({ where: { userId } }),
+      db.user.update({ where: { id: userId }, data: { blocked: true } }),
+    ]);
+    comptesDesactives.push({ name: compte.name, email: compte.email });
+  }
+
+  return jsonOk({
+    purged: true,
+    id,
+    tuteursSupprimes: tuteurs.length,
+    comptesDesactives,
+  });
 }

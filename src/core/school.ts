@@ -22,6 +22,11 @@ export const ALPHANUM = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const AUDIO_MAX_BYTES = 3 * 1024 * 1024; // 3 Mo
 export const AUDIO_MAX_SEC = 180; // 3 minutes
 
+/** Garde-fou anti « tous les parents dans un même compte » : un même numéro de
+ * téléphone ne peut couvrir que ce nombre de fiches tuteur (cas légitime : le
+ * même parent pour plusieurs enfants). Au-delà : refus explicite à la création. */
+export const MAX_TUTEURS_PAR_NUMERO = 4;
+
 export type SortieMode = "TUTEUR_REQUIS" | "AUTONOME";
 
 export type HoraireClasse = { ouverture?: string | null; fermeture?: string | null };

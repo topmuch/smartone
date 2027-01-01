@@ -1,19 +1,22 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL — Tuteurs (personnes autorisées à récupérer). DIRECTEUR uniquement.
-// POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?, email?}
+// POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?, email?, confirmReuse?}
 //        → compte créé au besoin : l'EMAIL DU PARENT fourni devient son
 //          identifiant de connexion (sinon identifiant généré
 //          prenom.nom@smartone.pro) ; le numéro fonctionne aussi à la
 //          connexion ; mot de passe lisible à partager par WhatsApp
 //        → appartenance PARENT de l'école
 //        → QR tuteur : « TUT-<tuteurId> »
+//        → Garde-fous numéro : MAX_TUTEURS_PAR_NUMERO fiches max par numéro ;
+//          numéro déjà titulaire d'un compte → 409 needsConfirmation
+//          (rattachement uniquement après confirmation explicite confirmReuse)
 // DELETE ?orgId&id
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { resolveOrCreateAccount } from "@/core/credentials";
-import { relationLabel } from "@/core/school";
+import { MAX_TUTEURS_PAR_NUMERO, relationLabel } from "@/core/school";
 import { normalizePhone } from "@/lib/utils";
 import { normalizeEmail } from "@/lib/passwords";
 
@@ -42,6 +45,33 @@ export async function POST(request: Request) {
   if (!eleve || eleve.organisationId !== orgId) return jsonError("Élève introuvable", 404);
 
   const phone = normalizePhone(phoneRaw);
+
+  // Garde-fou numéro (anti « tous les parents dans un même compte ») : un
+  // numéro ne peut couvrir que MAX fiches tuteur — au-delà, refus explicite.
+  const fichesMemeNumero = await db.tuteur.count({ where: { phone } });
+  if (fichesMemeNumero >= MAX_TUTEURS_PAR_NUMERO) {
+    return jsonError(
+      `Ce numéro est déjà présent sur ${fichesMemeNumero} fiches tuteur (maximum ${MAX_TUTEURS_PAR_NUMERO}). Deux parents différents doivent avoir des numéros différents — vérifiez la saisie.`,
+      400
+    );
+  }
+
+  // Rattachement JAMAIS silencieux : si le numéro correspond à un compte
+  // existant, le directeur doit confirmer qu'il s'agit de la même personne
+  // (ex : même parent pour 2 enfants) → relancer avec confirmReuse: true.
+  const compteNumero = await db.user.findUnique({
+    where: { phone },
+    select: { id: true, name: true, email: true },
+  });
+  if (compteNumero && body?.confirmReuse !== true) {
+    return jsonOk(
+      {
+        error: `Le numéro ${phone} appartient déjà au compte de ${compteNumero.name} (${compteNumero.email ?? "sans identifiant email"}). S'agit-il de la même personne ?`,
+        needsConfirmation: { name: compteNumero.name, login: compteNumero.email ?? phone },
+      },
+      409
+    );
+  }
 
   // Email du parent (optionnel) : s'il est fourni, il devient l'identifiant de
   // connexion du compte (au lieu de l'identifiant généré). Un compte existant

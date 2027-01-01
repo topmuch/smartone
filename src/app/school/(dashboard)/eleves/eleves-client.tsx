@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Ban,
   BookOpen,
   Camera,
+  DoorOpen,
   GraduationCap,
   KeyRound,
+  Link2,
   Loader2,
   Pencil,
   Plus,
@@ -205,6 +208,17 @@ export default function ElevesClient() {
   // Sortie d'un élève
   const [sortirEleve, setSortirEleve] = useState<EleveDto | null>(null);
 
+  // Suppression définitive d'un élève (+ ses parents)
+  const [purgeEleve, setPurgeEleve] = useState<EleveDto | null>(null);
+  const [purgeSaving, setPurgeSaving] = useState(false);
+
+  // Numéro déjà titulaire d'un compte → confirmation explicite avant rattachement
+  const [phoneConflict, setPhoneConflict] = useState<{
+    name: string;
+    login: string;
+    retry: () => Promise<void>;
+  } | null>(null);
+
   // Ajout de tuteur
   const [tuteurEleve, setTuteurEleve] = useState<EleveDto | null>(null);
   const [tuteurForm, setTuteurForm] = useState<TuteurForm>(emptyTuteur());
@@ -269,7 +283,7 @@ export default function ElevesClient() {
     void reload();
   }, [reload]);
 
-  async function createEleve() {
+  async function createEleve(confirmReuse = false) {
     if (!orgId) return;
     if (!form.classeId || !form.firstName.trim() || !form.lastName.trim()) {
       toast.error("Classe, prénom et nom sont requis.");
@@ -299,6 +313,7 @@ export default function ElevesClient() {
           birthDate: form.birthDate || undefined,
           allergies: form.allergies.trim() || undefined,
           photoUrl: form.photoUrl,
+          confirmReuse: confirmReuse || undefined,
           tuteurs: tuteurs.map((t) => ({
             name: t.name.trim(),
             phone: t.phone.trim(),
@@ -308,8 +323,21 @@ export default function ElevesClient() {
           })),
         }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string; eleve?: { carteCode: string } } | null;
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        eleve?: { carteCode: string };
+        needsConfirmation?: { conflits?: { name: string; login: string }[] };
+      } | null;
       if (!res.ok) {
+        const conflit = json?.needsConfirmation?.conflits?.[0];
+        if (res.status === 409 && conflit) {
+          setPhoneConflict({
+            name: conflit.name,
+            login: conflit.login,
+            retry: () => createEleve(true),
+          });
+          return;
+        }
         toast.error(json?.error ?? "Création impossible");
         return;
       }
@@ -391,7 +419,34 @@ export default function ElevesClient() {
     }
   }
 
-  async function addTuteur() {
+  /** Suppression définitive : élève + fiches tuteur + données associées. */
+  async function confirmerPurge() {
+    if (!orgId || !purgeEleve) return;
+    setPurgeSaving(true);
+    try {
+      const res = await fetch(`/api/school/eleves?orgId=${orgId}&id=${purgeEleve.id}&purge=true`, { method: "DELETE" });
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        tuteursSupprimes?: number;
+        comptesDesactives?: { name: string }[];
+      } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Suppression impossible");
+        return;
+      }
+      const desactives = json?.comptesDesactives?.length ?? 0;
+      toast.success(
+        `${purgeEleve.firstName} ${purgeEleve.lastName} supprimé — ${json?.tuteursSupprimes ?? 0} parent(s) retiré(s)` +
+          (desactives > 0 ? `, ${desactives} compte(s) parent désactivé(s)` : "")
+      );
+      setPurgeEleve(null);
+      void reload();
+    } finally {
+      setPurgeSaving(false);
+    }
+  }
+
+  async function addTuteur(confirmReuse = false) {
     if (!orgId || !tuteurEleve) return;
     if (!tuteurForm.name.trim() || !tuteurForm.phone.trim()) {
       toast.error("Nom et téléphone requis.");
@@ -419,13 +474,23 @@ export default function ElevesClient() {
           relation: tuteurForm.relation,
           photoUrl: tuteurForm.photoUrl,
           isPrimary: tuteurForm.isPrimary,
+          confirmReuse: confirmReuse || undefined,
         }),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: string;
         credentials?: { login: string; password: string } | null;
+        needsConfirmation?: { name: string; login: string };
       } | null;
       if (!res.ok) {
+        if (res.status === 409 && json?.needsConfirmation) {
+          setPhoneConflict({
+            name: json.needsConfirmation.name,
+            login: json.needsConfirmation.login,
+            retry: () => addTuteur(true),
+          });
+          return;
+        }
         toast.error(json?.error ?? "Ajout impossible");
         return;
       }
@@ -457,7 +522,7 @@ export default function ElevesClient() {
   }
 
   /** Réinitialise ou crée les identifiants du parent : mot de passe lisible, sessions invalidées. */
-  async function resetCredentialsTuteur() {
+  async function resetCredentialsTuteur(confirmReuse = false) {
     if (!orgId || !resetTuteur || resetSaving) return;
     if (resetEmail.trim() && !resetEmail.trim().includes("@")) {
       toast.error("Adresse email invalide (ou laissez le champ vide).");
@@ -469,15 +534,30 @@ export default function ElevesClient() {
       const res = await fetch("/api/school/tuteurs/credentials", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, tuteurId: resetTuteur.id, action, email: resetEmail.trim() || undefined }),
+        body: JSON.stringify({
+          orgId,
+          tuteurId: resetTuteur.id,
+          action,
+          email: resetEmail.trim() || undefined,
+          confirmReuse: confirmReuse || undefined,
+        }),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: string;
         credentials?: { login: string; password: string } | null;
         compteExistant?: boolean;
         space?: string;
+        needsConfirmation?: { name: string; login: string };
       } | null;
       if (!res.ok) {
+        if (res.status === 409 && json?.needsConfirmation) {
+          setPhoneConflict({
+            name: json.needsConfirmation.name,
+            login: json.needsConfirmation.login,
+            retry: () => resetCredentialsTuteur(true),
+          });
+          return;
+        }
         toast.error(json?.error ?? "Opération impossible");
         return;
       }
@@ -755,11 +835,15 @@ export default function ElevesClient() {
                         </Button>
                       ) : null}
                       {e.statut === "ACTIF" ? (
-                        <Button size="sm" variant="outline" className="h-9 text-red-700 hover:bg-red-50" onClick={() => setSortirEleve(e)}>
-                          <Trash2 className="size-4" aria-hidden="true" />
+                        <Button size="sm" variant="outline" className="h-9 text-amber-700 hover:bg-amber-50" onClick={() => setSortirEleve(e)}>
+                          <DoorOpen className="size-4" aria-hidden="true" />
                           Sortir
                         </Button>
                       ) : null}
+                      <Button size="sm" variant="outline" className="h-9 text-red-700 hover:bg-red-50" onClick={() => setPurgeEleve(e)}>
+                        <Trash2 className="size-4" aria-hidden="true" />
+                        Supprimer
+                      </Button>
                     </div>
                   </div>
 
@@ -1301,6 +1385,97 @@ export default function ElevesClient() {
             >
               {resetSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <KeyRound className="size-4" aria-hidden="true" />}
               {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Créer le compte et générer les identifiants"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Suppression définitive d'un élève + ses parents */}
+      <AlertDialog open={purgeEleve !== null} onOpenChange={(v) => !v && setPurgeEleve(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-5 text-red-600" aria-hidden="true" />
+              Supprimer définitivement {purgeEleve?.firstName} {purgeEleve?.lastName} ?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-left">
+                <p>
+                  Cette action est <span className="font-semibold text-red-700">irréversible</span> et supprime :
+                </p>
+                <ul className="list-disc space-y-1 pl-5">
+                  <li>
+                    la fiche de l&apos;élève, sa carte QR ({purgeEleve?.carteCode ?? "—"}) et son historique d&apos;affichage ;
+                  </li>
+                  <li>
+                    les{" "}
+                    <span className="font-semibold">{purgeEleve?.tuteurs.length ?? 0} parent(s)</span> et leurs accès :{" "}
+                    {purgeEleve?.tuteurs.map((t) => t.name).join(", ") || "aucun"} ;
+                  </li>
+                  <li>abonnements cantine/bus, alertes et déclarations de l&apos;élève.</li>
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  Les comptes parents qui ne sont tuteur d&apos;aucun autre élève (et rattachés à rien d&apos;autre) sont
+                  désactivés. Les scans horodatés restent en base pour l&apos;audit. Pour conserver l&apos;historique sans
+                  supprimer, utilisez plutôt « Sortir ».
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={() => void confirmerPurge()}
+            >
+              {purgeSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
+              Supprimer définitivement
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Numéro déjà titulaire d'un compte — rattachement à confirmer */}
+      <Dialog open={phoneConflict !== null} onOpenChange={(v) => !v && setPhoneConflict(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-5 text-amber-600" aria-hidden="true" />
+              Ce numéro a déjà un compte
+            </DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-2 text-left">
+                <p>
+                  Le numéro saisi appartient déjà au compte de{" "}
+                  <span className="font-semibold text-foreground">{phoneConflict?.name}</span> (
+                  <span className="font-medium">{phoneConflict?.login}</span>).
+                </p>
+                <p>
+                  S&apos;agit-il de la <span className="font-semibold">même personne</span> — par exemple un parent de
+                  plusieurs enfants de l&apos;école ? En confirmant, une fiche tuteur supplémentaire est rattachée à ce
+                  compte.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Si c&apos;est une <span className="font-semibold">autre personne</span>, annulez et saisissez un numéro
+                  différent : deux parents distincts ne peuvent pas partager le même numéro.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPhoneConflict(null)}>
+              Annuler — corriger le numéro
+            </Button>
+            <Button
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+              onClick={() => {
+                const task = phoneConflict?.retry;
+                setPhoneConflict(null);
+                if (task) void task();
+              }}
+            >
+              <Link2 className="size-4" aria-hidden="true" />
+              Oui, rattacher au compte existant
             </Button>
           </DialogFooter>
         </DialogContent>
