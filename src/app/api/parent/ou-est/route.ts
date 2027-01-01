@@ -1,14 +1,18 @@
 // ─────────────────────────────────────────────────────────────
 // SCHOOL PARENT — Onglet « Où est [prénom] ? » : frise horodatée du jour
-// construite à partir des SCANS RÉELS (journal infalsifiable) :
-// sortie résidence → montée bus → arrivée école → cantine → sortie école →
-// descente bus → retour résidence. Chaque étape : heure du scan ou « en attente ».
+// construite à partir des SCANS RÉELS (journal infalsifiable). N'affiche que
+// les étapes ACTIVES pour cette école et cet enfant : montée/descente bus
+// seulement si le module bus est actif et l'enfant affecté, cantine seulement
+// si le module cantine est actif et l'enfant abonné. Un jour de fermeture
+// (vacances, férié, week-end) : aucune étape — le parent voit « Pas d'école
+// aujourd'hui ». En haut : « Dernier scan connu » (date, heure, type), même
+// si ce scan date d'un autre jour, avec mention hors horaires / jour fermé.
 // Position du bus pendant les trajets si un scan BUS récent a une position GPS.
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { requireModule, organisationOrgKey } from "@/core/modules";
-import { libelleClasse, dakarDateStr, jourStateForEleves, statutEntreeScan, scheduleStateFor } from "@/core/school";
+import { isModuleActive, organisationOrgKey, requireModule } from "@/core/modules";
+import { libelleClasse, dakarDateStr, dakarHourMinute, jourStateForEleves, statutEntreeScan, scheduleStateFor } from "@/core/school";
 import { fermetureLe } from "@/core/cameleon";
 import { parseOrgConfig } from "@/core/org";
 
@@ -17,6 +21,16 @@ export type EtapeFrise = {
   label: string;
   heure: string | null;
   iso: string | null;
+};
+
+export type DernierScanDto = {
+  /** Type de scan : « Sortie de l'école », « Montée dans le bus »… */
+  label: string;
+  at: string;
+  /** Scan réalisé un jour de fermeture (vacances, férié, week-end). */
+  jourFerme: boolean;
+  /** Scan réalisé hors horaires d'école (ex. 22h31) sur un jour d'école. */
+  horsHoraires: boolean;
 };
 
 export async function GET(request: Request) {
@@ -78,9 +92,60 @@ export async function GET(request: Request) {
     return s.nowMin < s.ouvertureMin - MARGE || s.nowMin > s.fermetureMin + s.delaiBasculeMin;
   };
 
-  const premier = (dirs: string[]) => scans.find((s) => dirs.includes(s.direction) && s.direction !== "EXIT") ?? null;
-  const monteeBus = scans.find((s) => s.direction === "BUS" && s.serverTime.getHours() < 12) ?? null;
-  const descenteBus = [...scans].reverse().find((s) => s.direction === "BUS" && s.serverTime.getHours() >= 12) ?? null;
+  // Dernier scan connu — TOUTES dates confondues (le parent doit toujours
+  // pouvoir dire « le dernier scan remonte au 31 déc. à 22h31 »), avec mention
+  // jour de fermeture / hors horaires.
+  const dernierScanRow = await db.scans.findFirst({
+    where: {
+      organisationId: eleve.organisationId,
+      sujetType: "ELEVE",
+      sujetId: eleve.id,
+      result: "ACCEPTED",
+      direction: { in: ["ENTRY", "EXIT", "BUS", "CANTINE"] },
+    },
+    select: { direction: true, serverTime: true },
+    orderBy: { serverTime: "desc" },
+  });
+  let dernierScan: DernierScanDto | null = null;
+  if (dernierScanRow) {
+    const d = dernierScanRow.serverTime;
+    const dateScan = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dakar", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    const fermetureScan = await fermetureLe(eleve.organisationId, dateScan);
+    const stJour = scheduleStateFor({ orgConfig: cfg, classeDetails: eleve.classe.details, now: d });
+    const stEntree = statutEntreeScan(cfg, eleve.classe.details, d);
+    const MARGE = 90;
+    const horsHoraires =
+      !fermetureScan && stJour.jourOuvert && stEntree.statut === "HORS_HORAIRE" &&
+      (stJour.nowMin < stJour.ouvertureMin - MARGE || stJour.nowMin > stJour.fermetureMin + stJour.delaiBasculeMin);
+    const label =
+      dernierScanRow.direction === "ENTRY"
+        ? "Entrée à l'école"
+        : dernierScanRow.direction === "EXIT"
+          ? "Sortie de l'école"
+          : dernierScanRow.direction === "CANTINE"
+            ? "Passage à la cantine"
+            : dakarHourMinute(d).hour < 12
+              ? "Montée dans le bus"
+              : "Descente du bus";
+    dernierScan = { label, at: d.toISOString(), jourFerme: Boolean(fermetureScan) || !stJour.jourOuvert, horsHoraires };
+  }
+
+  // Services ACTIFS pour cette école et cet enfant : aucune étape fantôme
+  // « en attente » pour la cantine ou le bus non mis en place.
+  const busActif = await isModuleActive(organisationOrgKey(eleve.organisationId), "bus");
+  const cantineActif = await isModuleActive(organisationOrgKey(eleve.organisationId), "cantine");
+  const [busInscrit, cantineInscrit] = busActif || cantineActif
+    ? await Promise.all([
+        busActif ? db.affectationBus.findFirst({ where: { eleveId: eleve.id }, select: { id: true } }) : Promise.resolve(null),
+        cantineActif ? db.abonnementCantine.findFirst({ where: { eleveId: eleve.id, statut: "ACTIVE" }, select: { id: true } }) : Promise.resolve(null),
+      ])
+    : [null, null];
+
+  // Étapes réalisées seulement si le service existe — l'entrée et la sortie
+  // de l'école (présence) restent la base de la frise.
+  const monteeBus = busInscrit ? (scans.find((s) => s.direction === "BUS" && s.serverTime.getHours() < 12) ?? null) : null;
+  const descenteBus = busInscrit ? ([...scans].reverse().find((s) => s.direction === "BUS" && s.serverTime.getHours() >= 12) ?? null) : null;
+  const passageCantine = cantineInscrit ? (scans.find((s) => s.direction === "CANTINE") ?? null) : null;
 
   const etape = (key: string, label: string, s: { serverTime: Date } | null): EtapeFrise => ({
     key,
@@ -91,17 +156,24 @@ export async function GET(request: Request) {
 
   const jour = await jourStateForEleves(eleve.organisationId, [eleve.id], today);
   const state = jour.get(eleve.id);
-  const ferme = fermetureJour ? { type: fermetureJour.type, label: fermetureJour.label } : null;
+  // Fermeture du jour : vacances / férié / week-end → aucune frise, le
+  // parent voit « Pas d'école aujourd'hui » (jamais 7 étapes « en attente »).
+  const stAujourdHui = scheduleStateFor({ orgConfig: cfg, classeDetails: eleve.classe.details });
+  const ferme = fermetureJour
+    ? { type: fermetureJour.type, label: fermetureJour.label }
+    : !stAujourdHui.jourOuvert
+      ? { type: "WEEKEND", label: "Week-end" }
+      : null;
 
-  const frise: (EtapeFrise & { horsHoraires?: boolean })[] = [
-    etape("sortie_residence", "Sortie de la résidence", null), // scan cité (futur pont inter-produits)
-    etape("montee_bus", "Montée dans le bus", monteeBus),
-    etape("arrivee_ecole", "Arrivée à l'école", state?.entreeAt ? { serverTime: state.entreeAt } : null),
-    etape("cantine", "Cantine", premier(["CANTINE"])),
-    etape("sortie_ecole", "Sortie de l'école", state?.sortieAt ? { serverTime: state.sortieAt } : null),
-    etape("descente_bus", "Descente du bus", descenteBus),
-    etape("retour_residence", "Retour à la résidence", null),
-  ];
+  const frise: (EtapeFrise & { horsHoraires?: boolean })[] = ferme
+    ? []
+    : [
+        ...(busInscrit ? [etape("montee_bus", "Montée dans le bus", monteeBus)] : []),
+        etape("arrivee_ecole", "Arrivée à l'école", state?.entreeAt ? { serverTime: state.entreeAt } : null),
+        ...(cantineInscrit ? [etape("cantine", "Cantine", passageCantine)] : []),
+        etape("sortie_ecole", "Sortie de l'école", state?.sortieAt ? { serverTime: state.sortieAt } : null),
+        ...(busInscrit ? [etape("descente_bus", "Descente du bus", descenteBus)] : []),
+      ];
   // Étapes réalisées HORS jour d'école / hors horaires (scan 22h31, passage
   // pendant les vacances…) → affichage explicite côté parent.
   for (const st of frise) {
@@ -134,6 +206,7 @@ export async function GET(request: Request) {
     date: today,
     ferme,
     frise,
+    dernierScan,
     busPosition,
     urgence: { active: eleveUrgence?.urgenceActive ?? false, source: eleveUrgence?.urgenceSource ?? null },
   });

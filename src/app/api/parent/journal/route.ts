@@ -94,7 +94,7 @@ export async function GET(request: Request) {
   }
 
 
-  const [scans, absences] = await Promise.all([
+  const [scans, absences, abosCantine, affectationsBus] = await Promise.all([
     db.scans.findMany({
       where: {
         sujetType: "ELEVE",
@@ -110,7 +110,19 @@ export async function GET(request: Request) {
       where: { eleveId: { in: childIds }, date: { gte: du, lte: au } },
       select: { eleveId: true, date: true, motif: true, statut: true, commentaire: true, audioUrl: true, vueAt: true, createdAt: true, declaredBy: { select: { name: true } } },
     }),
+    // Inscriptions cantine / bus : pour n'afficher les interrupteurs
+    // « Annuler la cantine / le bus » que pour les enfants inscrits.
+    db.abonnementCantine.findMany({
+      where: { eleveId: { in: childIds }, statut: "ACTIVE" },
+      select: { eleveId: true },
+    }),
+    db.affectationBus.findMany({
+      where: { eleveId: { in: childIds } },
+      select: { eleveId: true },
+    }),
   ]);
+  const cantineInscrits = new Set(abosCantine.map((a) => a.eleveId));
+  const busInscrits = new Set(affectationsBus.map((a) => a.eleveId));
 
   // Source de vérité : toute alerte OUVERTE dont l'absence est déclarée est
   // levée à la lecture (le parent ne doit JAMAIS voir une alerte rouge
@@ -281,6 +293,8 @@ export async function GET(request: Request) {
       sortieAutonome: e.sortieAutonome,
       sortieAutonomeEligible: age !== null ? age >= seuil : false,
       sortieAutonomeSeuil: seuil,
+      cantineInscrit: cantineInscrits.has(e.id),
+      busInscrit: busInscrits.has(e.id),
       urgenceActive: e.urgenceActive,
       urgenceSource: e.urgenceSource,
       today: {

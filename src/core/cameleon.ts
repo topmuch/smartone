@@ -53,6 +53,19 @@ export const TYPE_FERMETURE_LABELS: Record<string, string> = {
   EXCEPTIONNEL: "Fermeture exceptionnelle",
 };
 
+/** Libellé de fermeture toujours propre, partout (parent, école, carte QR) :
+ *  « Vacances de Noël » avec un s et un accent — jamais « Vacance de Noel ».
+ *  Corrige à l'affichage les libellés saisis avant la normalisation (la base
+ *  existante est préservée : aucune écriture). Tabaski, Korité, Pâques,
+ *  Toussaint… passent tels quels. */
+export function libelleFermeture(label: string | null | undefined): string {
+  const l = (label ?? "").trim();
+  if (!l) return l;
+  if (/^vacance\s+de\s+no[eèéë]?l?$/i.test(l)) return "Vacances de Noël";
+  if (/^vacances\s+de\s+no[eèéë]?l?$/i.test(l)) return "Vacances de Noël";
+  return l;
+}
+
 /** Fermeture couvrant une date (YYYY-MM-DD) — null si jour d'école normal. */
 export async function fermetureLe(organisationId: string, date: string): Promise<{ type: string; label: string; startDate: string; endDate: string } | null> {
   const f = await db.jourFermeture.findFirst({
@@ -60,7 +73,7 @@ export async function fermetureLe(organisationId: string, date: string): Promise
     orderBy: { startDate: "asc" },
     select: { type: true, label: true, startDate: true, endDate: true },
   });
-  return f ?? null;
+  return f ? { ...f, label: libelleFermeture(f.label) } : null;
 }
 
 export async function estJourFerme(organisationId: string, date: string): Promise<boolean> {
@@ -98,10 +111,10 @@ export async function bandeauFermeture(organisationId: string, now: Date = new D
   if (upcoming.length === 0) return null;
   const prochaine = upcoming[0]!;
   const aujourdhui = upcoming.find((f) => f.startDate <= today && f.endDate >= today);
-  if (aujourdhui) return { type: aujourdhui.type, label: aujourdhui.label, startDate: aujourdhui.startDate, endDate: aujourdhui.endDate, quand: "AUJOURDHUI" };
+  if (aujourdhui) return { type: aujourdhui.type, label: libelleFermeture(aujourdhui.label), startDate: aujourdhui.startDate, endDate: aujourdhui.endDate, quand: "AUJOURDHUI" };
   const demain = upcoming.find((f) => f.startDate <= tomorrow && f.endDate >= tomorrow);
-  if (demain) return { type: demain.type, label: demain.label, startDate: demain.startDate, endDate: demain.endDate, quand: "DEMAIN" };
-  return { type: prochaine.type, label: prochaine.label, startDate: prochaine.startDate, endDate: prochaine.endDate, quand: "A_VENIR" };
+  if (demain) return { type: demain.type, label: libelleFermeture(demain.label), startDate: demain.startDate, endDate: demain.endDate, quand: "DEMAIN" };
+  return { type: prochaine.type, label: libelleFermeture(prochaine.label), startDate: prochaine.startDate, endDate: prochaine.endDate, quand: "A_VENIR" };
 }
 
 /** Précharge les jours fériés fixes du Sénégal pour les années scolaires en cours. */

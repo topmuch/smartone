@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { notifyUsers } from "@/lib/notify";
 import { requireMembre, parseOrgConfig } from "@/core/org";
-import { FERIES_FIXES_SENEGAL, FETES_RELIGIEUSES_PROPOSEES, TYPE_FERMETURE_LABELS, seedFermeturesFeries, bandeauFermeture, fermetureLe } from "@/core/cameleon";
+import { FERIES_FIXES_SENEGAL, FETES_RELIGIEUSES_PROPOSEES, TYPE_FERMETURE_LABELS, seedFermeturesFeries, bandeauFermeture, fermetureLe, libelleFermeture } from "@/core/cameleon";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TYPES = ["FERIE", "RELIGIEUX", "VACANCES", "EXCEPTIONNEL"];
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
       id: f.id,
       type: f.type,
       typeLabel: TYPE_FERMETURE_LABELS[f.type] ?? f.type,
-      label: f.label,
+      label: libelleFermeture(f.label),
       startDate: f.startDate,
       endDate: f.endDate,
     })),
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const orgId = typeof body?.orgId === "string" ? body.orgId : null;
   const type = typeof body?.type === "string" ? body.type : null;
-  const label = typeof body?.label === "string" ? body.label.trim().slice(0, 120) : "";
+  const label = typeof body?.label === "string" ? libelleFermeture(body.label).slice(0, 120) : "";
   const startDate = typeof body?.startDate === "string" && DATE_RE.test(body.startDate) ? body.startDate : null;
   const endDate = typeof body?.endDate === "string" && DATE_RE.test(body.endDate) ? body.endDate : startDate;
   const precharger = body?.precharger === true;

@@ -123,7 +123,7 @@ export default async function CartePubliquePage({
               <p className="mt-2 text-sm leading-relaxed text-stone-600">
                 Cette carte QR a été désactivée par la direction de {data.org.name}. Aucune information
                 n&apos;est affichée. Si vous avez trouvé cette carte, contactez directement l&apos;école
-                {data.org.phone ? ` au ${data.org.phone}` : ""}.
+                {data.org.phone ? ` au ${formatPhone(data.org.phone)}` : ""}.
               </p>
             </div>
           </section>

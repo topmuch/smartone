@@ -1,7 +1,8 @@
 -- CreateTable
-CREATE TABLE "Residence" (
+CREATE TABLE IF NOT EXISTS "Residence" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
+    "logo" TEXT,
     "neighborhood" TEXT NOT NULL,
     "address" TEXT NOT NULL,
     "joinCode" TEXT NOT NULL,
@@ -11,7 +12,7 @@ CREATE TABLE "Residence" (
 );
 
 -- CreateTable
-CREATE TABLE "Logement" (
+CREATE TABLE IF NOT EXISTS "Logement" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -33,7 +34,7 @@ CREATE TABLE "Logement" (
 );
 
 -- CreateTable
-CREATE TABLE "User" (
+CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "phone" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -53,14 +54,14 @@ CREATE TABLE "User" (
 );
 
 -- CreateTable
-CREATE TABLE "Setting" (
+CREATE TABLE IF NOT EXISTS "Setting" (
     "key" TEXT NOT NULL PRIMARY KEY,
     "value" TEXT NOT NULL,
     "updatedAt" DATETIME NOT NULL
 );
 
 -- CreateTable
-CREATE TABLE "Subscription" (
+CREATE TABLE IF NOT EXISTS "Subscription" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "plan" TEXT NOT NULL DEFAULT 'STANDARD',
@@ -73,7 +74,7 @@ CREATE TABLE "Subscription" (
 );
 
 -- CreateTable
-CREATE TABLE "LogementMember" (
+CREATE TABLE IF NOT EXISTS "LogementMember" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -87,7 +88,7 @@ CREATE TABLE "LogementMember" (
 );
 
 -- CreateTable
-CREATE TABLE "Session" (
+CREATE TABLE IF NOT EXISTS "Session" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "token" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -97,7 +98,7 @@ CREATE TABLE "Session" (
 );
 
 -- CreateTable
-CREATE TABLE "OtpCode" (
+CREATE TABLE IF NOT EXISTS "OtpCode" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "phone" TEXT NOT NULL,
     "code" TEXT NOT NULL,
@@ -107,7 +108,7 @@ CREATE TABLE "OtpCode" (
 );
 
 -- CreateTable
-CREATE TABLE "scan_legacy" (
+CREATE TABLE IF NOT EXISTS "scan_legacy" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "userId" TEXT,
@@ -125,7 +126,7 @@ CREATE TABLE "scan_legacy" (
 );
 
 -- CreateTable
-CREATE TABLE "Invitation" (
+CREATE TABLE IF NOT EXISTS "Invitation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "guestName" TEXT NOT NULL,
@@ -154,7 +155,7 @@ CREATE TABLE "Invitation" (
 );
 
 -- CreateTable
-CREATE TABLE "VisiteurSansQr" (
+CREATE TABLE IF NOT EXISTS "VisiteurSansQr" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -176,7 +177,7 @@ CREATE TABLE "VisiteurSansQr" (
 );
 
 -- CreateTable
-CREATE TABLE "Service" (
+CREATE TABLE IF NOT EXISTS "Service" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "category" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -200,7 +201,7 @@ CREATE TABLE "Service" (
 );
 
 -- CreateTable
-CREATE TABLE "Announcement" (
+CREATE TABLE IF NOT EXISTS "Announcement" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
@@ -211,7 +212,7 @@ CREATE TABLE "Announcement" (
 );
 
 -- CreateTable
-CREATE TABLE "Report" (
+CREATE TABLE IF NOT EXISTS "Report" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT,
@@ -227,7 +228,7 @@ CREATE TABLE "Report" (
 );
 
 -- CreateTable
-CREATE TABLE "ShoppingItem" (
+CREATE TABLE IF NOT EXISTS "ShoppingItem" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -238,7 +239,7 @@ CREATE TABLE "ShoppingItem" (
 );
 
 -- CreateTable
-CREATE TABLE "Notification" (
+CREATE TABLE IF NOT EXISTS "Notification" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
@@ -250,7 +251,7 @@ CREATE TABLE "Notification" (
 );
 
 -- CreateTable
-CREATE TABLE "Espace" (
+CREATE TABLE IF NOT EXISTS "Espace" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -265,7 +266,7 @@ CREATE TABLE "Espace" (
 );
 
 -- CreateTable
-CREATE TABLE "Reservation" (
+CREATE TABLE IF NOT EXISTS "Reservation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "espaceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -282,7 +283,7 @@ CREATE TABLE "Reservation" (
 );
 
 -- CreateTable
-CREATE TABLE "ReservationScan" (
+CREATE TABLE IF NOT EXISTS "ReservationScan" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "reservationId" TEXT NOT NULL,
     "scannedById" TEXT NOT NULL,
@@ -292,7 +293,7 @@ CREATE TABLE "ReservationScan" (
 );
 
 -- CreateTable
-CREATE TABLE "Classified" (
+CREATE TABLE IF NOT EXISTS "Classified" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -312,7 +313,7 @@ CREATE TABLE "Classified" (
 );
 
 -- CreateTable
-CREATE TABLE "StaffMember" (
+CREATE TABLE IF NOT EXISTS "StaffMember" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "ownerLogementId" TEXT NOT NULL,
@@ -335,7 +336,7 @@ CREATE TABLE "StaffMember" (
 );
 
 -- CreateTable
-CREATE TABLE "StaffException" (
+CREATE TABLE IF NOT EXISTS "StaffException" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "staffId" TEXT NOT NULL,
     "date" TEXT NOT NULL,
@@ -346,7 +347,7 @@ CREATE TABLE "StaffException" (
 );
 
 -- CreateTable
-CREATE TABLE "StaffAssignment" (
+CREATE TABLE IF NOT EXISTS "StaffAssignment" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "staffId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -362,7 +363,7 @@ CREATE TABLE "StaffAssignment" (
 );
 
 -- CreateTable
-CREATE TABLE "StaffHoraire" (
+CREATE TABLE IF NOT EXISTS "StaffHoraire" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "staffId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -375,7 +376,7 @@ CREATE TABLE "StaffHoraire" (
 );
 
 -- CreateTable
-CREATE TABLE "Facture" (
+CREATE TABLE IF NOT EXISTS "Facture" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -394,7 +395,7 @@ CREATE TABLE "Facture" (
 );
 
 -- CreateTable
-CREATE TABLE "Payment" (
+CREATE TABLE IF NOT EXISTS "Payment" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "moyen" TEXT NOT NULL,
     "reference" TEXT NOT NULL,
@@ -424,7 +425,7 @@ CREATE TABLE "Payment" (
 );
 
 -- CreateTable
-CREATE TABLE "ConciergerieDemande" (
+CREATE TABLE IF NOT EXISTS "ConciergerieDemande" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -443,7 +444,7 @@ CREATE TABLE "ConciergerieDemande" (
 );
 
 -- CreateTable
-CREATE TABLE "ConciergerieMessage" (
+CREATE TABLE IF NOT EXISTS "ConciergerieMessage" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "demandeId" TEXT NOT NULL,
     "senderRole" TEXT NOT NULL,
@@ -454,7 +455,7 @@ CREATE TABLE "ConciergerieMessage" (
 );
 
 -- CreateTable
-CREATE TABLE "CoursPrestataire" (
+CREATE TABLE IF NOT EXISTS "CoursPrestataire" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -471,7 +472,7 @@ CREATE TABLE "CoursPrestataire" (
 );
 
 -- CreateTable
-CREATE TABLE "CoursReservation" (
+CREATE TABLE IF NOT EXISTS "CoursReservation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "prestataireId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -489,7 +490,7 @@ CREATE TABLE "CoursReservation" (
 );
 
 -- CreateTable
-CREATE TABLE "CoursAvis" (
+CREATE TABLE IF NOT EXISTS "CoursAvis" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "reservationId" TEXT NOT NULL,
     "prestataireId" TEXT NOT NULL,
@@ -503,7 +504,7 @@ CREATE TABLE "CoursAvis" (
 );
 
 -- CreateTable
-CREATE TABLE "CoursPack" (
+CREATE TABLE IF NOT EXISTS "CoursPack" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "prestataireId" TEXT NOT NULL,
@@ -517,7 +518,7 @@ CREATE TABLE "CoursPack" (
 );
 
 -- CreateTable
-CREATE TABLE "SosAlerte" (
+CREATE TABLE IF NOT EXISTS "SosAlerte" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -535,13 +536,13 @@ CREATE TABLE "SosAlerte" (
 );
 
 -- CreateTable
-CREATE TABLE "SweepState" (
+CREATE TABLE IF NOT EXISTS "SweepState" (
     "key" TEXT NOT NULL PRIMARY KEY,
     "lastRun" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- CreateTable
-CREATE TABLE "PushSubscription" (
+CREATE TABLE IF NOT EXISTS "PushSubscription" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "endpoint" TEXT NOT NULL,
@@ -552,7 +553,7 @@ CREATE TABLE "PushSubscription" (
 );
 
 -- CreateTable
-CREATE TABLE "MaisonDevice" (
+CREATE TABLE IF NOT EXISTS "MaisonDevice" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -564,7 +565,7 @@ CREATE TABLE "MaisonDevice" (
 );
 
 -- CreateTable
-CREATE TABLE "MaisonEvenement" (
+CREATE TABLE IF NOT EXISTS "MaisonEvenement" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -580,7 +581,7 @@ CREATE TABLE "MaisonEvenement" (
 );
 
 -- CreateTable
-CREATE TABLE "AssistantMessage" (
+CREATE TABLE IF NOT EXISTS "AssistantMessage" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT NOT NULL,
     "role" TEXT NOT NULL,
@@ -591,7 +592,7 @@ CREATE TABLE "AssistantMessage" (
 );
 
 -- CreateTable
-CREATE TABLE "Boutique" (
+CREATE TABLE IF NOT EXISTS "Boutique" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -605,7 +606,7 @@ CREATE TABLE "Boutique" (
 );
 
 -- CreateTable
-CREATE TABLE "Produit" (
+CREATE TABLE IF NOT EXISTS "Produit" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "boutiqueId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -619,7 +620,7 @@ CREATE TABLE "Produit" (
 );
 
 -- CreateTable
-CREATE TABLE "Commande" (
+CREATE TABLE IF NOT EXISTS "Commande" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -643,7 +644,7 @@ CREATE TABLE "Commande" (
 );
 
 -- CreateTable
-CREATE TABLE "CommandeLigne" (
+CREATE TABLE IF NOT EXISTS "CommandeLigne" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "commandeId" TEXT NOT NULL,
     "produitId" TEXT,
@@ -655,7 +656,7 @@ CREATE TABLE "CommandeLigne" (
 );
 
 -- CreateTable
-CREATE TABLE "CommandeRecurrente" (
+CREATE TABLE IF NOT EXISTS "CommandeRecurrente" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "logementId" TEXT NOT NULL,
     "boutiqueId" TEXT NOT NULL,
@@ -672,7 +673,7 @@ CREATE TABLE "CommandeRecurrente" (
 );
 
 -- CreateTable
-CREATE TABLE "Evenement" (
+CREATE TABLE IF NOT EXISTS "Evenement" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "createdBy" TEXT NOT NULL,
@@ -692,7 +693,7 @@ CREATE TABLE "Evenement" (
 );
 
 -- CreateTable
-CREATE TABLE "EvenementInscription" (
+CREATE TABLE IF NOT EXISTS "EvenementInscription" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "evenementId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -705,7 +706,7 @@ CREATE TABLE "EvenementInscription" (
 );
 
 -- CreateTable
-CREATE TABLE "Groupe" (
+CREATE TABLE IF NOT EXISTS "Groupe" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -718,7 +719,7 @@ CREATE TABLE "Groupe" (
 );
 
 -- CreateTable
-CREATE TABLE "GroupeMembre" (
+CREATE TABLE IF NOT EXISTS "GroupeMembre" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "groupId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -729,7 +730,7 @@ CREATE TABLE "GroupeMembre" (
 );
 
 -- CreateTable
-CREATE TABLE "Sondage" (
+CREATE TABLE IF NOT EXISTS "Sondage" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "createdBy" TEXT NOT NULL,
@@ -743,7 +744,7 @@ CREATE TABLE "Sondage" (
 );
 
 -- CreateTable
-CREATE TABLE "SondageVote" (
+CREATE TABLE IF NOT EXISTS "SondageVote" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "sondageId" TEXT NOT NULL,
     "optionIndex" INTEGER NOT NULL,
@@ -756,7 +757,7 @@ CREATE TABLE "SondageVote" (
 );
 
 -- CreateTable
-CREATE TABLE "Vehicule" (
+CREATE TABLE IF NOT EXISTS "Vehicule" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -770,7 +771,7 @@ CREATE TABLE "Vehicule" (
 );
 
 -- CreateTable
-CREATE TABLE "SecuriteEvenement" (
+CREATE TABLE IF NOT EXISTS "SecuriteEvenement" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT,
@@ -787,7 +788,7 @@ CREATE TABLE "SecuriteEvenement" (
 );
 
 -- CreateTable
-CREATE TABLE "Sejour" (
+CREATE TABLE IF NOT EXISTS "Sejour" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "residenceId" TEXT NOT NULL,
     "logementId" TEXT NOT NULL,
@@ -809,7 +810,7 @@ CREATE TABLE "Sejour" (
 );
 
 -- CreateTable
-CREATE TABLE "EtatDesLieux" (
+CREATE TABLE IF NOT EXISTS "EtatDesLieux" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "sejourId" TEXT NOT NULL,
     "type" TEXT NOT NULL,
@@ -821,7 +822,7 @@ CREATE TABLE "EtatDesLieux" (
 );
 
 -- CreateTable
-CREATE TABLE "organisations" (
+CREATE TABLE IF NOT EXISTS "organisations" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
     "type" TEXT NOT NULL DEFAULT 'CITE',
@@ -838,7 +839,7 @@ CREATE TABLE "organisations" (
 );
 
 -- CreateTable
-CREATE TABLE "membres_organisation" (
+CREATE TABLE IF NOT EXISTS "membres_organisation" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -851,7 +852,7 @@ CREATE TABLE "membres_organisation" (
 );
 
 -- CreateTable
-CREATE TABLE "unites" (
+CREATE TABLE IF NOT EXISTS "unites" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "type" TEXT NOT NULL DEFAULT 'LOGEMENT',
@@ -864,7 +865,7 @@ CREATE TABLE "unites" (
 );
 
 -- CreateTable
-CREATE TABLE "scans" (
+CREATE TABLE IF NOT EXISTS "scans" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "uniteId" TEXT,
@@ -893,7 +894,7 @@ CREATE TABLE "scans" (
 );
 
 -- CreateTable
-CREATE TABLE "invites" (
+CREATE TABLE IF NOT EXISTS "invites" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "uniteId" TEXT,
@@ -917,7 +918,7 @@ CREATE TABLE "invites" (
 );
 
 -- CreateTable
-CREATE TABLE "messages_vocaux" (
+CREATE TABLE IF NOT EXISTS "messages_vocaux" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "senderUserId" TEXT NOT NULL,
@@ -934,7 +935,7 @@ CREATE TABLE "messages_vocaux" (
 );
 
 -- CreateTable
-CREATE TABLE "reponses_vocales" (
+CREATE TABLE IF NOT EXISTS "reponses_vocales" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "messageId" TEXT NOT NULL,
     "senderUserId" TEXT NOT NULL,
@@ -946,7 +947,7 @@ CREATE TABLE "reponses_vocales" (
 );
 
 -- CreateTable
-CREATE TABLE "annees_scolaires" (
+CREATE TABLE IF NOT EXISTS "annees_scolaires" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "label" TEXT NOT NULL,
@@ -956,7 +957,7 @@ CREATE TABLE "annees_scolaires" (
 );
 
 -- CreateTable
-CREATE TABLE "eleves" (
+CREATE TABLE IF NOT EXISTS "eleves" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "classeId" TEXT NOT NULL,
@@ -983,7 +984,7 @@ CREATE TABLE "eleves" (
 );
 
 -- CreateTable
-CREATE TABLE "personnes_autorisees" (
+CREATE TABLE IF NOT EXISTS "personnes_autorisees" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eleveId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -996,7 +997,7 @@ CREATE TABLE "personnes_autorisees" (
 );
 
 -- CreateTable
-CREATE TABLE "tuteurs" (
+CREATE TABLE IF NOT EXISTS "tuteurs" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eleveId" TEXT NOT NULL,
     "userId" TEXT,
@@ -1013,7 +1014,7 @@ CREATE TABLE "tuteurs" (
 );
 
 -- CreateTable
-CREATE TABLE "declarations_absence" (
+CREATE TABLE IF NOT EXISTS "declarations_absence" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eleveId" TEXT NOT NULL,
     "date" TEXT NOT NULL,
@@ -1021,10 +1022,13 @@ CREATE TABLE "declarations_absence" (
     "commentaire" TEXT,
     "declaredByUserId" TEXT,
     "audioUrl" TEXT,
+    "photoUrl" TEXT,
     "vueAt" DATETIME,
     "vueByUserId" TEXT,
     "statut" TEXT NOT NULL DEFAULT 'ACTIVE',
     "annuleAt" DATETIME,
+    "annulerCantine" BOOLEAN NOT NULL DEFAULT false,
+    "annulerBus" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "declarations_absence_eleveId_fkey" FOREIGN KEY ("eleveId") REFERENCES "eleves" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -1032,7 +1036,7 @@ CREATE TABLE "declarations_absence" (
 );
 
 -- CreateTable
-CREATE TABLE "alertes_non_arrive" (
+CREATE TABLE IF NOT EXISTS "alertes_non_arrive" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "eleveId" TEXT NOT NULL,
@@ -1049,7 +1053,7 @@ CREATE TABLE "alertes_non_arrive" (
 );
 
 -- CreateTable
-CREATE TABLE "abonnements_cantine" (
+CREATE TABLE IF NOT EXISTS "abonnements_cantine" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "eleveId" TEXT NOT NULL,
     "type" TEXT NOT NULL DEFAULT 'MENSUEL',
@@ -1060,7 +1064,7 @@ CREATE TABLE "abonnements_cantine" (
 );
 
 -- CreateTable
-CREATE TABLE "buses" (
+CREATE TABLE IF NOT EXISTS "buses" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -1071,7 +1075,7 @@ CREATE TABLE "buses" (
 );
 
 -- CreateTable
-CREATE TABLE "affectations_bus" (
+CREATE TABLE IF NOT EXISTS "affectations_bus" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "busId" TEXT NOT NULL,
     "eleveId" TEXT NOT NULL,
@@ -1081,7 +1085,7 @@ CREATE TABLE "affectations_bus" (
 );
 
 -- CreateTable
-CREATE TABLE "jours_fermeture" (
+CREATE TABLE IF NOT EXISTS "jours_fermeture" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "type" TEXT NOT NULL,
@@ -1094,7 +1098,7 @@ CREATE TABLE "jours_fermeture" (
 );
 
 -- CreateTable
-CREATE TABLE "employes" (
+CREATE TABLE IF NOT EXISTS "employes" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
@@ -1111,7 +1115,7 @@ CREATE TABLE "employes" (
 );
 
 -- CreateTable
-CREATE TABLE "affectations_employes" (
+CREATE TABLE IF NOT EXISTS "affectations_employes" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "employeId" TEXT NOT NULL,
     "uniteId" TEXT NOT NULL,
@@ -1123,7 +1127,7 @@ CREATE TABLE "affectations_employes" (
 );
 
 -- CreateTable
-CREATE TABLE "indisponibilites_employes" (
+CREATE TABLE IF NOT EXISTS "indisponibilites_employes" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "employeId" TEXT NOT NULL,
     "date" TEXT NOT NULL,
@@ -1135,7 +1139,7 @@ CREATE TABLE "indisponibilites_employes" (
 );
 
 -- CreateTable
-CREATE TABLE "statut_boutique_jour" (
+CREATE TABLE IF NOT EXISTS "statut_boutique_jour" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "uniteId" TEXT NOT NULL,
     "date" TEXT NOT NULL,
@@ -1152,7 +1156,7 @@ CREATE TABLE "statut_boutique_jour" (
 );
 
 -- CreateTable
-CREATE TABLE "periodes_paie" (
+CREATE TABLE IF NOT EXISTS "periodes_paie" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "mois" TEXT NOT NULL,
@@ -1163,7 +1167,7 @@ CREATE TABLE "periodes_paie" (
 );
 
 -- CreateTable
-CREATE TABLE "lignes_paie" (
+CREATE TABLE IF NOT EXISTS "lignes_paie" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "periodeId" TEXT NOT NULL,
     "employeId" TEXT NOT NULL,
@@ -1181,7 +1185,7 @@ CREATE TABLE "lignes_paie" (
 );
 
 -- CreateTable
-CREATE TABLE "abonnements_org" (
+CREATE TABLE IF NOT EXISTS "abonnements_org" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "plan" TEXT NOT NULL DEFAULT 'STANDARD',
@@ -1196,7 +1200,7 @@ CREATE TABLE "abonnements_org" (
 );
 
 -- CreateTable
-CREATE TABLE "factures_org" (
+CREATE TABLE IF NOT EXISTS "factures_org" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
     "abonnementId" TEXT,
@@ -1216,7 +1220,7 @@ CREATE TABLE "factures_org" (
 );
 
 -- CreateTable
-CREATE TABLE "org_modules" (
+CREATE TABLE IF NOT EXISTS "org_modules" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orgKey" TEXT NOT NULL,
     "moduleKey" TEXT NOT NULL,
@@ -1226,7 +1230,7 @@ CREATE TABLE "org_modules" (
 );
 
 -- CreateTable
-CREATE TABLE "module_events" (
+CREATE TABLE IF NOT EXISTS "module_events" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orgKey" TEXT NOT NULL,
     "orgName" TEXT NOT NULL,
@@ -1243,7 +1247,7 @@ CREATE TABLE "module_events" (
 );
 
 -- CreateTable
-CREATE TABLE "pack_defs" (
+CREATE TABLE IF NOT EXISTS "pack_defs" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "slug" TEXT NOT NULL,
     "product" TEXT NOT NULL,
@@ -1262,7 +1266,7 @@ CREATE TABLE "pack_defs" (
 );
 
 -- CreateTable
-CREATE TABLE "org_packs" (
+CREATE TABLE IF NOT EXISTS "org_packs" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "orgKey" TEXT NOT NULL,
     "packId" TEXT NOT NULL,
@@ -1276,7 +1280,7 @@ CREATE TABLE "org_packs" (
 );
 
 -- CreateTable
-CREATE TABLE "LoginLog" (
+CREATE TABLE IF NOT EXISTS "LoginLog" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "userId" TEXT,
     "userName" TEXT NOT NULL,
@@ -1291,7 +1295,7 @@ CREATE TABLE "LoginLog" (
 );
 
 -- CreateTable
-CREATE TABLE "ActionLog" (
+CREATE TABLE IF NOT EXISTS "ActionLog" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "actorId" TEXT,
     "actorName" TEXT NOT NULL,
@@ -1304,386 +1308,386 @@ CREATE TABLE "ActionLog" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Residence_joinCode_key" ON "Residence"("joinCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "Residence_joinCode_key" ON "Residence"("joinCode");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Logement_qrHouseCode_key" ON "Logement"("qrHouseCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "Logement_qrHouseCode_key" ON "Logement"("qrHouseCode");
 
 -- CreateIndex
-CREATE INDEX "Logement_residenceId_idx" ON "Logement"("residenceId");
+CREATE INDEX IF NOT EXISTS "Logement_residenceId_idx" ON "Logement"("residenceId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_phone_key" ON "User"("phone");
+CREATE UNIQUE INDEX IF NOT EXISTS "User_phone_key" ON "User"("phone");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
 
 -- CreateIndex
-CREATE INDEX "User_role_idx" ON "User"("role");
+CREATE INDEX IF NOT EXISTS "User_role_idx" ON "User"("role");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Subscription_residenceId_key" ON "Subscription"("residenceId");
+CREATE UNIQUE INDEX IF NOT EXISTS "Subscription_residenceId_key" ON "Subscription"("residenceId");
 
 -- CreateIndex
-CREATE INDEX "Subscription_status_idx" ON "Subscription"("status");
+CREATE INDEX IF NOT EXISTS "Subscription_status_idx" ON "Subscription"("status");
 
 -- CreateIndex
-CREATE INDEX "LogementMember_logementId_idx" ON "LogementMember"("logementId");
+CREATE INDEX IF NOT EXISTS "LogementMember_logementId_idx" ON "LogementMember"("logementId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "LogementMember_userId_logementId_key" ON "LogementMember"("userId", "logementId");
+CREATE UNIQUE INDEX IF NOT EXISTS "LogementMember_userId_logementId_key" ON "LogementMember"("userId", "logementId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Session_token_key" ON "Session"("token");
+CREATE UNIQUE INDEX IF NOT EXISTS "Session_token_key" ON "Session"("token");
 
 -- CreateIndex
-CREATE INDEX "Session_userId_idx" ON "Session"("userId");
+CREATE INDEX IF NOT EXISTS "Session_userId_idx" ON "Session"("userId");
 
 -- CreateIndex
-CREATE INDEX "OtpCode_phone_idx" ON "OtpCode"("phone");
+CREATE INDEX IF NOT EXISTS "OtpCode_phone_idx" ON "OtpCode"("phone");
 
 -- CreateIndex
-CREATE INDEX "scan_legacy_logementId_createdAt_idx" ON "scan_legacy"("logementId", "createdAt");
+CREATE INDEX IF NOT EXISTS "scan_legacy_logementId_createdAt_idx" ON "scan_legacy"("logementId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "scan_legacy_userId_idx" ON "scan_legacy"("userId");
+CREATE INDEX IF NOT EXISTS "scan_legacy_userId_idx" ON "scan_legacy"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Invitation_qrCode_key" ON "Invitation"("qrCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "Invitation_qrCode_key" ON "Invitation"("qrCode");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Invitation_codeSecours_key" ON "Invitation"("codeSecours");
+CREATE UNIQUE INDEX IF NOT EXISTS "Invitation_codeSecours_key" ON "Invitation"("codeSecours");
 
 -- CreateIndex
-CREATE INDEX "Invitation_logementId_status_idx" ON "Invitation"("logementId", "status");
+CREATE INDEX IF NOT EXISTS "Invitation_logementId_status_idx" ON "Invitation"("logementId", "status");
 
 -- CreateIndex
-CREATE INDEX "Invitation_batchId_idx" ON "Invitation"("batchId");
+CREATE INDEX IF NOT EXISTS "Invitation_batchId_idx" ON "Invitation"("batchId");
 
 -- CreateIndex
-CREATE INDEX "VisiteurSansQr_residenceId_status_createdAt_idx" ON "VisiteurSansQr"("residenceId", "status", "createdAt");
+CREATE INDEX IF NOT EXISTS "VisiteurSansQr_residenceId_status_createdAt_idx" ON "VisiteurSansQr"("residenceId", "status", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "VisiteurSansQr_logementId_createdAt_idx" ON "VisiteurSansQr"("logementId", "createdAt");
+CREATE INDEX IF NOT EXISTS "VisiteurSansQr_logementId_createdAt_idx" ON "VisiteurSansQr"("logementId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Service_category_idx" ON "Service"("category");
+CREATE INDEX IF NOT EXISTS "Service_category_idx" ON "Service"("category");
 
 -- CreateIndex
-CREATE INDEX "Service_userId_idx" ON "Service"("userId");
+CREATE INDEX IF NOT EXISTS "Service_userId_idx" ON "Service"("userId");
 
 -- CreateIndex
-CREATE INDEX "Announcement_residenceId_createdAt_idx" ON "Announcement"("residenceId", "createdAt");
+CREATE INDEX IF NOT EXISTS "Announcement_residenceId_createdAt_idx" ON "Announcement"("residenceId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Report_residenceId_status_idx" ON "Report"("residenceId", "status");
+CREATE INDEX IF NOT EXISTS "Report_residenceId_status_idx" ON "Report"("residenceId", "status");
 
 -- CreateIndex
-CREATE INDEX "ShoppingItem_logementId_idx" ON "ShoppingItem"("logementId");
+CREATE INDEX IF NOT EXISTS "ShoppingItem_logementId_idx" ON "ShoppingItem"("logementId");
 
 -- CreateIndex
-CREATE INDEX "Notification_userId_read_idx" ON "Notification"("userId", "read");
+CREATE INDEX IF NOT EXISTS "Notification_userId_read_idx" ON "Notification"("userId", "read");
 
 -- CreateIndex
-CREATE INDEX "Espace_residenceId_idx" ON "Espace"("residenceId");
+CREATE INDEX IF NOT EXISTS "Espace_residenceId_idx" ON "Espace"("residenceId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Reservation_qrCode_key" ON "Reservation"("qrCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "Reservation_qrCode_key" ON "Reservation"("qrCode");
 
 -- CreateIndex
-CREATE INDEX "Reservation_espaceId_date_idx" ON "Reservation"("espaceId", "date");
+CREATE INDEX IF NOT EXISTS "Reservation_espaceId_date_idx" ON "Reservation"("espaceId", "date");
 
 -- CreateIndex
-CREATE INDEX "Reservation_logementId_statut_idx" ON "Reservation"("logementId", "statut");
+CREATE INDEX IF NOT EXISTS "Reservation_logementId_statut_idx" ON "Reservation"("logementId", "statut");
 
 -- CreateIndex
-CREATE INDEX "Classified_residenceId_statut_idx" ON "Classified"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "Classified_residenceId_statut_idx" ON "Classified"("residenceId", "statut");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "StaffMember_qrCode_key" ON "StaffMember"("qrCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "StaffMember_qrCode_key" ON "StaffMember"("qrCode");
 
 -- CreateIndex
-CREATE INDEX "StaffMember_residenceId_idx" ON "StaffMember"("residenceId");
+CREATE INDEX IF NOT EXISTS "StaffMember_residenceId_idx" ON "StaffMember"("residenceId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "StaffException_staffId_date_key" ON "StaffException"("staffId", "date");
+CREATE UNIQUE INDEX IF NOT EXISTS "StaffException_staffId_date_key" ON "StaffException"("staffId", "date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "StaffAssignment_staffId_logementId_key" ON "StaffAssignment"("staffId", "logementId");
+CREATE UNIQUE INDEX IF NOT EXISTS "StaffAssignment_staffId_logementId_key" ON "StaffAssignment"("staffId", "logementId");
 
 -- CreateIndex
-CREATE INDEX "StaffHoraire_staffId_entree_idx" ON "StaffHoraire"("staffId", "entree");
+CREATE INDEX IF NOT EXISTS "StaffHoraire_staffId_entree_idx" ON "StaffHoraire"("staffId", "entree");
 
 -- CreateIndex
-CREATE INDEX "StaffHoraire_logementId_entree_idx" ON "StaffHoraire"("logementId", "entree");
+CREATE INDEX IF NOT EXISTS "StaffHoraire_logementId_entree_idx" ON "StaffHoraire"("logementId", "entree");
 
 -- CreateIndex
-CREATE INDEX "Facture_residenceId_statut_idx" ON "Facture"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "Facture_residenceId_statut_idx" ON "Facture"("residenceId", "statut");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Facture_logementId_type_mois_key" ON "Facture"("logementId", "type", "mois");
+CREATE UNIQUE INDEX IF NOT EXISTS "Facture_logementId_type_mois_key" ON "Facture"("logementId", "type", "mois");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Payment_reference_key" ON "Payment"("reference");
+CREATE UNIQUE INDEX IF NOT EXISTS "Payment_reference_key" ON "Payment"("reference");
 
 -- CreateIndex
-CREATE INDEX "Payment_status_idx" ON "Payment"("status");
+CREATE INDEX IF NOT EXISTS "Payment_status_idx" ON "Payment"("status");
 
 -- CreateIndex
-CREATE INDEX "Payment_factureId_idx" ON "Payment"("factureId");
+CREATE INDEX IF NOT EXISTS "Payment_factureId_idx" ON "Payment"("factureId");
 
 -- CreateIndex
-CREATE INDEX "ConciergerieDemande_residenceId_statut_idx" ON "ConciergerieDemande"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "ConciergerieDemande_residenceId_statut_idx" ON "ConciergerieDemande"("residenceId", "statut");
 
 -- CreateIndex
-CREATE INDEX "ConciergerieMessage_demandeId_idx" ON "ConciergerieMessage"("demandeId");
+CREATE INDEX IF NOT EXISTS "ConciergerieMessage_demandeId_idx" ON "ConciergerieMessage"("demandeId");
 
 -- CreateIndex
-CREATE INDEX "CoursPrestataire_residenceId_isValidated_idx" ON "CoursPrestataire"("residenceId", "isValidated");
+CREATE INDEX IF NOT EXISTS "CoursPrestataire_residenceId_isValidated_idx" ON "CoursPrestataire"("residenceId", "isValidated");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CoursReservation_qrCode_key" ON "CoursReservation"("qrCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "CoursReservation_qrCode_key" ON "CoursReservation"("qrCode");
 
 -- CreateIndex
-CREATE INDEX "CoursReservation_prestataireId_date_idx" ON "CoursReservation"("prestataireId", "date");
+CREATE INDEX IF NOT EXISTS "CoursReservation_prestataireId_date_idx" ON "CoursReservation"("prestataireId", "date");
 
 -- CreateIndex
-CREATE INDEX "CoursReservation_logementId_idx" ON "CoursReservation"("logementId");
+CREATE INDEX IF NOT EXISTS "CoursReservation_logementId_idx" ON "CoursReservation"("logementId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CoursAvis_reservationId_key" ON "CoursAvis"("reservationId");
+CREATE UNIQUE INDEX IF NOT EXISTS "CoursAvis_reservationId_key" ON "CoursAvis"("reservationId");
 
 -- CreateIndex
-CREATE INDEX "CoursPack_logementId_idx" ON "CoursPack"("logementId");
+CREATE INDEX IF NOT EXISTS "CoursPack_logementId_idx" ON "CoursPack"("logementId");
 
 -- CreateIndex
-CREATE INDEX "SosAlerte_residenceId_statut_idx" ON "SosAlerte"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "SosAlerte_residenceId_statut_idx" ON "SosAlerte"("residenceId", "statut");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "PushSubscription_endpoint_key" ON "PushSubscription"("endpoint");
+CREATE UNIQUE INDEX IF NOT EXISTS "PushSubscription_endpoint_key" ON "PushSubscription"("endpoint");
 
 -- CreateIndex
-CREATE INDEX "PushSubscription_userId_idx" ON "PushSubscription"("userId");
+CREATE INDEX IF NOT EXISTS "PushSubscription_userId_idx" ON "PushSubscription"("userId");
 
 -- CreateIndex
-CREATE INDEX "MaisonDevice_logementId_idx" ON "MaisonDevice"("logementId");
+CREATE INDEX IF NOT EXISTS "MaisonDevice_logementId_idx" ON "MaisonDevice"("logementId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "MaisonDevice_logementId_type_key" ON "MaisonDevice"("logementId", "type");
+CREATE UNIQUE INDEX IF NOT EXISTS "MaisonDevice_logementId_type_key" ON "MaisonDevice"("logementId", "type");
 
 -- CreateIndex
-CREATE INDEX "MaisonEvenement_logementId_createdAt_idx" ON "MaisonEvenement"("logementId", "createdAt");
+CREATE INDEX IF NOT EXISTS "MaisonEvenement_logementId_createdAt_idx" ON "MaisonEvenement"("logementId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "MaisonEvenement_residenceId_createdAt_idx" ON "MaisonEvenement"("residenceId", "createdAt");
+CREATE INDEX IF NOT EXISTS "MaisonEvenement_residenceId_createdAt_idx" ON "MaisonEvenement"("residenceId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "AssistantMessage_userId_createdAt_idx" ON "AssistantMessage"("userId", "createdAt");
+CREATE INDEX IF NOT EXISTS "AssistantMessage_userId_createdAt_idx" ON "AssistantMessage"("userId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "Boutique_residenceId_active_idx" ON "Boutique"("residenceId", "active");
+CREATE INDEX IF NOT EXISTS "Boutique_residenceId_active_idx" ON "Boutique"("residenceId", "active");
 
 -- CreateIndex
-CREATE INDEX "Produit_boutiqueId_active_idx" ON "Produit"("boutiqueId", "active");
+CREATE INDEX IF NOT EXISTS "Produit_boutiqueId_active_idx" ON "Produit"("boutiqueId", "active");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Commande_deliveryQrToken_key" ON "Commande"("deliveryQrToken");
+CREATE UNIQUE INDEX IF NOT EXISTS "Commande_deliveryQrToken_key" ON "Commande"("deliveryQrToken");
 
 -- CreateIndex
-CREATE INDEX "Commande_residenceId_statut_idx" ON "Commande"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "Commande_residenceId_statut_idx" ON "Commande"("residenceId", "statut");
 
 -- CreateIndex
-CREATE INDEX "Commande_logementId_statut_idx" ON "Commande"("logementId", "statut");
+CREATE INDEX IF NOT EXISTS "Commande_logementId_statut_idx" ON "Commande"("logementId", "statut");
 
 -- CreateIndex
-CREATE INDEX "Commande_boutiqueId_statut_idx" ON "Commande"("boutiqueId", "statut");
+CREATE INDEX IF NOT EXISTS "Commande_boutiqueId_statut_idx" ON "Commande"("boutiqueId", "statut");
 
 -- CreateIndex
-CREATE INDEX "CommandeLigne_commandeId_idx" ON "CommandeLigne"("commandeId");
+CREATE INDEX IF NOT EXISTS "CommandeLigne_commandeId_idx" ON "CommandeLigne"("commandeId");
 
 -- CreateIndex
-CREATE INDEX "CommandeRecurrente_logementId_active_idx" ON "CommandeRecurrente"("logementId", "active");
+CREATE INDEX IF NOT EXISTS "CommandeRecurrente_logementId_active_idx" ON "CommandeRecurrente"("logementId", "active");
 
 -- CreateIndex
-CREATE INDEX "CommandeRecurrente_nextRunAt_idx" ON "CommandeRecurrente"("nextRunAt");
+CREATE INDEX IF NOT EXISTS "CommandeRecurrente_nextRunAt_idx" ON "CommandeRecurrente"("nextRunAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Evenement_qrToken_key" ON "Evenement"("qrToken");
+CREATE UNIQUE INDEX IF NOT EXISTS "Evenement_qrToken_key" ON "Evenement"("qrToken");
 
 -- CreateIndex
-CREATE INDEX "Evenement_residenceId_date_idx" ON "Evenement"("residenceId", "date");
+CREATE INDEX IF NOT EXISTS "Evenement_residenceId_date_idx" ON "Evenement"("residenceId", "date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "EvenementInscription_qrCode_key" ON "EvenementInscription"("qrCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "EvenementInscription_qrCode_key" ON "EvenementInscription"("qrCode");
 
 -- CreateIndex
-CREATE INDEX "EvenementInscription_userId_idx" ON "EvenementInscription"("userId");
+CREATE INDEX IF NOT EXISTS "EvenementInscription_userId_idx" ON "EvenementInscription"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "EvenementInscription_evenementId_userId_key" ON "EvenementInscription"("evenementId", "userId");
+CREATE UNIQUE INDEX IF NOT EXISTS "EvenementInscription_evenementId_userId_key" ON "EvenementInscription"("evenementId", "userId");
 
 -- CreateIndex
-CREATE INDEX "Groupe_residenceId_idx" ON "Groupe"("residenceId");
+CREATE INDEX IF NOT EXISTS "Groupe_residenceId_idx" ON "Groupe"("residenceId");
 
 -- CreateIndex
-CREATE INDEX "GroupeMembre_userId_idx" ON "GroupeMembre"("userId");
+CREATE INDEX IF NOT EXISTS "GroupeMembre_userId_idx" ON "GroupeMembre"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "GroupeMembre_groupId_userId_key" ON "GroupeMembre"("groupId", "userId");
+CREATE UNIQUE INDEX IF NOT EXISTS "GroupeMembre_groupId_userId_key" ON "GroupeMembre"("groupId", "userId");
 
 -- CreateIndex
-CREATE INDEX "Sondage_residenceId_statut_idx" ON "Sondage"("residenceId", "statut");
+CREATE INDEX IF NOT EXISTS "Sondage_residenceId_statut_idx" ON "Sondage"("residenceId", "statut");
 
 -- CreateIndex
-CREATE INDEX "SondageVote_userId_idx" ON "SondageVote"("userId");
+CREATE INDEX IF NOT EXISTS "SondageVote_userId_idx" ON "SondageVote"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "SondageVote_sondageId_logementId_key" ON "SondageVote"("sondageId", "logementId");
+CREATE UNIQUE INDEX IF NOT EXISTS "SondageVote_sondageId_logementId_key" ON "SondageVote"("sondageId", "logementId");
 
 -- CreateIndex
-CREATE INDEX "Vehicule_logementId_idx" ON "Vehicule"("logementId");
+CREATE INDEX IF NOT EXISTS "Vehicule_logementId_idx" ON "Vehicule"("logementId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Vehicule_residenceId_plate_key" ON "Vehicule"("residenceId", "plate");
+CREATE UNIQUE INDEX IF NOT EXISTS "Vehicule_residenceId_plate_key" ON "Vehicule"("residenceId", "plate");
 
 -- CreateIndex
-CREATE INDEX "SecuriteEvenement_residenceId_type_statut_idx" ON "SecuriteEvenement"("residenceId", "type", "statut");
+CREATE INDEX IF NOT EXISTS "SecuriteEvenement_residenceId_type_statut_idx" ON "SecuriteEvenement"("residenceId", "type", "statut");
 
 -- CreateIndex
-CREATE INDEX "SecuriteEvenement_createdAt_idx" ON "SecuriteEvenement"("createdAt");
+CREATE INDEX IF NOT EXISTS "SecuriteEvenement_createdAt_idx" ON "SecuriteEvenement"("createdAt");
 
 -- CreateIndex
-CREATE INDEX "Sejour_logementId_statut_idx" ON "Sejour"("logementId", "statut");
+CREATE INDEX IF NOT EXISTS "Sejour_logementId_statut_idx" ON "Sejour"("logementId", "statut");
 
 -- CreateIndex
-CREATE INDEX "Sejour_ownerUserId_idx" ON "Sejour"("ownerUserId");
+CREATE INDEX IF NOT EXISTS "Sejour_ownerUserId_idx" ON "Sejour"("ownerUserId");
 
 -- CreateIndex
-CREATE INDEX "EtatDesLieux_sejourId_idx" ON "EtatDesLieux"("sejourId");
+CREATE INDEX IF NOT EXISTS "EtatDesLieux_sejourId_idx" ON "EtatDesLieux"("sejourId");
 
 -- CreateIndex
-CREATE INDEX "organisations_type_idx" ON "organisations"("type");
+CREATE INDEX IF NOT EXISTS "organisations_type_idx" ON "organisations"("type");
 
 -- CreateIndex
-CREATE INDEX "organisations_status_idx" ON "organisations"("status");
+CREATE INDEX IF NOT EXISTS "organisations_status_idx" ON "organisations"("status");
 
 -- CreateIndex
-CREATE INDEX "membres_organisation_userId_idx" ON "membres_organisation"("userId");
+CREATE INDEX IF NOT EXISTS "membres_organisation_userId_idx" ON "membres_organisation"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "membres_organisation_organisationId_userId_key" ON "membres_organisation"("organisationId", "userId");
+CREATE UNIQUE INDEX IF NOT EXISTS "membres_organisation_organisationId_userId_key" ON "membres_organisation"("organisationId", "userId");
 
 -- CreateIndex
-CREATE INDEX "unites_organisationId_type_idx" ON "unites"("organisationId", "type");
+CREATE INDEX IF NOT EXISTS "unites_organisationId_type_idx" ON "unites"("organisationId", "type");
 
 -- CreateIndex
-CREATE INDEX "scans_organisationId_sujetId_serverTime_idx" ON "scans"("organisationId", "sujetId", "serverTime");
+CREATE INDEX IF NOT EXISTS "scans_organisationId_sujetId_serverTime_idx" ON "scans"("organisationId", "sujetId", "serverTime");
 
 -- CreateIndex
-CREATE INDEX "scans_organisationId_createdAt_idx" ON "scans"("organisationId", "createdAt");
+CREATE INDEX IF NOT EXISTS "scans_organisationId_createdAt_idx" ON "scans"("organisationId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "scans_uniteId_serverTime_idx" ON "scans"("uniteId", "serverTime");
+CREATE INDEX IF NOT EXISTS "scans_uniteId_serverTime_idx" ON "scans"("uniteId", "serverTime");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "invites_code_key" ON "invites"("code");
+CREATE UNIQUE INDEX IF NOT EXISTS "invites_code_key" ON "invites"("code");
 
 -- CreateIndex
-CREATE INDEX "invites_organisationId_status_idx" ON "invites"("organisationId", "status");
+CREATE INDEX IF NOT EXISTS "invites_organisationId_status_idx" ON "invites"("organisationId", "status");
 
 -- CreateIndex
-CREATE INDEX "messages_vocaux_organisationId_createdAt_idx" ON "messages_vocaux"("organisationId", "createdAt");
+CREATE INDEX IF NOT EXISTS "messages_vocaux_organisationId_createdAt_idx" ON "messages_vocaux"("organisationId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "reponses_vocales_messageId_idx" ON "reponses_vocales"("messageId");
+CREATE INDEX IF NOT EXISTS "reponses_vocales_messageId_idx" ON "reponses_vocales"("messageId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "annees_scolaires_organisationId_label_key" ON "annees_scolaires"("organisationId", "label");
+CREATE UNIQUE INDEX IF NOT EXISTS "annees_scolaires_organisationId_label_key" ON "annees_scolaires"("organisationId", "label");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "eleves_carteCode_key" ON "eleves"("carteCode");
+CREATE UNIQUE INDEX IF NOT EXISTS "eleves_carteCode_key" ON "eleves"("carteCode");
 
 -- CreateIndex
-CREATE INDEX "eleves_organisationId_classeId_idx" ON "eleves"("organisationId", "classeId");
+CREATE INDEX IF NOT EXISTS "eleves_organisationId_classeId_idx" ON "eleves"("organisationId", "classeId");
 
 -- CreateIndex
-CREATE INDEX "personnes_autorisees_eleveId_idx" ON "personnes_autorisees"("eleveId");
+CREATE INDEX IF NOT EXISTS "personnes_autorisees_eleveId_idx" ON "personnes_autorisees"("eleveId");
 
 -- CreateIndex
-CREATE INDEX "tuteurs_eleveId_idx" ON "tuteurs"("eleveId");
+CREATE INDEX IF NOT EXISTS "tuteurs_eleveId_idx" ON "tuteurs"("eleveId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "declarations_absence_eleveId_date_key" ON "declarations_absence"("eleveId", "date");
+CREATE UNIQUE INDEX IF NOT EXISTS "declarations_absence_eleveId_date_key" ON "declarations_absence"("eleveId", "date");
 
 -- CreateIndex
-CREATE INDEX "alertes_non_arrive_organisationId_date_statut_idx" ON "alertes_non_arrive"("organisationId", "date", "statut");
+CREATE INDEX IF NOT EXISTS "alertes_non_arrive_organisationId_date_statut_idx" ON "alertes_non_arrive"("organisationId", "date", "statut");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "alertes_non_arrive_eleveId_date_key" ON "alertes_non_arrive"("eleveId", "date");
+CREATE UNIQUE INDEX IF NOT EXISTS "alertes_non_arrive_eleveId_date_key" ON "alertes_non_arrive"("eleveId", "date");
 
 -- CreateIndex
-CREATE INDEX "abonnements_cantine_eleveId_statut_idx" ON "abonnements_cantine"("eleveId", "statut");
+CREATE INDEX IF NOT EXISTS "abonnements_cantine_eleveId_statut_idx" ON "abonnements_cantine"("eleveId", "statut");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "affectations_bus_busId_eleveId_key" ON "affectations_bus"("busId", "eleveId");
+CREATE UNIQUE INDEX IF NOT EXISTS "affectations_bus_busId_eleveId_key" ON "affectations_bus"("busId", "eleveId");
 
 -- CreateIndex
-CREATE INDEX "jours_fermeture_organisationId_startDate_idx" ON "jours_fermeture"("organisationId", "startDate");
+CREATE INDEX IF NOT EXISTS "jours_fermeture_organisationId_startDate_idx" ON "jours_fermeture"("organisationId", "startDate");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "employes_organisationId_userId_key" ON "employes"("organisationId", "userId");
+CREATE UNIQUE INDEX IF NOT EXISTS "employes_organisationId_userId_key" ON "employes"("organisationId", "userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "affectations_employes_employeId_uniteId_key" ON "affectations_employes"("employeId", "uniteId");
+CREATE UNIQUE INDEX IF NOT EXISTS "affectations_employes_employeId_uniteId_key" ON "affectations_employes"("employeId", "uniteId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "indisponibilites_employes_employeId_date_key" ON "indisponibilites_employes"("employeId", "date");
+CREATE UNIQUE INDEX IF NOT EXISTS "indisponibilites_employes_employeId_date_key" ON "indisponibilites_employes"("employeId", "date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "statut_boutique_jour_uniteId_date_key" ON "statut_boutique_jour"("uniteId", "date");
+CREATE UNIQUE INDEX IF NOT EXISTS "statut_boutique_jour_uniteId_date_key" ON "statut_boutique_jour"("uniteId", "date");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "periodes_paie_organisationId_mois_key" ON "periodes_paie"("organisationId", "mois");
+CREATE UNIQUE INDEX IF NOT EXISTS "periodes_paie_organisationId_mois_key" ON "periodes_paie"("organisationId", "mois");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "lignes_paie_periodeId_employeId_key" ON "lignes_paie"("periodeId", "employeId");
+CREATE UNIQUE INDEX IF NOT EXISTS "lignes_paie_periodeId_employeId_key" ON "lignes_paie"("periodeId", "employeId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "abonnements_org_organisationId_key" ON "abonnements_org"("organisationId");
+CREATE UNIQUE INDEX IF NOT EXISTS "abonnements_org_organisationId_key" ON "abonnements_org"("organisationId");
 
 -- CreateIndex
-CREATE INDEX "factures_org_status_idx" ON "factures_org"("status");
+CREATE INDEX IF NOT EXISTS "factures_org_status_idx" ON "factures_org"("status");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "factures_org_organisationId_mois_key" ON "factures_org"("organisationId", "mois");
+CREATE UNIQUE INDEX IF NOT EXISTS "factures_org_organisationId_mois_key" ON "factures_org"("organisationId", "mois");
 
 -- CreateIndex
-CREATE INDEX "org_modules_orgKey_idx" ON "org_modules"("orgKey");
+CREATE INDEX IF NOT EXISTS "org_modules_orgKey_idx" ON "org_modules"("orgKey");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "org_modules_orgKey_moduleKey_key" ON "org_modules"("orgKey", "moduleKey");
+CREATE UNIQUE INDEX IF NOT EXISTS "org_modules_orgKey_moduleKey_key" ON "org_modules"("orgKey", "moduleKey");
 
 -- CreateIndex
-CREATE INDEX "module_events_orgKey_serverTime_idx" ON "module_events"("orgKey", "serverTime");
+CREATE INDEX IF NOT EXISTS "module_events_orgKey_serverTime_idx" ON "module_events"("orgKey", "serverTime");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "pack_defs_slug_key" ON "pack_defs"("slug");
+CREATE UNIQUE INDEX IF NOT EXISTS "pack_defs_slug_key" ON "pack_defs"("slug");
 
 -- CreateIndex
-CREATE INDEX "pack_defs_product_idx" ON "pack_defs"("product");
+CREATE INDEX IF NOT EXISTS "pack_defs_product_idx" ON "pack_defs"("product");
 
 -- CreateIndex
-CREATE INDEX "org_packs_packId_idx" ON "org_packs"("packId");
+CREATE INDEX IF NOT EXISTS "org_packs_packId_idx" ON "org_packs"("packId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "org_packs_orgKey_key" ON "org_packs"("orgKey");
+CREATE UNIQUE INDEX IF NOT EXISTS "org_packs_orgKey_key" ON "org_packs"("orgKey");
 
 -- CreateIndex
-CREATE INDEX "LoginLog_orgId_createdAt_idx" ON "LoginLog"("orgId", "createdAt");
+CREATE INDEX IF NOT EXISTS "LoginLog_orgId_createdAt_idx" ON "LoginLog"("orgId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "LoginLog_userId_createdAt_idx" ON "LoginLog"("userId", "createdAt");
+CREATE INDEX IF NOT EXISTS "LoginLog_userId_createdAt_idx" ON "LoginLog"("userId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "ActionLog_orgId_createdAt_idx" ON "ActionLog"("orgId", "createdAt");
+CREATE INDEX IF NOT EXISTS "ActionLog_orgId_createdAt_idx" ON "ActionLog"("orgId", "createdAt");
 

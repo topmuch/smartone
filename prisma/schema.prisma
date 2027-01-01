@@ -1399,6 +1399,10 @@ model DeclarationAbsence {
   vueByUserId      String?
   statut           String    @default("ACTIVE") // ACTIVE | ANNULEE
   annuleAt         DateTime?
+  // Services suspendus pendant l'absence (interrupteurs du formulaire parent,
+  // visibles uniquement pour les enfants inscrits à ces services).
+  annulerCantine   Boolean   @default(false)
+  annulerBus       Boolean   @default(false)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

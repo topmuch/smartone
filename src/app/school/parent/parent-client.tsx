@@ -66,7 +66,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn, initials } from "@/lib/utils";
+import { cn, formatPhone, initials } from "@/lib/utils";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import {
   AudioRecorder,
@@ -92,6 +92,8 @@ type EnfantDto = {
   sortieAutonome: boolean;
   sortieAutonomeEligible: boolean;
   sortieAutonomeSeuil: number;
+  cantineInscrit?: boolean;
+  busInscrit?: boolean;
   urgenceActive: boolean;
   urgenceSource: string | null;
   today: {
@@ -168,6 +170,8 @@ type OuEstDto = {
   date: string;
   ferme: { type: string; label: string } | null;
   frise: EtapeFrise[];
+  /** Bloc « Dernier scan connu » : toutes dates confondues, avec mention hors horaires / jour fermé. */
+  dernierScan: { label: string; at: string; jourFerme: boolean; horsHoraires: boolean } | null;
   busPosition: { lat: number; lng: number; heure: string; busName: string | null } | null;
   urgence: { active: boolean; source: string | null };
 };
@@ -187,6 +191,16 @@ const MOTIF_LABELS: Record<string, string> = Object.fromEntries(MOTIFS.map((m) =
 
 function dakarToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dakar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+/** Date courte Dakar : « 20 déc. » — pour la bande de fermeture. */
+function dateCourte(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+
+/** ISO YYYY-MM-DD + N jours. */
+function addDaysIso(iso: string, days: number): string {
+  return new Date(new Date(`${iso}T00:00:00.000Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** État unique et cohérent de la carte enfant (une seule ligne d'état).
@@ -266,6 +280,10 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   // Justificatif PHOTO (ordonnance, certificat) — galerie ou appareil photo
   const [declPhoto, setDeclPhoto] = useState<string | null>(null);
   const declPhotoRef = useRef<HTMLInputElement | null>(null);
+  // Services suspendus pendant l'absence : interrupteurs « Annuler la cantine /
+  // le bus » — visibles uniquement pour les enfants inscrits à ces services.
+  const [declAnnulerCantine, setDeclAnnulerCantine] = useState(true);
+  const [declAnnulerBus, setDeclAnnulerBus] = useState(true);
   // Écran de confirmation après envoi : « L'école a bien reçu… »
   const [confirmationDecl, setConfirmationDecl] = useState<{
     prenom: string;
@@ -275,6 +293,10 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     motifLabel: string;
     avecVocal: boolean;
     avecPhoto: boolean;
+    cantineConcernee: boolean;
+    avecCantine: boolean;
+    busConcerne: boolean;
+    avecBus: boolean;
   } | null>(null);
 
   // Auto-rattachement : code de récupération de la carte de l'enfant
@@ -439,6 +461,23 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     void loadDeclarations();
   }, [loadJournal, loadMessages, loadAlertes, loadDeclarations]);
 
+  // École fermée aujourd'hui (vacances, férié) : « Aujourd'hui » n'est PAS
+  // proposé dans le formulaire de déclaration — défaut : la rentrée.
+  useEffect(() => {
+    if (bandeau?.quand === "AUJOURDHUI") {
+      const rentree = addDaysIso(bandeau.endDate, 1);
+      setDeclTypeDate("periode");
+      setDeclDu((prev) => (prev < rentree ? rentree : prev));
+      setDeclAu((prev) => (prev < rentree ? rentree : prev));
+    }
+  }, [bandeau]);
+
+  // Changement d'enfant : les services repartent sur « suspendus » (défaut).
+  useEffect(() => {
+    setDeclAnnulerCantine(true);
+    setDeclAnnulerBus(true);
+  }, [selectedEleveId]);
+
   // Rafraîchit les données de l'onglet actif toutes les 10 s
   useEffect(() => {
     const timer = setInterval(() => {
@@ -465,7 +504,6 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
     if (tab === "cantine" && selectedEleveId) void loadCantine(selectedEleveId);
     if (tab === "bus" && selectedEleveId) void loadBus(selectedEleveId);
     if (tab === "ou-est" && selectedEleveId) void loadUrgence(selectedEleveId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, selectedEleveId]);
 
   // ── Déclaration anticipée : vocal ≤ 2 min ──
@@ -532,7 +570,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       const res = await fetch("/api/school/absences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId, eleveId: enfantSelectionne.eleveId, du, au, motif: declMotif, commentaire: declCommentaire.trim() }),
+        body: JSON.stringify({ orgId, eleveId: enfantSelectionne.eleveId, du, au, motif: declMotif, commentaire: declCommentaire.trim(), annulerCantine: declAnnulerCantine, annulerBus: declAnnulerBus }),
       });
       const json = (await res.json().catch(() => null)) as { error?: string; declarations?: { id: string }[] } | null;
       if (!res.ok) {
@@ -577,6 +615,10 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
         motifLabel: MOTIF_LABELS[declMotif] ?? declMotif,
         avecVocal: Boolean(declAudio),
         avecPhoto: Boolean(declPhoto),
+        cantineConcernee: Boolean(modCantine && enfantSelectionne.cantineInscrit),
+        avecCantine: declAnnulerCantine,
+        busConcerne: Boolean(modBus && enfantSelectionne.busInscrit),
+        avecBus: declAnnulerBus,
       });
       setDeclCommentaire("");
       setDeclAudio(null);
@@ -894,6 +936,13 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   const ongletActif = onglets.find((o) => o.key === tab) ?? onglets[0];
   const ongletKey = ongletActif?.key ?? "suivi";
 
+  // École fermée aujourd'hui : « Aujourd'hui » retiré du formulaire, défaut
+  // = jour de rentrée (fin de la fermeture + 1). Une seule bande par écran.
+  const fermeAujourdhui = bandeau?.quand === "AUJOURDHUI";
+  const dateRentreeFermeture = fermeAujourdhui && bandeau?.endDate ? addDaysIso(bandeau.endDate, 1) : null;
+  const declCantineDispo = Boolean(modCantine && enfantSelectionne?.cantineInscrit);
+  const declBusDispo = Boolean(modBus && enfantSelectionne?.busInscrit);
+
   const todayLabel = new Intl.DateTimeFormat("fr-FR", {
     timeZone: "Africa/Dakar",
     weekday: "long",
@@ -944,17 +993,18 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
         </div>
       </div>
 
-      {/* Bandeau fermeture : même information côté école et côté parent */}
+      {/* Bandeau fermeture : UNE SEULE bande par écran (texte commun côté
+          école et côté parent). Les cartes/onglets ne la répètent pas. */}
       {bandeau ? (
         <div className={cn(
           "rounded-xl border p-3 text-sm font-semibold",
           bandeau.quand === "AUJOURDHUI" ? "border-amber-300 bg-amber-100 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900"
         )}>
           {bandeau.quand === "AUJOURDHUI"
-            ? `École fermée aujourd'hui — ${bandeau.label} : pas de classe, pas de cantine, pas de bus.`
+            ? `École fermée : ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}), aucune absence comptée.`
             : bandeau.quand === "DEMAIN"
-              ? `École fermée demain, ${bandeau.label} — reprise normale le lendemain.`
-              : `Prochaine fermeture : ${bandeau.label} du ${bandeau.startDate} au ${bandeau.endDate}.`}
+              ? `École fermée demain — ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}) : reprise normale le lendemain.`
+              : `Prochaine fermeture : ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}).`}
         </div>
       ) : null}
 
@@ -1170,19 +1220,27 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <div className={cn("rounded-xl border p-3 text-sm font-semibold", etat.className)}>
-                      {etat.label}
-                      {enfant.today.declaration?.vueAt ? (
-                        <span className="mt-1 block text-xs font-normal text-emerald-700">
-                          <Eye className="mr-1 inline size-3" aria-hidden="true" />
-                          Vue par l&apos;école à {formatHeureDakar(enfant.today.declaration.vueAt)}
-                        </span>
-                      ) : enfant.today.declaration ? (
-                        <span className="mt-1 block text-xs font-normal text-stone-500">
-                          Envoyée à {formatHeureDakar(enfant.today.declaration.createdAt)} — en attente de lecture par l&apos;école
-                        </span>
-                      ) : null}
-                    </div>
+                    {enfant.today.statut === "FERME" ? (
+                      /* École fermée : la bande (en haut de l'écran) ne se
+                         répète PAS dans la carte — une simple ligne discrète. */
+                      <p className="text-sm text-stone-500">
+                        Vacances — aucun suivi de présence aujourd&apos;hui.
+                      </p>
+                    ) : (
+                      <div className={cn("rounded-xl border p-3 text-sm font-semibold", etat.className)}>
+                        {etat.label}
+                        {enfant.today.declaration?.vueAt ? (
+                          <span className="mt-1 block text-xs font-normal text-emerald-700">
+                            <Eye className="mr-1 inline size-3" aria-hidden="true" />
+                            Vue par l&apos;école à {formatHeureDakar(enfant.today.declaration.vueAt)}
+                          </span>
+                        ) : enfant.today.declaration ? (
+                          <span className="mt-1 block text-xs font-normal text-stone-500">
+                            Envoyée à {formatHeureDakar(enfant.today.declaration.createdAt)} — en attente de lecture par l&apos;école
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
 
                     {/* Sortie autonome : seulement si l'élève a l'âge/niveau requis par l'école */}
                     {modSortie && enfant.sortieAutonomeEligible ? (
@@ -1218,10 +1276,18 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                               <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
                               <span className="text-right text-xs font-medium text-stone-800">
                                 {j.ferme ? (
-                                  // Jour de fermeture (vacances, férié) : GRIS, jamais rouge « absent ».
+                                  // Jour de fermeture (vacances, férié, week-end) : GRIS,
+                                  // jamais rouge « absent ».
                                   <span className="text-stone-400">{j.fermetureLabel ?? "École fermée"} — pas de classe</span>
                                 ) : j.declareAbsence && !j.entreeAt ? (
-                                  <span className="text-amber-800">Absent excusé{j.motif ? ` — ${j.motif}` : ""}</span>
+                                  // Absence déclarée par le parent : « Excusé » en orange,
+                                  // distincte de l'absence non justifiée (rouge).
+                                  <span className="font-semibold text-orange-700">Excusé{j.motif ? ` — ${j.motif}` : ""}</span>
+                                ) : !j.entreeAt && j.date <= dakarToday() ? (
+                                  // Absence non justifiée (jour d'école passé) : ROUGE.
+                                  <span className="font-semibold text-red-700">Absent</span>
+                                ) : !j.entreeAt ? (
+                                  <span className="text-stone-400">Jour à venir</span>
                                 ) : (
                                   <>
                                     {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
@@ -1263,14 +1329,18 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       <span>Motif</span>
                       <span className="font-semibold">{confirmationDecl.motifLabel}</span>
                     </li>
-                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
-                      <span>Cantine</span>
-                      <span className="font-semibold">Pas de repas servi — rien de facturé</span>
-                    </li>
-                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
-                      <span>Bus</span>
-                      <span className="font-semibold">Trajets suspendus pendant la période</span>
-                    </li>
+                    {confirmationDecl.cantineConcernee ? (
+                      <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                        <span>Cantine</span>
+                        <span className="font-semibold">{confirmationDecl.avecCantine ? "Pas de repas servi — rien de facturé" : "Repas maintenu"}</span>
+                      </li>
+                    ) : null}
+                    {confirmationDecl.busConcerne ? (
+                      <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                        <span>Bus</span>
+                        <span className="font-semibold">{confirmationDecl.avecBus ? "Trajets suspendus pendant la période" : "Trajets maintenus"}</span>
+                      </li>
+                    ) : null}
                     <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
                       <span>Pièces jointes</span>
                       <span className="font-semibold">
@@ -1330,38 +1400,86 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
 
                   <div className="space-y-1.5">
                     <Label>Date</Label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { value: "aujourdhui", label: "Aujourd'hui" },
-                        { value: "demain", label: "Demain" },
-                        { value: "periode", label: "Du… au…" },
-                      ] as const).map((t) => (
-                        <button
-                          key={t.value}
-                          type="button"
-                          onClick={() => setDeclTypeDate(t.value)}
-                          className={cn(
-                            "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
-                            declTypeDate === t.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
-                          )}
-                        >
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-                    {declTypeDate === "periode" ? (
-                      <div className="mt-2 grid grid-cols-2 gap-2">
-                        <div>
-                          <Label htmlFor="decl-du" className="text-xs">Du</Label>
-                          <Input id="decl-du" type="date" value={declDu} onChange={(e) => setDeclDu(e.target.value)} className="h-11" />
+                    {dateRentreeFermeture ? (
+                      /* École fermée aujourd'hui : « Aujourd'hui » n'est PAS
+                         proposé — la déclaration démarre au jour de rentrée. */
+                      <>
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                          École fermée — vous pourrez déclarer à partir du {formatDateDakar(dateRentreeFermeture)} (jour de rentrée).
                         </div>
-                        <div>
-                          <Label htmlFor="decl-au" className="text-xs">Au</Label>
-                          <Input id="decl-au" type="date" value={declAu} onChange={(e) => setDeclAu(e.target.value)} className="h-11" />
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <Label htmlFor="decl-du" className="text-xs">Du</Label>
+                            <Input id="decl-du" type="date" min={dateRentreeFermeture} value={declDu} onChange={(e) => setDeclDu(e.target.value)} className="h-11" />
+                          </div>
+                          <div>
+                            <Label htmlFor="decl-au" className="text-xs">Au</Label>
+                            <Input id="decl-au" type="date" min={dateRentreeFermeture} value={declAu} onChange={(e) => setDeclAu(e.target.value)} className="h-11" />
+                          </div>
                         </div>
-                      </div>
-                    ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-2">
+                          {([
+                            { value: "aujourdhui", label: "Aujourd'hui" },
+                            { value: "demain", label: "Demain" },
+                            { value: "periode", label: "Du… au…" },
+                          ] as const).map((t) => (
+                            <button
+                              key={t.value}
+                              type="button"
+                              onClick={() => setDeclTypeDate(t.value)}
+                              className={cn(
+                                "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
+                                declTypeDate === t.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                              )}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                        {declTypeDate === "periode" ? (
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            <div>
+                              <Label htmlFor="decl-du" className="text-xs">Du</Label>
+                              <Input id="decl-du" type="date" value={declDu} onChange={(e) => setDeclDu(e.target.value)} className="h-11" />
+                            </div>
+                            <div>
+                              <Label htmlFor="decl-au" className="text-xs">Au</Label>
+                              <Input id="decl-au" type="date" value={declAu} onChange={(e) => setDeclAu(e.target.value)} className="h-11" />
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                   </div>
+
+                  {/* Services suspendus pendant l'absence : interrupteurs visibles
+                      uniquement pour les enfants INSCRITS à la cantine / au bus. */}
+                  {declCantineDispo || declBusDispo ? (
+                    <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                      <p className="text-sm font-semibold">Services de l&apos;école pendant l&apos;absence</p>
+                      {declCantineDispo ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">Annuler la cantine</p>
+                            <p className="text-xs text-muted-foreground">Aucun repas servi pendant l&apos;absence — rien de facturé.</p>
+                          </div>
+                          <Switch checked={declAnnulerCantine} onCheckedChange={setDeclAnnulerCantine} aria-label="Annuler la cantine pendant l'absence" />
+                        </div>
+                      ) : null}
+                      {declBusDispo ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium">Annuler le bus</p>
+                            <p className="text-xs text-muted-foreground">Trajets suspendus pendant l&apos;absence.</p>
+                          </div>
+                          <Switch checked={declAnnulerBus} onCheckedChange={setDeclAnnulerBus} aria-label="Annuler le bus pendant l'absence" />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {declMotif !== "AUTRE" ? (
                     <div className="space-y-1.5">
@@ -1509,38 +1627,66 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             <div className="h-64 animate-pulse rounded-xl bg-stone-100" />
           ) : ouEst ? (
             <>
-              {ouEst.ferme ? (
-                <div className="rounded-xl border border-amber-300 bg-amber-100 p-3 text-sm font-semibold text-amber-900">
-                  École fermée — {ouEst.ferme.label}. Aucune présence attendue aujourd&apos;hui.
-                </div>
-              ) : null}
-
+              {/* La bande de fermeture est déjà affichée EN HAUT de l'écran :
+                  pas de seconde bande ici. Un jour de fermeture, la frise est
+                  remplacée par « Pas d'école aujourd'hui ». */}
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Journée de {ouEst.eleve.firstName} — frise horodatée des scans réels</CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <ol className="space-y-0">
-                    {ouEst.frise.map((etape, i) => (
-                      <li key={etape.key} className="relative flex gap-3 pb-4 last:pb-0">
-                        {i < ouEst.frise.length - 1 ? <span className="absolute left-[13px] top-7 h-full w-0.5 bg-stone-200" aria-hidden="true" /> : null}
-                        <span className={cn(
-                          "z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2",
-                          etape.heure ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-300 bg-white text-stone-400"
-                        )}>
-                          {etape.heure ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <Clock className="size-3.5" aria-hidden="true" />}
-                        </span>
-                        <div className="min-w-0 flex-1 pt-0.5">
-                          <p className={cn("text-sm", etape.heure ? "font-semibold text-stone-800" : "text-muted-foreground")}>{etape.label}</p>
-                          <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>
-                            {etape.heure ?? "en attente"}
-                            {/* Scan réalisé hors jour d'école / hors horaires : explicite */}
-                            {etape.heure && etape.horsHoraires ? <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span> : null}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                <CardContent className="space-y-3">
+                  {/* Bloc « Dernier scan connu » : date, heure et type — même si
+                      ce scan ne date pas du jour même (ex. Sortie le 31 déc. à 22h31). */}
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                    <p className="text-sm font-semibold">Dernier scan connu</p>
+                    {ouEst.dernierScan ? (
+                      <p className="mt-1 text-sm text-stone-700">
+                        {ouEst.dernierScan.label} le {formatDateDakar(ouEst.dernierScan.at)} à {formatHeureDakar(ouEst.dernierScan.at)}
+                        {ouEst.dernierScan.jourFerme ? (
+                          <span className="ml-1 font-semibold text-orange-700">(jour de fermeture)</span>
+                        ) : ouEst.dernierScan.horsHoraires ? (
+                          <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span>
+                        ) : null}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-sm text-stone-500">Aucun scan enregistré pour le moment.</p>
+                    )}
+                  </div>
+
+                  {ouEst.ferme ? (
+                    /* Jour de fermeture : PAS de frise « en attente » — un seul
+                       message clair. La bande de fermeture est en haut de l'écran. */
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center">
+                      <p className="text-sm font-bold text-stone-700">Pas d&apos;école aujourd&apos;hui</p>
+                      <p className="mt-1 text-xs text-stone-500">
+                        {ouEst.ferme.label} — aucune étape de journée (pas de classe, pas de cantine, pas de bus).
+                      </p>
+                    </div>
+                  ) : ouEst.frise.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">Aucune étape de suivi activée pour cette journée.</p>
+                  ) : (
+                    <ol className="space-y-0">
+                      {ouEst.frise.map((etape, i) => (
+                        <li key={etape.key} className="relative flex gap-3 pb-4 last:pb-0">
+                          {i < ouEst.frise.length - 1 ? <span className="absolute left-[13px] top-7 h-full w-0.5 bg-stone-200" aria-hidden="true" /> : null}
+                          <span className={cn(
+                            "z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2",
+                            etape.heure ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-300 bg-white text-stone-400"
+                          )}>
+                            {etape.heure ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <Clock className="size-3.5" aria-hidden="true" />}
+                          </span>
+                          <div className="min-w-0 flex-1 pt-0.5">
+                            <p className={cn("text-sm", etape.heure ? "font-semibold text-stone-800" : "text-muted-foreground")}>{etape.label}</p>
+                            <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>
+                              {etape.heure ?? "en attente"}
+                              {/* Scan réalisé hors jour d'école / hors horaires : explicite */}
+                              {etape.heure && etape.horsHoraires ? <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span> : null}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                 </CardContent>
               </Card>
 
@@ -1627,7 +1773,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                             <p className="truncate text-sm font-semibold">
                               {t.name} {t.isMe ? <Badge className="ml-1 border-emerald-200 bg-emerald-100 text-[10px] text-emerald-800">vous</Badge> : null}
                             </p>
-                            <p className="text-xs text-muted-foreground">{t.phone}</p>
+                            <p className="text-xs text-muted-foreground">{formatPhone(t.phone)}</p>
                           </div>
                           <Switch checked={t.urgenceContact} onCheckedChange={() => void toggleUrgenceContact(t)} disabled={!t.isMe} aria-label={`Autorisation urgence de ${t.name}`} />
                         </li>
@@ -1806,7 +1952,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   {busData.bus.phone ? (
                     <a href={`tel:${busData.bus.phone}`} className="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-700 underline">
                       <Play className="size-3" aria-hidden="true" />
-                      Appeler le chauffeur
+                      Appeler le chauffeur — {formatPhone(busData.bus.phone)}
                     </a>
                   ) : null}
                 </div>

@@ -97,6 +97,8 @@ export async function GET(request: Request) {
       motif: d.motif,
       commentaire: d.commentaire,
       audioUrl: d.audioUrl,
+      annulerCantine: d.annulerCantine,
+      annulerBus: d.annulerBus,
       statut: d.statut,
       vueAt: d.vueAt?.toISOString() ?? null,
       createdAt: d.createdAt.toISOString(),
@@ -120,6 +122,9 @@ export async function POST(request: Request) {
   const au = typeof body?.au === "string" && DATE_RE.test(body.au) ? body.au : du;
   const motif = typeof body?.motif === "string" && body.motif ? body.motif : null;
   const commentaire = typeof body?.commentaire === "string" && body.commentaire.trim() ? body.commentaire.trim().slice(0, 500) : null;
+  // Services suspendus pendant l'absence (interrupteurs du formulaire parent).
+  const annulerCantine = body?.annulerCantine === true;
+  const annulerBus = body?.annulerBus === true;
   if (!eleveId || !du || !au || !motif) return jsonError("eleveId, du, au et motif requis", 400);
   if (!MOTIFS_DECLARATION.includes(motif)) return jsonError("Motif invalide", 400);
   if (du > au) return jsonError("Période invalide (du après au)", 400);
@@ -149,8 +154,8 @@ export async function POST(request: Request) {
   for (const date of days) {
     const declaration = await db.declarationAbsence.upsert({
       where: { eleveId_date: { eleveId, date } },
-      create: { eleveId, date, motif, commentaire, declaredByUserId: user.id, statut: "ACTIVE" },
-      update: { motif, commentaire, declaredByUserId: user.id, statut: "ACTIVE", annuleAt: null },
+      create: { eleveId, date, motif, commentaire, annulerCantine, annulerBus, declaredByUserId: user.id, statut: "ACTIVE" },
+      update: { motif, commentaire, annulerCantine, annulerBus, declaredByUserId: user.id, statut: "ACTIVE", annuleAt: null },
     });
     results.push({ date, id: declaration.id, createdAt: declaration.createdAt.toISOString() });
 
@@ -177,7 +182,7 @@ export async function POST(request: Request) {
     await notifyUsers({
       userIds: directeurs.map((d) => d.userId),
       title: `${eleve.firstName} ${eleve.lastName} absent${eleve.sexe === "F" ? "e" : ""} ${periodeLabel}`,
-      body: `Déclaration du parent ${user.name} à ${new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Dakar", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())} — motif : ${motifLabel}${commentaire ? ` — ${commentaire}` : ""}. Aucune alerte « non arrivé » ne sera déclenchée pour cette période.`,
+      body: `Déclaration du parent ${user.name} à ${new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Dakar", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())} — motif : ${motifLabel}${commentaire ? ` — ${commentaire}` : ""}.${annulerCantine ? " Cantine annulée pour la période (rien de facturé)." : ""}${annulerBus ? " Trajets de bus suspendus pour la période." : ""} Aucune alerte « non arrivé » ne sera déclenchée pour cette période.`,
       type: "INFO",
       push: true,
     }).catch(() => undefined);
