@@ -65,6 +65,7 @@ const ROLE_BADGES: Record<string, { label: string; className: string }> = {
   MANAGER: { label: "Syndic", className: "bg-amber-100 text-amber-800" },
   GUARD: { label: "Gardien", className: "bg-blue-100 text-blue-800" },
   RESIDENT: { label: "Résident", className: "bg-stone-100 text-stone-700" },
+  MEMBRE: { label: "Membre (hors cité)", className: "bg-slate-100 text-slate-700" },
 };
 
 type HistoryRow = {

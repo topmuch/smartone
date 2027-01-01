@@ -67,7 +67,9 @@ export async function resolveUserContexts(user: ContextUser): Promise<ProductCon
       detail: residence ? residence.name : "Guérite",
       orgId: user.residenceId,
     });
-  } else if (user.role === "RESIDENT") {
+  } else if (user.role === "RESIDENT" || user.role === "MEMBRE") {
+    // MEMBRE = compte créé hors cité (école, commerce) ayant rejoint une
+    // résidence : il obtient le contexte Smart Cité comme un résident.
     const housings = await db.logementMember.count({ where: { userId: user.id } });
     if (housings > 0) {
       contexts.push({

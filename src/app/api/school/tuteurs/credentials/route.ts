@@ -78,6 +78,7 @@ export async function POST(request: Request) {
       phone: tuteur.phone,
       email,
       isVerifiedOnCreate: true,
+      roleOnCreate: "MEMBRE",
     });
     if (!resolution.ok) return jsonError(resolution.message, resolution.status);
 

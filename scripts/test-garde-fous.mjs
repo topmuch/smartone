@@ -104,7 +104,7 @@ async function main() {
       name: "Parent Orphelin",
       email: "orphan.purge@smartone.dev",
       passwordHash: "$2a$10$abcdefghijklmnopqrstuv",
-      role: "RESIDENT",
+      role: "MEMBRE",
       isVerified: true,
     },
   });

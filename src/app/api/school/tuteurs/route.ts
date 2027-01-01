@@ -90,6 +90,7 @@ export async function POST(request: Request) {
     phone,
     email,
     isVerifiedOnCreate: false,
+    roleOnCreate: "MEMBRE",
   });
   if (!resolution.ok) {
     return jsonError(resolution.message, resolution.status);

@@ -88,6 +88,7 @@ export async function POST(request: Request) {
       name: String(body.name).trim(),
       phone,
       email,
+      roleOnCreate: "MEMBRE",
     });
     if (!resolution.ok) return jsonError(resolution.message, resolution.status);
     await db.membreOrganisation.upsert({

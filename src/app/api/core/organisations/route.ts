@@ -143,6 +143,7 @@ export async function POST(request: Request) {
       name: resp.name,
       phone: resp.phone,
       email: resp.email,
+      roleOnCreate: "MEMBRE",
     });
     if (!resolution.ok) {
       return jsonError(resolution.message, resolution.status);

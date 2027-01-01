@@ -72,7 +72,13 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 export async function getAuthorizedUser(roles: string[]): Promise<SessionUser | null> {
   const user = await getSessionUser();
   if (!user) return null;
-  if (roles.length > 0 && !roles.includes(user.role)) return null;
+  if (roles.length > 0 && !roles.includes(user.role)) {
+    // MEMBRE = compte créé hors Smart Cité (parent école, employé commerce…)
+    // qui a rejoint une résidence : il passe partout où RESIDENT est requis
+    // (app résident /api/app/*) — l'accès effectif aux données d'un logement
+    // reste vérifié par chaque route via LogementMember.
+    if (!(roles.includes("RESIDENT") && user.role === "MEMBRE")) return null;
+  }
   return user;
 }
 

@@ -163,7 +163,7 @@ export async function POST(request: Request) {
 
   // Compte : créé au besoin avec identifiants générés (email + mot de passe à
   // partager par WhatsApp), sinon réutilisé sans toucher au mot de passe existant.
-  const resolution = await resolveOrCreateAccount({ name, phone });
+  const resolution = await resolveOrCreateAccount({ name, phone, roleOnCreate: "MEMBRE" });
   if (!resolution.ok) return jsonError(resolution.message, resolution.status);
   const account = resolution.user;
   // Compte existant avec un nom mal formaté → réécrit au format propre.

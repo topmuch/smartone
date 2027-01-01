@@ -70,7 +70,9 @@ export async function POST(request: Request) {
       });
     } else {
       user = await tx.user.create({
-        data: { phone, name, email, passwordHash, role: "RESIDENT", isVerified: true },
+        // MEMBRE : compte Smart Business (patron) — jamais un « RESIDENT »
+        // fantôme : le rôle cité ne s'applique qu'aux comptes de résidence.
+        data: { phone, name, email, passwordHash, role: "MEMBRE", isVerified: true },
       });
     }
 
