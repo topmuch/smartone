@@ -99,7 +99,7 @@ function credentialsWhatsAppBody(params: {
     `Identifiant : ${params.login}`,
     `Mot de passe : ${params.password}`,
     ``,
-    `Connectez-vous sur https://smartone.qrtags.pro puis présentez votre QR personnel à la guérite.`,
+    `Connectez-vous sur https://smart-one.pro puis présentez votre QR personnel à la guérite.`,
   ].join("\n");
 }
 

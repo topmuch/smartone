@@ -268,7 +268,7 @@ export function GuardsClient({ guards }: { guards: GuardRow[] }) {
             </DialogTitle>
             <DialogDescription>
               Transmettez ces identifiants à {credentials?.name} par WhatsApp : il se connecte sur
-              smartone.qrtags.pro avec cet email et ce mot de passe.
+              smart-one.pro avec cet email et ce mot de passe.
             </DialogDescription>
           </DialogHeader>
           {credentials && (

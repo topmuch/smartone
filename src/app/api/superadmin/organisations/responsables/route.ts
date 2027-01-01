@@ -8,7 +8,7 @@
 //   - "reset"      : nouveau mot de passe, identifiant de connexion conservé ;
 //   - "remove"     : suppression de l'accès (membre désactivé). Si le compte
 //     n'a été créé que pour cette organisation (identifiant généré
-//     @smartone.pro, aucun autre rattachement actif), le compte est
+//     @smart-one.pro (ou domaine historique), aucun autre rattachement actif), le compte est
 //     entièrement supprimé : les identifiants n'existent plus du tout.
 // POST { orgId, action: "add", name, phone, email?, role } :
 //   - "add"        : ajoute un responsable à une organisation existante
@@ -19,8 +19,9 @@
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { checkIdentityConflict, resolveOrCreateAccount } from "@/core/credentials";
-import { generateUniqueIdentifier, IDENTIFIER_DOMAIN } from "@/core/credentials";
+import { checkIdentityConflict, resolveOrCreateAccount, isPlatformIdentifier } from "@/core/credentials";
+import { generateUniqueIdentifier } from "@/core/credentials";
+import { uniqueEmail, concatSlug } from "@/core/school-accounts";
 import { generateReadablePassword, hashPassword } from "@/lib/passwords";
 
 const ROLES_PAR_TYPE: Record<string, string[]> = {
@@ -80,9 +81,19 @@ export async function POST(request: Request) {
       return jsonError("Numéro de téléphone invalide", 400);
     }
     const phone = normalizePhone(String(body.phone));
-    const email = body.email ? String(body.email).trim().toLowerCase() : null;
-    if (body.email && !email) return jsonError("Adresse email invalide", 400);
-    const conflict = await checkIdentityConflict(phone, email);
+    const emailInput = body.email ? String(body.email).trim().toLowerCase() : null;
+    if (body.email && !emailInput) return jsonError("Adresse email invalide", 400);
+    // Règle globale des identifiants (rôle de TITULAIRE) : l'identifiant est
+    // construit à partir du nom de l'ENTITÉ, pas de la personne —
+    //   école → ecole…@smart-one.pro, commerce/syndicat → nom@smart-one.pro.
+    // Les autres rôles (enseignant, gardien, manager) suivent la règle
+    // « employés » : nom de la personne.
+    const email =
+      emailInput ??
+      (body.role === "DIRECTEUR" || body.role === "PATRON"
+        ? await uniqueEmail(org.type === "SCHOOL" ? `ecole${concatSlug(org.name)}`.replace(/^ecoleecole/, "ecole") : concatSlug(org.name))
+        : await generateUniqueIdentifier(String(body.name).trim()));
+    const conflict = await checkIdentityConflict(phone, emailInput);
     if (conflict) return jsonError(conflict, 409);
     const resolution = await resolveOrCreateAccount({
       name: String(body.name).trim(),
@@ -120,7 +131,7 @@ export async function POST(request: Request) {
 
   // ── Régénérer les identifiants (identifiant + mot de passe) ──
   if (action === "regenerate") {
-    const isGeneratedEmail = Boolean(target.email?.endsWith(`@${IDENTIFIER_DOMAIN}`));
+    const isGeneratedEmail = isPlatformIdentifier(target.email);
     if (!isGeneratedEmail) {
       return jsonError(
         `Le compte de ${target.name} utilise un email personnel (${target.email}). Utilisez « Réinitialiser le mot de passe » : l'identifiant de connexion reste alors inchangé.`,
@@ -163,7 +174,7 @@ export async function POST(request: Request) {
   });
   const logements = await db.logementMember.count({ where: { userId } });
   const deletable =
-    Boolean(target.email?.endsWith(`@${IDENTIFIER_DOMAIN}`)) &&
+    isPlatformIdentifier(target.email) &&
     target.role === "RESIDENT" &&
     !target.residenceId &&
     autresMembres === 0 &&

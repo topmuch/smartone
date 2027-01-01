@@ -29,7 +29,23 @@ async function notificationsOrg(orgId: string) {
   });
 }
 
+/** Nettoie les membres de test résiduels (runs plantés) qui recevraient des
+ *  alertes et fausseraient les compteurs de notifications. */
+async function purgeMembresTest(): Promise<void> {
+  const patrons = await db.user.findMany({
+    where: { name: { startsWith: "Patron Test " } },
+    select: { id: true },
+  });
+  for (const p of patrons) {
+    await db.notification.deleteMany({ where: { userId: p.id } });
+    await db.membreOrganisation.deleteMany({ where: { userId: p.id } });
+    await db.session.deleteMany({ where: { userId: p.id } });
+    await db.user.delete({ where: { id: p.id } }).catch(() => undefined);
+  }
+}
+
 async function main() {
+  await purgeMembresTest();
   const org = await db.organisation.findFirstOrThrow({ where: { name: "Boutique Almadies Démo" } });
   const boutique = await db.unite.findFirstOrThrow({ where: { organisationId: org.id, type: "BOUTIQUE" } });
   const employe = await db.employe.findFirstOrThrow({
@@ -132,6 +148,7 @@ async function main() {
   }
 
   // ── Nettoyage complet ────────────────────────────────────
+  await purgeMembresTest();
   await db.statutBoutiqueJour.deleteMany({ where: { uniteId: boutique.id, date: JOUR_SYNTHETIQUE } });
   await db.indisponibiliteEmploye.deleteMany({ where: { employeId: employe.id, date: JOUR_SYNTHETIQUE } });
   const apresNettoyage = (await notificationsOrg(org.id)).filter((n) => !avant.has(n.id));

@@ -49,7 +49,7 @@ function labelHeure(d: Date): string {
  * Message WhatsApp envoyé au visiteur à la création de l'invitation :
  * « Bonjour Aïssatou, vous êtes invité(e) chez Moussa Diop, Villa 12, Résidence
  * Almadies, le dimanche 5 janvier de 18h00 à 22h00. Présentez ce QR au vigile à
- * l'entrée : https://smartone.qrtags.pro/i/INV-XXXX. Code de secours : 123456. »
+ * l'entrée : https://smart-one.pro/i/INV-XXXX. Code de secours : 123456. »
  */
 export function buildInvitationWhatsAppMessage(ctx: InvitationMessageContext): string {
   const lien = `${ctx.origin}/i/${ctx.qrCode}`;

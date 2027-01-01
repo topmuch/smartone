@@ -41,13 +41,18 @@ export function ChangePasswordClient({ userName }: { userName: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { error?: string; next?: string } | null;
       if (!res.ok) {
         toast.error(json?.error ?? "Changement impossible");
         return;
       }
       toast.success("Mot de passe défini — bienvenue !");
-      router.replace(next);
+      // Arrivée DIRECTE dans l'espace de la personne : l'API renvoie la
+      // destination (accueil école / commerce / cité) — jamais « Mes
+      // organisations » pour un espace unique. Le paramètre ?next= de la
+      // connexion (déjà l'espace du compte) reste prioritaire.
+      const destination = next ?? json?.next ?? "/organisations";
+      router.replace(destination);
     } finally {
       setLoading(false);
     }

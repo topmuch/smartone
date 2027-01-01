@@ -138,11 +138,11 @@ export async function seedDemoEcole(organisationId: string, userId: string): Pro
   if (fatou) {
     const demoParent = await db.user.upsert({
       where: { phone: "+221771234999" },
-      update: { name: "Aïssatou Ba (mère de Fatou)", email: "demo.parent@smartone.pro", isVerified: true },
+      update: { name: "Aïssatou Ba (mère de Fatou)", email: "demo.parent@smart-one.pro", isVerified: true },
       create: {
         phone: "+221771234999",
         name: "Aïssatou Ba (mère de Fatou)",
-        email: "demo.parent@smartone.pro",
+        email: "demo.parent@smart-one.pro",
         passwordHash: await hashPassword("Demo2026!"),
         role: "RESIDENT",
         isVerified: true,

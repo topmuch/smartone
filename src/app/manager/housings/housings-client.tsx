@@ -174,7 +174,7 @@ function credentialsMessage(params: {
     `Identifiant de connexion : ${credentials.login}`,
     credentials.password ? `Mot de passe : ${credentials.password}` : `Mot de passe : déjà défini (utilisez « Mot de passe oublié » ou contactez le syndic)`,
     ``,
-    `Connectez-vous sur https://smartone.qrtags.pro puis présenterez votre QR personnel à la guérite à chaque entrée et sortie.`,
+    `Connectez-vous sur https://smart-one.pro puis présenterez votre QR personnel à la guérite à chaque entrée et sortie.`,
     ``,
     `— Le syndic de ${residenceName}`,
   ];

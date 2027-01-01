@@ -7,7 +7,7 @@
 //     généré ou changement explicite demandé par le directeur).
 //   → tuteur SANS compte    : création du compte PWA — l'email du parent
 //     fourni devient son identifiant, sinon identifiant généré
-//     prenom.nom@smartone.pro + mot de passe lisible, rattachement PARENT
+//     nom@smart-one.pro + mot de passe lisible, rattachement PARENT
 //     de l'école. Le numéro de téléphone fonctionne aussi à la connexion.
 // Les identifiants s'affichent (afficher / masquer) et se partagent par
 // WhatsApp (wa.me) ou email (mailto) via la carte d'identifiants.

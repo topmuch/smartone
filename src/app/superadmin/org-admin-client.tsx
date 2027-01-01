@@ -266,7 +266,7 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
               <BadgeCheck className="h-5 w-5 text-emerald-600" /> {created?.name}
             </DialogTitle>
             <DialogDescription>
-              Identifiants créés. Chaque responsable se connecte sur smartone.qrtags.pro avec son numéro : il reçoit un code par SMS, puis il gère le reste depuis son espace.
+              Identifiants créés. Chaque responsable se connecte sur smart-one.pro avec son numéro : il reçoit un code par SMS, puis il gère le reste depuis son espace.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

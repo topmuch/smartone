@@ -1288,7 +1288,7 @@ export default function EmployesClient() {
             <DialogTitle>Identifiants de {credentials?.name}</DialogTitle>
             <DialogDescription>
               Transmettez ces identifiants à l&apos;employé par WhatsApp : il se connecte sur
-              smartone.qrtags.pro avec cet email et ce mot de passe pour pointer en boutique.
+              smart-one.pro avec cet email et ce mot de passe pour pointer en boutique.
             </DialogDescription>
           </DialogHeader>
           {credentials && (

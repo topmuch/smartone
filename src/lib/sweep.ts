@@ -10,6 +10,7 @@ import { generateCommandeCode } from "@/lib/qr";
 import { sweepSchoolAlerts } from "@/core/school";
 import { sweepCameleon } from "@/core/cameleon";
 import { sweepBusinessAlerts } from "@/core/business";
+import { purgeEcoleDefinitive } from "@/core/school-accounts";
 
 const SWEEP_KEY = "main";
 const SWEEP_INTERVAL_MS = 55_000;
@@ -50,37 +51,26 @@ export async function runSweep(): Promise<void> {
   ]);
 }
 
-/** Corbeille — purge définitive après 30 jours : écoles supprimées (données
- *  élève/classes/comptes, scans conservés pour l'audit) et comptes
- *  enseignant/gardien en corbeille. Best-effort, jamais bloquant. */
+/** Corbeille — purge définitive après 30 jours : écoles supprimées (TOUTES
+ *  les données : élèves, classes, journal des scans, documents audio, comptes
+ *  orphelins) et comptes enseignant/gardien en corbeille. Best-effort,
+ *  jamais bloquant. */
 async function sweepTrash(now: Date): Promise<void> {
   try {
     const limite = new Date(now.getTime() - 30 * 86_400_000);
 
-    // Écoles : purge définitive au-delà de 30 jours en corbeille.
+    // Écoles : purge définitive au-delà de 30 jours en corbeille — même règle
+    // que la « Suppression définitive » manuelle du superadmin.
     const ecoles = await db.organisation.findMany({
       where: { type: "SCHOOL", deletedAt: { lt: limite } },
       select: { id: true, name: true },
     });
     for (const org of ecoles) {
       try {
-        const eleves = await db.eleve.findMany({ where: { organisationId: org.id }, select: { id: true } });
-        const eleveIds = eleves.map((e) => e.id);
-        await db.$transaction([
-          db.tuteur.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-          db.personneAutorisee.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-          db.declarationAbsence.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-          db.alerteNonArrive.deleteMany({ where: { organisationId: org.id } }),
-          db.abonnementCantine.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-          db.affectationBus.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-          db.eleve.deleteMany({ where: { organisationId: org.id } }),
-          db.unite.deleteMany({ where: { organisationId: org.id } }),
-          db.membreOrganisation.deleteMany({ where: { organisationId: org.id } }),
-          db.anneeScolaire.deleteMany({ where: { organisationId: org.id } }),
-          db.bus.deleteMany({ where: { organisationId: org.id } }),
-          db.organisation.delete({ where: { id: org.id } }),
-        ]);
-        console.log(`[sweep] Corbeille : école « ${org.name} » purgée définitivement.`);
+        const res = await purgeEcoleDefinitive(org.id);
+        console.log(
+          `[sweep] Corbeille : école « ${org.name} » purgée définitivement (élèves ${res.eleves}, scans ${res.scans}, documents ${res.documents}, comptes ${res.comptesPurges.length}).`
+        );
       } catch (e) {
         console.error(`[sweep] Purge école ${org.name} échouée:`, e);
       }

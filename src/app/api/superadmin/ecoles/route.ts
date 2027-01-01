@@ -28,6 +28,7 @@ import {
   logAction,
   messageIdentifiants,
   orgSlug,
+  purgeEcoleDefinitive,
 } from "@/core/school-accounts";
 import { normalizePhone } from "@/lib/utils";
 import { hashPassword } from "@/lib/passwords";
@@ -209,24 +210,19 @@ export async function POST(request: Request) {
       if (typeof body?.confirmName !== "string" || body.confirmName.trim() !== org.name) {
         return jsonError(`Confirmation requise : tapez le nom exact de l'école (« ${org.name} »).`, 400);
       }
-      const eleves = await db.eleve.findMany({ where: { organisationId: orgId }, select: { id: true } });
-      const eleveIds = eleves.map((e) => e.id);
-      await db.$transaction([
-        db.tuteur.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-        db.personneAutorisee.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-        db.declarationAbsence.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-        db.alerteNonArrive.deleteMany({ where: { organisationId: orgId } }),
-        db.abonnementCantine.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-        db.affectationBus.deleteMany({ where: { eleveId: { in: eleveIds } } }),
-        db.eleve.deleteMany({ where: { organisationId: orgId } }),
-        db.unite.deleteMany({ where: { organisationId: orgId } }),
-        db.membreOrganisation.deleteMany({ where: { organisationId: orgId } }),
-        db.anneeScolaire.deleteMany({ where: { organisationId: orgId } }),
-        db.bus.deleteMany({ where: { organisationId: orgId } }),
-        db.organisation.delete({ where: { id: orgId } }),
-      ]);
-      await logAction({ actorId: user.id, actorName: user.name, action: "PURGE_SCHOOL", orgId: null, orgName: org.name, detail: { eleves: eleveIds.length } });
-      return jsonOk({ ok: true, purged: true });
+      // SUPPRESSION DÉFINITIVE IMMÉDIATE : élèves, classes, tuteurs, JOURNAL
+      // DES SCANS (preuves comprises), documents audio, invitations, factures,
+      // logs — et les comptes créés uniquement pour cette école. Aucune
+      // récupération possible.
+      const resultat = await purgeEcoleDefinitive(orgId);
+      await logAction({
+        actorId: user.id, actorName: user.name, action: "PURGE_SCHOOL", orgId: null, orgName: org.name,
+        detail: {
+          eleves: resultat.eleves, classes: resultat.classes, scans: resultat.scans,
+          documents: resultat.documents, comptesPurges: resultat.comptesPurges.length,
+        },
+      });
+      return jsonOk({ ok: true, purged: true, ...resultat });
     }
 
     return jsonError("Action inconnue.", 400);

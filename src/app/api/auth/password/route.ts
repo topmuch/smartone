@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { hashPassword, normalizeEmail, validatePasswordStrength, verifyPassword } from "@/lib/passwords";
+import { homeFromContexts, resolveUserContexts } from "@/core/contexts";
 
 /**
  * POST /api/auth/password — définir ou modifier son email et son mot de passe.
@@ -53,5 +54,15 @@ export async function POST(request: Request) {
 
   await db.user.update({ where: { id: user.id }, data });
 
-  return jsonOk({ ok: true, email: data.email ?? account.email });
+  // Destination après changement : arrivée DIRECTE dans l'espace de la
+  // personne (1 seul espace → son accueil, sans passer par « Mes
+  // organisations »). Plusieurs espaces → sélecteur /organisations.
+  const contexts = await resolveUserContexts({
+    id: account.id,
+    role: account.role,
+    residenceId: account.residenceId,
+  });
+  const next = homeFromContexts(contexts, account.role);
+
+  return jsonOk({ ok: true, email: data.email ?? account.email, next });
 }

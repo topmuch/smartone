@@ -12,7 +12,8 @@
 //   - un seul des deux correspond → le compte existant est réutilisé et
 //     complété (l'identifiant manquant est généré si besoin) ;
 //   - aucun ne correspond → création, avec identifiant généré
-//     prenom.nom@smartone.pro si aucun email fourni ;
+//     nom@smart-one.pro (règle globale : @smart-one.pro, nom concaténé)
+//     si aucun email fourni ;
 //   - mot de passe : généré lisible (partageable par WhatsApp), retourné
 //     UNE SEULE fois à l'appelant pour être transmis à la personne.
 // ─────────────────────────────────────────────────────────────
@@ -20,22 +21,39 @@ import { db } from "@/lib/db";
 import { generateReadablePassword, hashPassword } from "@/lib/passwords";
 import type { User } from "@prisma/client";
 
-/** Domaine des identifiants générés par la plateforme. */
-export const IDENTIFIER_DOMAIN = "smartone.pro";
+/** Domaine UNIQUE des identifiants générés par la plateforme : @smart-one.pro.
+ *  Règle globale (tous modules) : écoles, commerces, syndicats, parents,
+ *  employés et résidents — identifiant construit à partir du nom, sans
+ *  séparateur, sur ce seul domaine. */
+export const IDENTIFIER_DOMAIN = "smart-one.pro";
 
-/** Slug "prenom.nom" à partir d'un nom complet (accents retirés). */
+/** Domaines historiques : les comptes créés avant la règle unique restent
+ *  reconnaissables comme « identifiants plateforme » (régénération, suppression). */
+export const LEGACY_IDENTIFIER_DOMAINS = ["smartone.pro", "plateforme.sn"];
+
+/** Un identifiant a-t-il été généré par la plateforme (vs email personnel) ? */
+export function isPlatformIdentifier(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const lower = email.toLowerCase();
+  return (
+    lower.endsWith(`@${IDENTIFIER_DOMAIN}`) ||
+    LEGACY_IDENTIFIER_DOMAINS.some((d) => lower.endsWith(`@${d}`))
+  );
+}
+
+/** Slug concaténé SANS séparateur : « Fatou Niang » → « fatouniang »,
+ *  « École Dieuppeul » → « ecoledieuppeul », « Amina Boutique » → « aminaboutique ». */
 function nameSlug(name: string): string {
   const slug = name
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ".")
-    .replace(/^\.+|\.+$/g, "")
-    .replace(/\.{2,}/g, ".");
-  return slug.slice(0, 30) || "membre";
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 40);
+  return slug || "membre";
 }
 
-/** Identifiant email unique généré à partir du nom : prenom.nom@smartone.pro */
+/** Identifiant email unique généré à partir du nom : nomduparent@smart-one.pro */
 export async function generateUniqueIdentifier(name: string): Promise<string> {
   const base = nameSlug(name);
   for (let i = 0; i < 30; i++) {
@@ -188,7 +206,7 @@ export function credentialsMessage(opts: {
     `Identifiant : ${opts.login}${opts.phone ? ` (ou votre numéro ${opts.phone})` : ""}`,
     `Mot de passe : ${opts.password}`,
     ``,
-    `Connexion : ${opts.url ?? "https://smartone.qrtags.pro/login"}`,
+    `Connexion : https://smart-one.pro/login`,
     opts.phone ? `Vous pouvez vous connecter avec cet identifiant OU directement avec votre numéro de téléphone ${opts.phone}.` : "",
     `Changez votre mot de passe depuis votre profil après la première connexion.`,
   ].filter((line) => line !== "").join("\n");

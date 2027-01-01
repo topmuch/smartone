@@ -262,7 +262,7 @@ export function SettingsClient({
               <Label htmlFor="m-user">Utilisateur SMTP</Label>
               <Input
                 id="m-user"
-                placeholder="notifications@smartone.pro"
+                placeholder="notifications@smart-one.pro"
                 value={emailForm.user}
                 onChange={(e) => setEmailForm({ ...emailForm, user: e.target.value })}
               />
@@ -281,7 +281,7 @@ export function SettingsClient({
               <Label htmlFor="m-from">Email d&apos;expédition</Label>
               <Input
                 id="m-from"
-                placeholder="no-reply@smartone.pro"
+                placeholder="no-reply@smart-one.pro"
                 value={emailForm.fromEmail}
                 onChange={(e) => setEmailForm({ ...emailForm, fromEmail: e.target.value })}
               />

@@ -3,7 +3,7 @@
 // POST   {orgId, eleveId, name, phone, relation, photoUrl (obligatoire), isPrimary?, peutRecuperer?, email?, confirmReuse?}
 //        → compte créé au besoin : l'EMAIL DU PARENT fourni devient son
 //          identifiant de connexion (sinon identifiant généré
-//          prenom.nom@smartone.pro) ; le numéro fonctionne aussi à la
+//          nom@smart-one.pro) ; le numéro fonctionne aussi à la
 //          connexion ; mot de passe lisible à partager par WhatsApp
 //        → appartenance PARENT de l'école
 //        → QR tuteur : « TUT-<tuteurId> »

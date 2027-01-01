@@ -15,7 +15,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
-import { CORBEILLE_JOURS, emailEnseignant, emailGardien, generateTempPassword, logAction, messageIdentifiants } from "@/core/school-accounts";
+import { CORBEILLE_JOURS, emailEnseignant, generateTempPassword, logAction, messageIdentifiants } from "@/core/school-accounts";
 import { normalizePhone } from "@/lib/utils";
 import { checkIdentityConflict } from "@/core/credentials";
 import { hashPassword } from "@/lib/passwords";
@@ -124,9 +124,10 @@ export async function POST(request: Request) {
     if (emailTaken) return jsonError(`L'email ${emailFourni} est déjà utilisé par un autre compte.`, 409);
   }
 
-  // Identifiant généré sur le domaine de la plateforme (décision validée) :
-  // prenom.nom.nom-ecole@… pour un enseignant, gardien.nom.nom-ecole@… pour un gardien.
-  const login = emailFourni ?? (role === "ENSEIGNANT" ? await emailEnseignant(name, org.name) : await emailGardien(name, org.name));
+  // Identifiant généré sur le domaine UNIQUE de la plateforme (@smart-one.pro) :
+  // nom de la personne concaténé — « Astou Diop » → astoudiop@smart-one.pro
+  // (règle « employés » : nom de l'employé, suffixe numérique si déjà pris).
+  const login = emailFourni ?? (await emailEnseignant(name));
   const password = generateTempPassword();
 
   const compte = await db.user.create({

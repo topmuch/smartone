@@ -331,8 +331,10 @@ export function EcolesClient({ userName }: { userName: string }) {
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-left">
                 <p>
-                  Cette action est <span className="font-semibold text-red-700">définitive</span> : élèves, classes,
-                  comptes et données de l&apos;école seront effacés (les scans horodatés restent archivés pour l&apos;audit).
+                  Cette action est <span className="font-semibold text-red-700">immédiate et définitive</span>, sans
+                  possibilité de récupération : élèves, classes, tuteurs, comptes, documents audio, factures
+                  <span className="font-semibold text-red-700"> et le journal des scans (preuves comprises)</span> sont
+                  supprimés sur-le-champ. Les comptes créés uniquement pour cette école sont également supprimés.
                 </p>
                 <p>Tapez le nom exact de l&apos;école pour confirmer :</p>
               </div>
