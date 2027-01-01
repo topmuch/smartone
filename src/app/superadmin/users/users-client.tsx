@@ -547,8 +547,9 @@ export function UsersClient({
                         <AlertDialogHeader>
                           <AlertDialogTitle>Supprimer {u.name} ?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Cette action est définitive : les sessions et notifications du compte sont
-                            également supprimées.
+                            Cette action est définitive : le compte et toutes ses données
+                            (rattachements, commandes, inscriptions, notifications…) sont
+                            supprimés. Seul le journal des scans est conservé pour l&apos;audit.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
