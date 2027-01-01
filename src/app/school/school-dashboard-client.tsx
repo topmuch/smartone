@@ -217,23 +217,32 @@ function StatCard({
   label,
   value,
   icon: Icon,
-  accent,
-  valueClass,
+  color,
+  compactValue,
 }: {
   label: string;
   value: string | number;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
-  valueClass?: string;
+  /** Fond plein de la carte : la couleur du KPI, texte et icône blancs. */
+  color: string;
+  /** Valeur-texte longue (ex : libellé de fermeture) : taille réduite. */
+  compactValue?: boolean;
 }) {
   return (
-    <Card className="p-5">
+    <Card className="border-none p-5" style={{ backgroundColor: color }}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className={cn("mt-1.5 text-[28px] font-extrabold tracking-tight text-[#1C1917]", valueClass)}>{value}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/80">{label}</p>
+          <p
+            className={cn(
+              "mt-1.5 font-extrabold tracking-tight text-white",
+              compactValue ? "text-lg leading-snug" : "text-[28px]"
+            )}
+          >
+            {value}
+          </p>
         </div>
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
           <Icon className="h-5 w-5" />
         </span>
       </div>
@@ -1203,48 +1212,41 @@ export default function SchoolDashboardClient({
           élève n'est « absent » — les compteurs affichent « École fermée ». */}
       {view === "dashboard" ? (
       <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-[#F5F0E8] text-[#1C1917]" />
+        {/* KPI multicolores : fond plein coloré, texte blanc. */}
+        <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} color="#14532D" />
         <StatCard
           label="Présents"
           value={data?.compteurs.presents ?? "—"}
           icon={BadgeCheck}
-          accent="bg-[#DCFCE7] text-[#14532D]"
-          valueClass="text-[#14532D]"
+          color="#16A34A"
         />
         {data?.compteurs.ecoleFermee ? (
           <StatCard
             label={data.compteurs.fermetureTypeLabel ?? "École fermée"}
             value={data.compteurs.fermetureLabel ?? "Fermée"}
             icon={CalendarClock}
-            accent="bg-[#F5F0E8] text-[#78716C]"
-            valueClass="text-base font-semibold text-[#78716C]"
+            color="#78716C"
+            compactValue
           />
         ) : (
           <StatCard
             label="Absents"
             value={data?.compteurs.absents ?? "—"}
             icon={UserX}
-            accent="bg-[#FEE2E2] text-[#DC2626]"
-            valueClass="text-[#DC2626]"
+            color="#DC2626"
           />
         )}
         <StatCard
           label="Sortis"
           value={data?.compteurs.sortis ?? "—"}
           icon={LogOut}
-          accent="bg-[#FEF3C7] text-[#D97706]"
-          valueClass="text-[#D97706]"
+          color="#D97706"
         />
         <StatCard
           label="Alertes non-arrivée"
           value={data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)}
           icon={Siren}
-          accent="bg-[#FEE2E2] text-[#DC2626]"
-          valueClass={cn(
-            (data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0
-              ? "text-[#78716C]"
-              : "text-[#DC2626]"
-          )}
+          color="#B91C1C"
         />
       </section>
       ) : null}

@@ -22,9 +22,6 @@ export function SmartOneLogo({ className, dark = false }: { className?: string; 
         <span className={cn("block text-lg font-bold tracking-tight", dark ? "text-emerald-50" : "text-foreground")}>
           Smart<span className={dark ? "text-amber-300" : "text-emerald-600"}>One</span>
         </span>
-        <span className={cn("block text-[10px] font-medium uppercase tracking-widest", dark ? "text-emerald-200/70" : "text-muted-foreground")}>
-          Résidences connectées
-        </span>
       </span>
     </span>
   );
