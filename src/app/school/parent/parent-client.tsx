@@ -203,6 +203,14 @@ function addDaysIso(iso: string, days: number): string {
   return new Date(new Date(`${iso}T00:00:00.000Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Élision française devant un nom : « d'Astou » (voyelle initiale),
+ *  « de Moussa » sinon. Utilisé partout où un prénom suit « de ». */
+function elisionDe(nom: string | null | undefined): string {
+  const n = (nom ?? "").trim();
+  if (!n) return "de";
+  return /^[aeiouàâäéèêëîïôöùûü]/i.test(n) ? `d'${n}` : `de ${n}`;
+}
+
 /** État unique et cohérent de la carte enfant (une seule ligne d'état).
  *  École fermée (vacances, férié) : état GRIS — jamais « absent ». */
 function etatCarteEnfant(enfant: EnfantDto): { label: string; className: string } {
@@ -851,7 +859,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       toast.success(
         active
           ? `Sortie autonome activée : ${enfant.firstName} pourra sortir seul${enfant.sexe === "F" ? "e" : ""} (coche verte pour le gardien)`
-          : `Sortie autonome désactivée : la sortie de ${enfant.firstName} sans adulte autorisé est bloquée`
+          : `Sortie autonome désactivée : la sortie ${elisionDe(enfant.firstName)} sans adulte autorisé est bloquée`
       );
     } finally {
       setSortieAutonomeBusy(null);
@@ -875,7 +883,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       }
       toast.success(
         action === "active"
-          ? `Mode urgence activé : tout scan de la carte de ${enfantSelectionne.firstName} vous alerte immédiatement.`
+          ? `Mode urgence activé : tout scan de la carte ${elisionDe(enfantSelectionne.firstName)} vous alerte immédiatement.`
           : `${enfantSelectionne.firstName} est rentré${enfantSelectionne.sexe === "F" ? "e" : ""} — la carte redevient normale immédiatement.`
       );
       void loadJournal();
@@ -1201,7 +1209,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     <CardTitle className="flex items-center justify-between text-base">
                       <span className="flex items-center gap-2">
                         {enfant.photoUrl ? (
-                          <img src={enfant.photoUrl} alt={`Photo de ${enfant.firstName}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
+                          <img src={enfant.photoUrl} alt={`Photo ${elisionDe(enfant.firstName)}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
                         ) : (
                           <span className="flex size-10 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600">
                             {initials(`${enfant.firstName} ${enfant.lastName}`)}
@@ -1259,7 +1267,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           checked={enfant.sortieAutonome}
                           onCheckedChange={(v) => void toggleSortieAutonome(enfant, v)}
                           disabled={sortieAutonomeBusy === enfant.eleveId}
-                          aria-label={`Sortie autonome de ${enfant.firstName}`}
+                          aria-label={`Sortie autonome ${elisionDe(enfant.firstName)}`}
                         />
                       </div>
                     ) : null}
@@ -1406,7 +1414,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                          proposé — la déclaration démarre au jour de rentrée. */
                       <>
                         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
-                          École fermée — vous pourrez déclarer à partir du {formatDateDakar(dateRentreeFermeture)} (jour de rentrée).
+                          École fermée, vous pouvez déclarer dès maintenant pour la rentrée du {formatDateDakar(dateRentreeFermeture)}
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
@@ -1633,7 +1641,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   remplacée par « Pas d'école aujourd'hui ». */}
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Journée de {ouEst.eleve.firstName} — frise horodatée des scans réels</CardTitle>
+                  <CardTitle className="text-base">Journée {elisionDe(ouEst.eleve.firstName)} — frise horodatée des scans réels</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {/* Bloc « Dernier scan connu » : date, heure et type — même si
@@ -1737,7 +1745,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
-                            <AlertDialogTitle>Désactiver le mode urgence de {ouEst.eleve.firstName} ?</AlertDialogTitle>
+                            <AlertDialogTitle>Désactiver le mode urgence {elisionDe(ouEst.eleve.firstName)} ?</AlertDialogTitle>
                             <AlertDialogDescription>
                               La carte redevient immédiatement normale (contacts habituels). À activer uniquement si
                               votre enfant est retrouvé ou rentré à la maison.
@@ -1765,7 +1773,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
                     <p className="text-sm font-semibold">En cas d&apos;urgence après l&apos;heure limite</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Cochez pour autoriser l&apos;affichage de votre numéro et de votre WhatsApp sur la carte de {ouEst.eleve.firstName}. C&apos;est ce qui permet à une personne de bonne foi de vous contacter DIRECTEMENT si l&apos;enfant est perdu après l&apos;école. Sinon, la carte contacte l&apos;école.
+                      Cochez pour autoriser l&apos;affichage de votre numéro et de votre WhatsApp sur la carte {elisionDe(ouEst.eleve.firstName)}. C&apos;est ce qui permet à une personne de bonne foi de vous contacter DIRECTEMENT si l&apos;enfant est perdu après l&apos;école. Sinon, la carte contacte l&apos;école.
                     </p>
                     <ul className="mt-2 space-y-2">
                       {tuteursUrgence.map((t) => (
@@ -1776,7 +1784,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                             </p>
                             <p className="text-xs text-muted-foreground">{formatPhone(t.phone)}</p>
                           </div>
-                          <Switch checked={t.urgenceContact} onCheckedChange={() => void toggleUrgenceContact(t)} disabled={!t.isMe} aria-label={`Autorisation urgence de ${t.name}`} />
+                          <Switch checked={t.urgenceContact} onCheckedChange={() => void toggleUrgenceContact(t)} disabled={!t.isMe} aria-label={`Autorisation urgence ${elisionDe(t.name)}`} />
                         </li>
                       ))}
                       {tuteursUrgence.length === 0 ? <p className="text-xs text-muted-foreground">Chargement des réglages…</p> : null}
@@ -1857,7 +1865,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           {m.reponses.map((r) => (
                             <li key={r.id} className="text-sm">
                               <p className="text-xs font-medium text-stone-700">
-                                {r.isMine ? "Votre réponse" : `Réponse de ${r.senderName}`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
+                                {r.isMine ? "Votre réponse" : `Réponse ${elisionDe(r.senderName)}`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
                               </p>
                               <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
                             </li>
@@ -1941,7 +1949,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Bus className="size-4 text-emerald-700" aria-hidden="true" />
-                Bus de {enfantSelectionne?.firstName}
+                Bus {elisionDe(enfantSelectionne?.firstName)}
               </CardTitle>
             </CardHeader>
             <CardContent>

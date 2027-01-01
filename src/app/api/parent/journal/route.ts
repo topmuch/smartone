@@ -8,7 +8,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { libelleClasse, dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, scheduleStateFor, type JourEleve } from "@/core/school";
-import { bandeauFermeture, fermetureLe } from "@/core/cameleon";
+import { bandeauFermeture, fermetureLe, libelleFermeture } from "@/core/cameleon";
 import { parseOrgConfig } from "@/core/org";
 import { MOTIFS_DECLARATION_LABELS } from "@/core/school";
 import { requireModule, organisationOrgKey } from "@/core/modules";
@@ -208,7 +208,9 @@ export async function GET(request: Request) {
       for (let t = s; t <= e2; t += 86_400_000) {
         const d = new Date(t).toISOString().slice(0, 10);
         if (d < du || d > au) continue;
-        fermeturesPeriode.set(`${r.organisationId}|${d}`, { type: r.type, label: r.label });
+        // Même normalisation que la bande du haut (libelleFermeture) :
+        // « Vacances de Noël » partout — jamais « Vacance de Noel ».
+        fermeturesPeriode.set(`${r.organisationId}|${d}`, { type: r.type, label: libelleFermeture(r.label) });
       }
     }
     // Week-ends / jours non ouverts sur la période (gris, jamais rouges « absent »).
@@ -267,7 +269,9 @@ export async function GET(request: Request) {
         jours.push({ date, entreeAt: null, sortieAt: null, declareAbsence: false, motif: null, ferme: true, fermetureLabel: f.label });
       }
     }
-    jours.sort((a, b) => (a.date < b.date ? 1 : -1));
+    // Ordre chronologique croissant : la semaine se lit du lundi au dimanche,
+    // le mois du 1er au dernier jour (haut → bas).
+    jours.sort((a, b) => (a.date < b.date ? -1 : 1));
 
     const declToday = declarationFull.get(`${e.id}|${today}`);
     const fermetureAujourdhui = fermetureByOrg.get(e.organisationId) ?? null;
