@@ -279,7 +279,15 @@ function PhotoAvatar({ photoUrl, name, size = "size-10" }: { photoUrl: string | 
   );
 }
 
-export default function SchoolDashboardClient({ userName }: { userName: string }) {
+export default function SchoolDashboardClient({
+  userName,
+  view = "dashboard",
+}: {
+  userName: string;
+  /** Vue « dashboard » : suivi opérationnel. Vue « parametres » : logo de
+   *  l'école, horaires et calendrier de fermeture (onglet sidebar). */
+  view?: "dashboard" | "parametres";
+}) {
   const router = useRouter();
   const [orgs, setOrgs] = useState<SchoolOrg[]>([]);
   const [orgId, setOrgId] = useState("");
@@ -752,6 +760,392 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
   const orgOptions = orgs.map((o) => ({ id: o.organisation.id, name: o.organisation.name }));
   const integrity = data?.integrity;
 
+  // ── Vue Paramètres (onglet sidebar) : horaires de l'école, horaires par
+  // classe, seuil de sortie autonome et calendrier des fermetures. ──
+  const sectionHoraires = (
+    <div className="space-y-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Horaires de fonctionnement de l&apos;école</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Ces horaires pilotent le mode du QR élève (fiche école pendant les cours, fiche de secours
+              avec contacts des parents après la fermeture et le délai configuré) ainsi que l&apos;heure
+              limite de détection automatique des absences.
+            </p>
+            {horairesData ? (
+              <>
+                <ul className="divide-y divide-[#E7DFD3]">
+                  {horairesData.horaires.jours.map((j) => (
+                    <li key={j.day} className="flex flex-wrap items-center gap-3 py-2.5">
+                      <span className="w-24 text-sm font-semibold">{j.label}</span>
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          checked={j.ouvert}
+                          onCheckedChange={(v) => updateJour(j.day, { ouvert: v })}
+                          aria-label={`${j.label} ouvert`}
+                        />
+                        <span className="w-14 text-xs text-muted-foreground">{j.ouvert ? "Ouvert" : "Fermé"}</span>
+                      </div>
+                      {j.ouvert ? (
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="time"
+                            value={j.ouverture}
+                            onChange={(e) => updateJour(j.day, { ouverture: e.target.value })}
+                            className="h-10 w-[130px]"
+                            aria-label={`Ouverture ${j.label}`}
+                          />
+                          <span className="text-xs text-muted-foreground">→</span>
+                          <Input
+                            type="time"
+                            value={j.fermeture}
+                            onChange={(e) => updateJour(j.day, { fermeture: e.target.value })}
+                            className="h-10 w-[130px]"
+                            aria-label={`Fermeture ${j.label}`}
+                          />
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="delai-bascule">Délai de bascule du QR (minutes)</Label>
+                    <Input
+                      id="delai-bascule"
+                      type="number"
+                      min={0}
+                      max={720}
+                      value={horairesData.horaires.delaiBasculeMin}
+                      onChange={(e) =>
+                        setHorairesData({
+                          ...horairesData,
+                          horaires: { ...horairesData.horaires, delaiBasculeMin: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="h-11"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Après la fermeture, la carte affiche encore la fiche école pendant ce délai, puis
+                      bascule en fiche de secours.
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="alerte-absence">
+                      {horairesData.horaires.alerteFixe ? "Heure fixe d'alerte absence" : "Alerte absence : début des cours + tolérance"}
+                    </Label>
+                    {horairesData.horaires.alerteFixe ? (
+                      <Input
+                        id="alerte-absence"
+                        type="time"
+                        value={`${String(horairesData.horaires.alerteHour).padStart(2, "0")}:${String(horairesData.horaires.alerteMinute).padStart(2, "0")}`}
+                        onChange={(e) => {
+                          const [h, m] = e.target.value.split(":");
+                          setHorairesData({
+                            ...horairesData,
+                            horaires: {
+                              ...horairesData.horaires,
+                              alerteHour: h === undefined ? 8 : Number(h),
+                              alerteMinute: m === undefined ? 30 : Number(m),
+                            },
+                          });
+                        }}
+                        className="h-11"
+                      />
+                    ) : (
+                      <Input
+                        id="tolerance-absence"
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={horairesData.horaires.toleranceMin}
+                        onChange={(e) =>
+                          setHorairesData({
+                            ...horairesData,
+                            horaires: { ...horairesData.horaires, toleranceMin: Number(e.target.value) || 0 },
+                          })
+                        }
+                        className="h-11"
+                        aria-label="Tolérance d'alerte absence en minutes"
+                      />
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {horairesData.horaires.alerteFixe
+                        ? "Au-delà de cette heure fixe sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée aux parents."
+                        : `Passé ce délai de tolérance (minutes après le début des cours du jour, ex. 15 à 20) sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée automatiquement aux parents et à la direction.`}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 gap-1 text-[#14532D]"
+                      onClick={() =>
+                        setHorairesData({
+                          ...horairesData,
+                          horaires: { ...horairesData.horaires, alerteFixe: !horairesData.horaires.alerteFixe },
+                        })
+                      }
+                    >
+                      {horairesData.horaires.alerteFixe
+                        ? "Suivre le début des cours + tolérance"
+                        : "Définir une heure fixe"}
+                    </Button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="contact-phone">Téléphone de l&apos;école (affiché sur le QR)</Label>
+                    <Input
+                      id="contact-phone"
+                      value={horairesData.horaires.contactPhone ?? ""}
+                      onChange={(e) =>
+                        setHorairesData({
+                          ...horairesData,
+                          horaires: { ...horairesData.horaires, contactPhone: e.target.value },
+                        })
+                      }
+                      placeholder="+221 77 135 13 54"
+                      className="h-11"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Indicatif + espaces, affiché partout : {formatPhoneSn(horairesData.horaires.contactPhone) || "exemple : +221 77 135 13 54"}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]"
+                  disabled={horairesSaving}
+                  onClick={() => void saveHoraires()}
+                >
+                  <Save className="size-4" aria-hidden="true" />
+                  {horairesSaving ? "Enregistrement…" : "Enregistrer les horaires"}
+                </Button>
+              </>
+            ) : (
+              <div className="h-24 animate-pulse rounded-xl bg-[#F5F0E8]" />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Horaires spécifiques par classe (optionnel)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Exemple : une classe de maternelle qui finit plus tôt. Ses horaires remplacent ceux de
+              l&apos;école pour le QR de ses élèves.
+            </p>
+            {horairesData ? (
+              horairesData.classes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Aucune classe créée — créez vos classes depuis l&apos;écran Élèves.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#E7DFD3]">
+                  {horairesData.classes.map((c) => {
+                    const st = classeHorairesState[c.id] ?? { enabled: false, ouverture: "08:00", fermeture: "17:00" };
+                    return (
+                      <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                        <span className="w-32 text-sm font-semibold">{c.name}</span>
+                        <div className="flex items-center gap-2">
+                          <Switch
+                            checked={st.enabled}
+                            onCheckedChange={(v) =>
+                              setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, enabled: v } })
+                            }
+                            aria-label={`Horaires spécifiques ${c.name}`}
+                          />
+                          <span className="text-xs text-muted-foreground">Horaires spécifiques</span>
+                        </div>
+                        {st.enabled ? (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="time"
+                              value={st.ouverture}
+                              onChange={(e) =>
+                                setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, ouverture: e.target.value } })
+                              }
+                              className="h-10 w-[130px]"
+                              aria-label={`Ouverture ${c.name}`}
+                            />
+                            <span className="text-xs text-muted-foreground">→</span>
+                            <Input
+                              type="time"
+                              value={st.fermeture}
+                              onChange={(e) =>
+                                setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, fermeture: e.target.value } })
+                              }
+                              className="h-10 w-[130px]"
+                              aria-label={`Fermeture ${c.name}`}
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">suit les horaires de l&apos;école</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : null}
+
+            {/* Seuil de sortie autonome (âge minimal) */}
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border p-3">
+              <div>
+                <Label htmlFor="seuil-sortie" className="text-xs">Sortie autonome — âge minimal (ans)</Label>
+                <Input
+                  id="seuil-sortie"
+                  type="number"
+                  min={1}
+                  max={25}
+                  value={seuilSortie}
+                  onChange={(e) => setSeuilSortie(Number(e.target.value) || 15)}
+                  className="h-10 w-28"
+                />
+              </div>
+              <Button variant="outline" className="h-10" onClick={() => void saveSeuilSortie()}>
+                <Save className="size-4" aria-hidden="true" />
+                Enregistrer le seuil
+              </Button>
+              <p className="max-w-md text-xs text-muted-foreground">
+                L&apos;interrupteur « sortie autonome » n&apos;apparaît chez les parents QUE pour les élèves de cet âge
+                minimum — pas d&apos;interrupteur de sortie seule pour un élève de primaire.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Calendrier des jours de fermeture (propre à l'école) ── */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Calendrier des jours de fermeture</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Jours fériés du Sénégal préchargés, fêtes religieuses à date variable (ajustables), vacances
+              scolaires et fermetures exceptionnelles. Un jour fermé : aucune alerte non-arrivée, aucun absent
+              comptabilisé, pas de cantine facturée, pas de bus — bandeau affiché des deux côtés et notification
+              aux parents la veille (immédiate pour une fermeture exceptionnelle).
+            </p>
+
+            {fetesAConfirmer.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3 text-sm text-[#D97706]">
+                <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
+                <span className="font-semibold">
+                  Confirmez les dates de {fetesAConfirmer.join(" et de ")}
+                </span>
+                {fetesAConfirmer.map((f) => (
+                  <Button
+                    key={f}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    onClick={() => {
+                      setFermType("RELIGIEUX");
+                      setFermLabel(f);
+                    }}
+                  >
+                    Saisir {f}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" className="h-9 gap-1" onClick={() => void prechargerFeries()}>
+                <CalendarClock className="size-3.5" aria-hidden="true" />
+                Précharger les fériés du Sénégal
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                1er janvier · 4 avril · 1er mai · 15 août · 1er novembre · 25 décembre
+              </span>
+            </div>
+
+            <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Type</Label>
+                <Select value={fermType} onValueChange={(v) => setFermType(v as typeof fermType)}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="RELIGIEUX">Fête religieuse (Korité, Tabaski, Tamkharit, Maouloud, Magal de Touba…)</SelectItem>
+                    <SelectItem value="VACANCES">Vacances scolaires (du… au…)</SelectItem>
+                    <SelectItem value="EXCEPTIONNEL">Fermeture exceptionnelle (grève, intempéries, événement)</SelectItem>
+                    <SelectItem value="FERIE">Jour férié</SelectItem>
+                  </SelectContent>
+                </Select>
+                {fermType === "RELIGIEUX" && fetesProposees.length > 0 ? (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {fetesProposees.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setFermLabel(f)}
+                        className="rounded-full border border-[#E7DFD3] px-2 py-0.5 text-[11px] font-semibold text-[#78716C] hover:border-[#14532D] hover:text-[#14532D]"
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Libellé</Label>
+                <Input value={fermLabel} onChange={(e) => setFermLabel(e.target.value)} placeholder="Ex : Tabaski, Vacances de Noël…" className="h-10" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Du</Label>
+                <Input type="date" value={fermDu} onChange={(e) => setFermDu(e.target.value)} className="h-10" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Au {fermType === "FERIE" ? "(jour unique)" : ""}</Label>
+                <Input type="date" value={fermType === "FERIE" ? fermDu : fermAu} onChange={(e) => (fermType === "FERIE" ? setFermDu(e.target.value) : setFermAu(e.target.value))} disabled={fermType === "FERIE"} className="h-10" />
+              </div>
+              <div className="sm:col-span-2">
+                <Button className="h-10 bg-[#14532D] text-white hover:bg-[#0F3D22]" disabled={fermSaving} onClick={() => void ajouterFermeture()}>
+                  {fermSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                  Ajouter au calendrier
+                </Button>
+              </div>
+            </div>
+
+            {fermetures.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Aucun jour de fermeture enregistré — l&apos;école est ouverte selon ses horaires habituels.</p>
+            ) : (
+              <ul className="divide-y divide-[#E7DFD3]">
+                {fermetures.map((f) => (
+                  <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold">
+                        {f.label}
+                        <Badge className={cn(
+                          "ml-2 text-[10px]",
+                          f.type === "EXCEPTIONNEL" ? "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]" :
+                          f.type === "VACANCES" ? "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]" :
+                          f.type === "RELIGIEUX" ? "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]" :
+                          "border-[#D97706] bg-[#FEF3C7] text-[#D97706]"
+                        )}>{f.typeLabel}</Badge>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {f.startDate === f.endDate ? f.startDate : `du ${f.startDate} au ${f.endDate}`}
+                      </p>
+                    </div>
+                    <Button variant="outline" size="sm" className="h-8 text-[#DC2626] hover:bg-[#FEE2E2]" onClick={() => void supprimerFermeture(f.id)}>
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      Retirer
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+    </div>
+  );
+
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* En-tête — même gabarit que le tableau de bord syndic */}
@@ -761,14 +1155,17 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <img
               src={currentOrg.organisation.logo}
               alt={`Logo ${currentOrg.organisation.name}`}
-              className="size-14 shrink-0 rounded-xl border object-cover ring-1 ring-[#E7DFD3]"
+              className="size-16 shrink-0 rounded-xl border object-cover ring-1 ring-[#E7DFD3] sm:size-20"
             />
           ) : null}
           <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold tracking-tight">Tableau de bord</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">
+              {view === "parametres" ? "Paramètres" : "Tableau de bord"}
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.
-              {currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}
+              {view === "parametres"
+                ? `${currentOrg?.organisation.name ?? "Votre école"} — logo, horaires et calendrier de fermeture.`
+                : `${currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.${currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}`}
             </p>
           </div>
         </div>
@@ -804,6 +1201,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
 
       {/* Compteurs — cartes statistiques type syndic. École fermée : AUCUN
           élève n'est « absent » — les compteurs affichent « École fermée ». */}
+      {view === "dashboard" ? (
       <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-[#F5F0E8] text-[#1C1917]" />
         <StatCard
@@ -811,14 +1209,15 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           value={data?.compteurs.presents ?? "—"}
           icon={BadgeCheck}
           accent="bg-[#DCFCE7] text-[#14532D]"
-                  />
+          valueClass="text-[#14532D]"
+        />
         {data?.compteurs.ecoleFermee ? (
           <StatCard
             label={data.compteurs.fermetureTypeLabel ?? "École fermée"}
             value={data.compteurs.fermetureLabel ?? "Fermée"}
             icon={CalendarClock}
             accent="bg-[#F5F0E8] text-[#78716C]"
-            valueClass="text-base font-semibold"
+            valueClass="text-base font-semibold text-[#78716C]"
           />
         ) : (
           <StatCard
@@ -826,20 +1225,32 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             value={data?.compteurs.absents ?? "—"}
             icon={UserX}
             accent="bg-[#FEE2E2] text-[#DC2626]"
-                      />
+            valueClass="text-[#DC2626]"
+          />
         )}
-        <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-[#FEF3C7] text-[#D97706]" />
+        <StatCard
+          label="Sortis"
+          value={data?.compteurs.sortis ?? "—"}
+          icon={LogOut}
+          accent="bg-[#FEF3C7] text-[#D97706]"
+          valueClass="text-[#D97706]"
+        />
         <StatCard
           label="Alertes non-arrivée"
           value={data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)}
           icon={Siren}
           accent="bg-[#FEE2E2] text-[#DC2626]"
-          valueClass={cn((data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0 && "text-[#78716C]")}
+          valueClass={cn(
+            (data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0
+              ? "text-[#78716C]"
+              : "text-[#DC2626]"
+          )}
         />
       </section>
+      ) : null}
 
       {/* Bandeau fermeture : même source que la PWA parent */}
-      {data?.bandeau ? (
+      {view === "dashboard" && data?.bandeau ? (
         <div className={cn(
           "rounded-xl border p-3 text-sm font-semibold",
           data.bandeau.quand === "AUJOURDHUI" ? "border-[#D97706] bg-[#FEF3C7] text-[#D97706]" : "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]"
@@ -852,6 +1263,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         </div>
       ) : null}
 
+      {view === "dashboard" ? (
       <div className="flex items-center justify-between gap-2 rounded-xl border p-3">
         <p className="text-xs text-muted-foreground">
           Journal unifié horodaté serveur — {integrity?.total ?? 0} ligne{integrity?.total === 1 ? "" : "s"}
@@ -870,33 +1282,28 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           )
         ) : null}
       </div>
+      ) : null}
 
       {/* Onglet PARAMÈTRES — regroupe les 7 écrans du directeur :
           Temps réel · Déclarations · Alertes · Journal · Rapports · Messagerie ·
           Horaires — plus le logo de l'école (visible sur le scanner, les
           dashboards et la carte QR). */}
-      <Tabs defaultValue="parametres">
-        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3">
-          <TabsTrigger value="parametres" className="gap-1.5">
-            <Settings className="size-4" aria-hidden="true" />
-            Paramètres
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="parametres" className="mt-4">
-          {isDirecteur && orgId ? (
-            <div className="mb-4">
-              <OrgLogoCard
-                orgId={orgId}
-                initialLogo={currentOrg?.organisation.logo ?? null}
-                label="Logo de l'école"
-                hint="Affiché sur le scanner vigile, le dashboard école, l'espace parent et la carte QR publique."
-              />
-            </div>
+      {view === "parametres" ? (
+        <div className="space-y-4">
+          {orgId ? (
+            <OrgLogoCard
+              orgId={orgId}
+              initialLogo={currentOrg?.organisation.logo ?? null}
+              label="Logo de l'école"
+              hint="Affiché sur le scanner vigile, le dashboard école, l'espace parent et la carte QR publique."
+            />
           ) : null}
-
+          {sectionHoraires}
+        </div>
+      ) : (
+        <>
           <Tabs defaultValue="temps">
-        <TabsList className={cn("grid w-full grid-cols-4", isDirecteur ? "sm:grid-cols-7" : "sm:grid-cols-6")}>
+        <TabsList className="grid w-full grid-cols-3 sm:grid-cols-6">
           <TabsTrigger value="temps" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
             Temps réel
@@ -927,12 +1334,6 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <Mic className="size-4" aria-hidden="true" />
             Messagerie
           </TabsTrigger>
-          {isDirecteur ? (
-            <TabsTrigger value="horaires" className="gap-1.5">
-              <CalendarClock className="size-4" aria-hidden="true" />
-              Horaires
-            </TabsTrigger>
-          ) : null}
         </TabsList>
 
         {/* Boîte de réception des déclarations parentales */}
@@ -1510,394 +1911,11 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           </Card>
         </TabsContent>
 
-        {/* Emplois du temps (directeur) */}
-        {isDirecteur ? (
-          <TabsContent value="horaires" className="mt-4 space-y-4">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Horaires de fonctionnement de l&apos;école</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  Ces horaires pilotent le mode du QR élève (fiche école pendant les cours, fiche de secours
-                  avec contacts des parents après la fermeture et le délai configuré) ainsi que l&apos;heure
-                  limite de détection automatique des absences.
-                </p>
-                {horairesData ? (
-                  <>
-                    <ul className="divide-y divide-[#E7DFD3]">
-                      {horairesData.horaires.jours.map((j) => (
-                        <li key={j.day} className="flex flex-wrap items-center gap-3 py-2.5">
-                          <span className="w-24 text-sm font-semibold">{j.label}</span>
-                          <div className="flex items-center gap-2">
-                            <Switch
-                              checked={j.ouvert}
-                              onCheckedChange={(v) => updateJour(j.day, { ouvert: v })}
-                              aria-label={`${j.label} ouvert`}
-                            />
-                            <span className="w-14 text-xs text-muted-foreground">{j.ouvert ? "Ouvert" : "Fermé"}</span>
-                          </div>
-                          {j.ouvert ? (
-                            <div className="flex items-center gap-2">
-                              <Input
-                                type="time"
-                                value={j.ouverture}
-                                onChange={(e) => updateJour(j.day, { ouverture: e.target.value })}
-                                className="h-10 w-[130px]"
-                                aria-label={`Ouverture ${j.label}`}
-                              />
-                              <span className="text-xs text-muted-foreground">→</span>
-                              <Input
-                                type="time"
-                                value={j.fermeture}
-                                onChange={(e) => updateJour(j.day, { fermeture: e.target.value })}
-                                className="h-10 w-[130px]"
-                                aria-label={`Fermeture ${j.label}`}
-                              />
-                            </div>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="delai-bascule">Délai de bascule du QR (minutes)</Label>
-                        <Input
-                          id="delai-bascule"
-                          type="number"
-                          min={0}
-                          max={720}
-                          value={horairesData.horaires.delaiBasculeMin}
-                          onChange={(e) =>
-                            setHorairesData({
-                              ...horairesData,
-                              horaires: { ...horairesData.horaires, delaiBasculeMin: Number(e.target.value) || 0 },
-                            })
-                          }
-                          className="h-11"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          Après la fermeture, la carte affiche encore la fiche école pendant ce délai, puis
-                          bascule en fiche de secours.
-                        </p>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="alerte-absence">
-                          {horairesData.horaires.alerteFixe ? "Heure fixe d'alerte absence" : "Alerte absence : début des cours + tolérance"}
-                        </Label>
-                        {horairesData.horaires.alerteFixe ? (
-                          <Input
-                            id="alerte-absence"
-                            type="time"
-                            value={`${String(horairesData.horaires.alerteHour).padStart(2, "0")}:${String(horairesData.horaires.alerteMinute).padStart(2, "0")}`}
-                            onChange={(e) => {
-                              const [h, m] = e.target.value.split(":");
-                              setHorairesData({
-                                ...horairesData,
-                                horaires: {
-                                  ...horairesData.horaires,
-                                  alerteHour: h === undefined ? 8 : Number(h),
-                                  alerteMinute: m === undefined ? 30 : Number(m),
-                                },
-                              });
-                            }}
-                            className="h-11"
-                          />
-                        ) : (
-                          <Input
-                            id="tolerance-absence"
-                            type="number"
-                            min={0}
-                            max={120}
-                            value={horairesData.horaires.toleranceMin}
-                            onChange={(e) =>
-                              setHorairesData({
-                                ...horairesData,
-                                horaires: { ...horairesData.horaires, toleranceMin: Number(e.target.value) || 0 },
-                              })
-                            }
-                            className="h-11"
-                            aria-label="Tolérance d'alerte absence en minutes"
-                          />
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                          {horairesData.horaires.alerteFixe
-                            ? "Au-delà de cette heure fixe sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée aux parents."
-                            : `Passé ce délai de tolérance (minutes après le début des cours du jour, ex. 15 à 20) sans scan d'arrivée ni justificatif, une alerte « enfant non arrivé » est envoyée automatiquement aux parents et à la direction.`}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-8 gap-1 text-[#14532D]"
-                          onClick={() =>
-                            setHorairesData({
-                              ...horairesData,
-                              horaires: { ...horairesData.horaires, alerteFixe: !horairesData.horaires.alerteFixe },
-                            })
-                          }
-                        >
-                          {horairesData.horaires.alerteFixe
-                            ? "Suivre le début des cours + tolérance"
-                            : "Définir une heure fixe"}
-                        </Button>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="contact-phone">Téléphone de l&apos;école (affiché sur le QR)</Label>
-                        <Input
-                          id="contact-phone"
-                          value={horairesData.horaires.contactPhone ?? ""}
-                          onChange={(e) =>
-                            setHorairesData({
-                              ...horairesData,
-                              horaires: { ...horairesData.horaires, contactPhone: e.target.value },
-                            })
-                          }
-                          placeholder="+221 77 135 13 54"
-                          className="h-11"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          Indicatif + espaces, affiché partout : {formatPhoneSn(horairesData.horaires.contactPhone) || "exemple : +221 77 135 13 54"}
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]"
-                      disabled={horairesSaving}
-                      onClick={() => void saveHoraires()}
-                    >
-                      <Save className="size-4" aria-hidden="true" />
-                      {horairesSaving ? "Enregistrement…" : "Enregistrer les horaires"}
-                    </Button>
-                  </>
-                ) : (
-                  <div className="h-24 animate-pulse rounded-xl bg-[#F5F0E8]" />
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Horaires spécifiques par classe (optionnel)</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Exemple : une classe de maternelle qui finit plus tôt. Ses horaires remplacent ceux de
-                  l&apos;école pour le QR de ses élèves.
-                </p>
-                {horairesData ? (
-                  horairesData.classes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      Aucune classe créée — créez vos classes depuis l&apos;écran Élèves.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-[#E7DFD3]">
-                      {horairesData.classes.map((c) => {
-                        const st = classeHorairesState[c.id] ?? { enabled: false, ouverture: "08:00", fermeture: "17:00" };
-                        return (
-                          <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                            <span className="w-32 text-sm font-semibold">{c.name}</span>
-                            <div className="flex items-center gap-2">
-                              <Switch
-                                checked={st.enabled}
-                                onCheckedChange={(v) =>
-                                  setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, enabled: v } })
-                                }
-                                aria-label={`Horaires spécifiques ${c.name}`}
-                              />
-                              <span className="text-xs text-muted-foreground">Horaires spécifiques</span>
-                            </div>
-                            {st.enabled ? (
-                              <div className="flex items-center gap-2">
-                                <Input
-                                  type="time"
-                                  value={st.ouverture}
-                                  onChange={(e) =>
-                                    setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, ouverture: e.target.value } })
-                                  }
-                                  className="h-10 w-[130px]"
-                                  aria-label={`Ouverture ${c.name}`}
-                                />
-                                <span className="text-xs text-muted-foreground">→</span>
-                                <Input
-                                  type="time"
-                                  value={st.fermeture}
-                                  onChange={(e) =>
-                                    setClasseHorairesState({ ...classeHorairesState, [c.id]: { ...st, fermeture: e.target.value } })
-                                  }
-                                  className="h-10 w-[130px]"
-                                  aria-label={`Fermeture ${c.name}`}
-                                />
-                              </div>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">suit les horaires de l&apos;école</span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )
-                ) : null}
-
-                {/* Seuil de sortie autonome (âge minimal) */}
-                <div className="flex flex-wrap items-end gap-3 rounded-xl border p-3">
-                  <div>
-                    <Label htmlFor="seuil-sortie" className="text-xs">Sortie autonome — âge minimal (ans)</Label>
-                    <Input
-                      id="seuil-sortie"
-                      type="number"
-                      min={1}
-                      max={25}
-                      value={seuilSortie}
-                      onChange={(e) => setSeuilSortie(Number(e.target.value) || 15)}
-                      className="h-10 w-28"
-                    />
-                  </div>
-                  <Button variant="outline" className="h-10" onClick={() => void saveSeuilSortie()}>
-                    <Save className="size-4" aria-hidden="true" />
-                    Enregistrer le seuil
-                  </Button>
-                  <p className="max-w-md text-xs text-muted-foreground">
-                    L&apos;interrupteur « sortie autonome » n&apos;apparaît chez les parents QUE pour les élèves de cet âge
-                    minimum — pas d&apos;interrupteur de sortie seule pour un élève de primaire.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* ── Calendrier des jours de fermeture (propre à l'école) ── */}
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Calendrier des jours de fermeture</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  Jours fériés du Sénégal préchargés, fêtes religieuses à date variable (ajustables), vacances
-                  scolaires et fermetures exceptionnelles. Un jour fermé : aucune alerte non-arrivée, aucun absent
-                  comptabilisé, pas de cantine facturée, pas de bus — bandeau affiché des deux côtés et notification
-                  aux parents la veille (immédiate pour une fermeture exceptionnelle).
-                </p>
-
-                {fetesAConfirmer.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3 text-sm text-[#D97706]">
-                    <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="font-semibold">
-                      Confirmez les dates de {fetesAConfirmer.join(" et de ")}
-                    </span>
-                    {fetesAConfirmer.map((f) => (
-                      <Button
-                        key={f}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8"
-                        onClick={() => {
-                          setFermType("RELIGIEUX");
-                          setFermLabel(f);
-                        }}
-                      >
-                        Saisir {f}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" className="h-9 gap-1" onClick={() => void prechargerFeries()}>
-                    <CalendarClock className="size-3.5" aria-hidden="true" />
-                    Précharger les fériés du Sénégal
-                  </Button>
-                  <span className="text-xs text-muted-foreground">
-                    1er janvier · 4 avril · 1er mai · 15 août · 1er novembre · 25 décembre
-                  </span>
-                </div>
-
-                <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Type</Label>
-                    <Select value={fermType} onValueChange={(v) => setFermType(v as typeof fermType)}>
-                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="RELIGIEUX">Fête religieuse (Korité, Tabaski, Tamkharit, Maouloud, Magal de Touba…)</SelectItem>
-                        <SelectItem value="VACANCES">Vacances scolaires (du… au…)</SelectItem>
-                        <SelectItem value="EXCEPTIONNEL">Fermeture exceptionnelle (grève, intempéries, événement)</SelectItem>
-                        <SelectItem value="FERIE">Jour férié</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {fermType === "RELIGIEUX" && fetesProposees.length > 0 ? (
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {fetesProposees.map((f) => (
-                          <button
-                            key={f}
-                            type="button"
-                            onClick={() => setFermLabel(f)}
-                            className="rounded-full border border-[#E7DFD3] px-2 py-0.5 text-[11px] font-semibold text-[#78716C] hover:border-[#14532D] hover:text-[#14532D]"
-                          >
-                            {f}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Libellé</Label>
-                    <Input value={fermLabel} onChange={(e) => setFermLabel(e.target.value)} placeholder="Ex : Tabaski, Vacances de Noël…" className="h-10" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Du</Label>
-                    <Input type="date" value={fermDu} onChange={(e) => setFermDu(e.target.value)} className="h-10" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Au {fermType === "FERIE" ? "(jour unique)" : ""}</Label>
-                    <Input type="date" value={fermType === "FERIE" ? fermDu : fermAu} onChange={(e) => (fermType === "FERIE" ? setFermDu(e.target.value) : setFermAu(e.target.value))} disabled={fermType === "FERIE"} className="h-10" />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Button className="h-10 bg-[#14532D] text-white hover:bg-[#0F3D22]" disabled={fermSaving} onClick={() => void ajouterFermeture()}>
-                      {fermSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
-                      Ajouter au calendrier
-                    </Button>
-                  </div>
-                </div>
-
-                {fermetures.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Aucun jour de fermeture enregistré — l&apos;école est ouverte selon ses horaires habituels.</p>
-                ) : (
-                  <ul className="divide-y divide-[#E7DFD3]">
-                    {fermetures.map((f) => (
-                      <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold">
-                            {f.label}
-                            <Badge className={cn(
-                              "ml-2 text-[10px]",
-                              f.type === "EXCEPTIONNEL" ? "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]" :
-                              f.type === "VACANCES" ? "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]" :
-                              f.type === "RELIGIEUX" ? "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]" :
-                              "border-[#D97706] bg-[#FEF3C7] text-[#D97706]"
-                            )}>{f.typeLabel}</Badge>
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {f.startDate === f.endDate ? f.startDate : `du ${f.startDate} au ${f.endDate}`}
-                          </p>
-                        </div>
-                        <Button variant="outline" size="sm" className="h-8 text-[#DC2626] hover:bg-[#FEE2E2]" onClick={() => void supprimerFermeture(f.id)}>
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                          Retirer
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        ) : null}
           </Tabs>
-        </TabsContent>
-      </Tabs>
+        </>
+      )}
 
-      {!integrity?.intact && integrity ? (
+      {view === "dashboard" && !integrity?.intact && integrity ? (
         <div className="flex items-start gap-2 rounded-xl border border-[#DC2626] bg-[#FEE2E2] p-4 text-sm text-[#DC2626]">
           <ShieldX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>

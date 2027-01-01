@@ -12,6 +12,7 @@ import {
   ReceiptText,
   ScanLine,
   ScrollText,
+  Settings,
   Store,
   UserCog,
   Utensils,
@@ -27,13 +28,14 @@ type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean;
 
 const SCHOOL_NAV: NavItem[] = [
   { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true, roles: ["DIRECTEUR"] },
-  { href: "/school/eleves", label: "Élèves & classes", icon: Users, roles: ["DIRECTEUR"] },
   { href: "/school/annonces", label: "Annonces", icon: Megaphone, roles: ["DIRECTEUR"] },
+  { href: "/school/eleves", label: "Élèves & classes", icon: Users, roles: ["DIRECTEUR"] },
   { href: "/school/comptes", label: "Comptes", icon: UserCog, roles: ["DIRECTEUR"] },
   { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"], roles: ["DIRECTEUR"] },
   { href: "/school/enseignant", label: "Ma classe", icon: BookOpen, roles: ["ENSEIGNANT"] },
   { href: "/school/vigile", label: "Scanner (vigile)", icon: ScanLine, roles: ["DIRECTEUR", "GARDIEN", "ENSEIGNANT"] },
   { href: "/school/logs", label: "Logs", icon: ScrollText, roles: ["DIRECTEUR"] },
+  { href: "/school/parametres", label: "Paramètres", icon: Settings, roles: ["DIRECTEUR"] },
 ];
 
 const BUSINESS_NAV: NavItem[] = [
@@ -99,8 +101,8 @@ export function ProShell({
     return moduleStates[item.moduleKey] !== false;
   });
 
-  // Thème école : palette unique premium (vert bouteille + crème), pas de
-  // mode sombre pour l'instant — le logo et la bascule de thème s'adaptent.
+  // Thème école : palette premium (vert bouteille + crème) avec sidebar vert
+  // foncé comme la page d'accueil — logo clair et mode sombre disponibles.
   const isSchool = product === "school";
 
   return (
@@ -109,16 +111,14 @@ export function ProShell({
       <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground lg:hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           <Link href="/" aria-label="SmartOne — accueil">
-            <SmartOneLogo dark={!isSchool} className="scale-90 origin-left" />
+            <SmartOneLogo dark className="scale-90 origin-left" />
           </Link>
           <div className="flex items-center gap-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
               <ProductIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {conf.badge}
             </span>
-            {isSchool ? null : (
-              <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
-            )}
+            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
             <LogoutIconButton redirectTo={product === "school" ? "/selection-espace" : "/login"} className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
@@ -150,11 +150,11 @@ export function ProShell({
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
         <div className="px-4 pb-4 pt-6">
           <Link href="/" aria-label="SmartOne — accueil">
-            <SmartOneLogo dark={!isSchool} />
+            <SmartOneLogo dark />
           </Link>
           {orgLogo ? (
-            <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-sidebar-accent px-3 py-2">
-              <img src={orgLogo} alt={`Logo ${orgName ?? conf.label}`} className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-white/30" />
+            <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-sidebar-accent px-3 py-2.5">
+              <img src={orgLogo} alt={`Logo ${orgName ?? conf.label}`} className="size-12 shrink-0 rounded-lg object-cover ring-1 ring-white/30" />
               <div className="min-w-0">
                 <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">{conf.badge}</p>
                 <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{orgName ?? conf.label}</p>
@@ -190,19 +190,19 @@ export function ProShell({
           })}
         </nav>
         <div className="space-y-1 border-t border-sidebar-border px-3 py-4">
+          <div className="flex items-center justify-between gap-2 px-1 pb-1">
+            <span className="text-xs font-medium text-sidebar-foreground/60">Mode sombre</span>
+            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+          </div>
           {isSchool ? null : (
-            <div className="flex items-center justify-between gap-2 px-1 pb-1">
-              <span className="text-xs font-medium text-sidebar-foreground/60">Thème</span>
-              <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
-            </div>
+            <Link
+              href="/"
+              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            >
+              <Home className="h-4.5 w-4.5" />
+              Retour au site
+            </Link>
           )}
-          <Link
-            href="/"
-            className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          >
-            <Home className="h-4.5 w-4.5" />
-            Retour au site
-          </Link>
           <p className="truncate px-3 pt-2 text-xs text-sidebar-foreground/50">Connecté : {userName}</p>
           <LogoutButton redirectTo={product === "school" ? "/selection-espace" : "/login"} className="mt-1" />
         </div>

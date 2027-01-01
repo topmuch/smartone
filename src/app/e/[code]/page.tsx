@@ -78,7 +78,7 @@ export default async function CartePubliquePage({
   const primary = data.org.themePrimary || "#14532D";
 
   return (
-    <div className="theme-ecole flex min-h-screen flex-col" style={{ backgroundColor: "#FAF6EF" }}>
+    <div className="theme-ecole flex min-h-screen flex-col">
       <main className="mx-auto w-full max-w-md flex-1 px-4 py-6">
         {/* Bandeau école — initiales correctes (ex : EM pour École Mermoz) */}
         <div className="rounded-2xl p-4 text-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]" style={{ backgroundColor: primary }} role="banner">
