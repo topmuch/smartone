@@ -20,6 +20,7 @@ import {
   Link2,
   Loader2,
   MapPin,
+  Megaphone,
   Mic,
   MicOff,
   Play,
@@ -32,6 +33,7 @@ import {
   Trash2,
   Utensils,
   Volume2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -163,6 +165,21 @@ type BandeauFermeture = {
   quand: "AUJOURDHUI" | "DEMAIN" | "A_VENIR";
 };
 
+/** Annonce de l'école (texte / image / vocale) affichée automatiquement sur
+ *  le tableau de bord des parents à leur connexion. */
+type AnnonceDto = {
+  id: string;
+  type: "TEXTE" | "IMAGE" | "VOCALE";
+  titre: string;
+  texte: string | null;
+  imageUrl: string | null;
+  audioUrl: string | null;
+  durationSec: number | null;
+  syntheseVocale: boolean;
+  createdByName: string;
+  createdAt: string;
+};
+
 type EtapeFrise = { key: string; label: string; heure: string | null; iso: string | null; horsHoraires?: boolean };
 
 type OuEstDto = {
@@ -218,26 +235,26 @@ function etatCarteEnfant(enfant: EnfantDto): { label: string; className: string 
   if (t.statut === "FERME") {
     return {
       label: `École fermée — ${t.fermetureLabel ?? "vacances"} : pas de classe aujourd'hui, aucune absence comptée`,
-      className: "border-stone-200 bg-stone-50 text-stone-700",
+      className: "border-[#E7DFD3] bg-[#F5F0E8] text-[#1C1917]",
     };
   }
   if (t.statut === "SORTI") {
     return {
       label: `Rentrée : sorti${enfant.sexe === "F" ? "e" : ""} de l'école à ${formatHeureDakar(t.sortieAt ?? t.entreeAt ?? "")}`,
-      className: "border-stone-200 bg-stone-50 text-stone-800",
+      className: "border-[#E7DFD3] bg-[#F5F0E8] text-[#1C1917]",
     };
   }
   if (t.statut === "PRESENT") {
-    return { label: `Présente : arrivé${enfant.sexe === "F" ? "e" : ""} à ${formatHeureDakar(t.entreeAt ?? "")}`, className: "border-emerald-200 bg-emerald-50 text-emerald-900" };
+    return { label: `Présente : arrivé${enfant.sexe === "F" ? "e" : ""} à ${formatHeureDakar(t.entreeAt ?? "")}`, className: "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]" };
   }
   if (t.declareAbsence) {
     const heure = t.declaration ? formatHeureDakar(t.declaration.createdAt) : "";
     return {
       label: `Absent${enfant.sexe === "F" ? "e" : ""} excusé${heure ? ` — déclarée à ${heure}` : ""}${t.motifAbsence ? ` — ${t.motifAbsence}` : ""}`,
-      className: "border-amber-200 bg-amber-50 text-amber-900",
+      className: "border-[#D97706] bg-[#FEF3C7] text-[#D97706]",
     };
   }
-  return { label: "Pas encore arrivé à l'école", className: "border-red-200 bg-red-50 text-red-800" };
+  return { label: "Pas encore arrivé à l'école", className: "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]" };
 }
 
 export default function ParentClient({ userName, moduleStates }: { userName: string; moduleStates?: Record<string, boolean> }) {
@@ -260,6 +277,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   const [selectedEleveId, setSelectedEleveId] = useState("");
   const [loading, setLoading] = useState(true);
   const [bandeau, setBandeau] = useState<BandeauFermeture | null>(null);
+
+  // ── Annonces de l'école : affichées automatiquement à la connexion ──
+  const [annonces, setAnnonces] = useState<AnnonceDto[]>([]);
+  const [annoncesFermees, setAnnoncesFermees] = useState<string[]>([]);
+  const [annonceEnLecture, setAnnonceEnLecture] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<MessageVocal[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
@@ -390,6 +412,66 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       // best-effort
     }
   }, [orgId]);
+
+  // ── Annonces de l'école : chargées une fois à l'ouverture du dashboard.
+  //    Fermeture mémorisée localement (par annonce) — une annonce vue n'est
+  //    pas re-affichée à chaque changement d'onglet.
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("smartone-annonces-fermees") ?? "[]") as unknown;
+      if (Array.isArray(stored)) setAnnoncesFermees(stored.filter((v): v is string => typeof v === "string"));
+    } catch {
+      // pas de préférence enregistrée
+    }
+    (async () => {
+      try {
+        const res = await fetch("/api/parent/annonces");
+        if (res.ok) {
+          const json = (await res.json()) as { annonces: AnnonceDto[] };
+          setAnnonces(json.annonces ?? []);
+        }
+      } catch {
+        // best-effort : l'annonce n'est pas bloquante
+      }
+    })();
+  }, []);
+
+  function fermerAnnonce(id: string) {
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+    setAnnonceEnLecture(null);
+    setAnnoncesFermees((prev) => {
+      const next = [...prev, id];
+      try {
+        localStorage.setItem("smartone-annonces-fermees", JSON.stringify(next));
+      } catch {
+        // stockage indisponible : la fermeture reste valable pour la session
+      }
+      return next;
+    });
+  }
+
+  /** Synthèse vocale : lit l'annonce à voix haute sur l'appareil du parent
+   *  (texte envoyé par le directeur, lu sans fichier audio). */
+  function lireAnnonceVocale(a: AnnonceDto) {
+    if (typeof window === "undefined" || !window.speechSynthesis) {
+      toast.error("La lecture vocale n'est pas disponible sur cet appareil.");
+      return;
+    }
+    if (annonceEnLecture === a.id) {
+      window.speechSynthesis.cancel();
+      setAnnonceEnLecture(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(`${a.titre}. ${a.texte ?? ""}`);
+    utterance.lang = "fr-FR";
+    utterance.rate = 1;
+    const done = () => setAnnonceEnLecture(null);
+    utterance.onend = done;
+    utterance.onerror = done;
+    setAnnonceEnLecture(a.id);
+    window.speechSynthesis.speak(utterance);
+  }
 
   const loadMessages = useCallback(async () => {
     if (!orgId) return;
@@ -959,19 +1041,19 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   }).format(new Date());
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="theme-ecole mx-auto min-h-screen max-w-2xl space-y-4 px-4 py-4 sm:px-0 sm:py-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           {orgActuelle?.organisation.logo ? (
             <img
               src={orgActuelle.organisation.logo}
               alt={`Logo ${orgActuelle.organisation.name}`}
-              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-[#E7DFD3]"
             />
           ) : null}
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-              <School className="h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+              <School className="h-6 w-6 shrink-0 text-[#14532D]" aria-hidden="true" />
               Espace parent
             </h1>
             <p className="mt-1 text-sm capitalize text-muted-foreground">{todayLabel}</p>
@@ -992,12 +1074,12 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               </SelectContent>
             </Select>
           ) : (
-            <p className="text-sm font-medium text-stone-600">{orgs[0]?.organisation.name ?? ""}</p>
+            <p className="text-sm font-medium text-[#78716C]">{orgs[0]?.organisation.name ?? ""}</p>
           )}
           <LogoutIconButton
             label="Se déconnecter de l'espace parent"
             redirectTo="/selection-espace"
-            className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
+            className="border border-[#E7DFD3] text-[#78716C] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
           />
         </div>
       </div>
@@ -1007,13 +1089,93 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       {bandeau ? (
         <div className={cn(
           "rounded-xl border p-3 text-sm font-semibold",
-          bandeau.quand === "AUJOURDHUI" ? "border-amber-300 bg-amber-100 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900"
+          bandeau.quand === "AUJOURDHUI" ? "border-[#D97706] bg-[#FEF3C7] text-[#D97706]" : "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]"
         )}>
           {bandeau.quand === "AUJOURDHUI"
             ? `École fermée : ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}), aucune absence comptée.`
             : bandeau.quand === "DEMAIN"
               ? `École fermée demain — ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}) : reprise normale le lendemain.`
               : `Prochaine fermeture : ${bandeau.label} (${dateCourte(bandeau.startDate)} au ${dateCourte(bandeau.endDate)}).`}
+        </div>
+      ) : null}
+
+      {/* Annonces de l'école (texte / image / vocale) : affichées
+          automatiquement à la connexion du parent. Fermeture mémorisée. */}
+      {annonces.filter((a) => !annoncesFermees.includes(a.id)).length > 0 ? (
+        <div className="space-y-3">
+          {annonces
+            .filter((a) => !annoncesFermees.includes(a.id))
+            .map((a) => (
+              <div
+                key={a.id}
+                className="rounded-2xl border border-[#14532D]/25 bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-[#14532D]">
+                    <Megaphone className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{a.titre}</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => fermerAnnonce(a.id)}
+                    aria-label="Fermer l'annonce"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#78716C] transition-colors hover:bg-[#F5F0E8] hover:text-[#1C1917]"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {a.type === "TEXTE" && a.texte ? (
+                  <p className="mt-2 text-sm leading-relaxed text-[#1C1917]">{a.texte}</p>
+                ) : null}
+
+                {a.type === "IMAGE" ? (
+                  <div className="mt-2 space-y-2">
+                    {a.imageUrl ? (
+                      <img
+                        src={a.imageUrl}
+                        alt={`Annonce : ${a.titre}`}
+                        className="w-full rounded-xl border border-[#E7DFD3] object-contain"
+                      />
+                    ) : null}
+                    {a.texte ? <p className="text-sm leading-relaxed text-[#1C1917]">{a.texte}</p> : null}
+                  </div>
+                ) : null}
+
+                {a.type === "VOCALE" ? (
+                  a.audioUrl ? (
+                    <audio controls preload="metadata" src={a.audioUrl} className="mt-2 h-10 w-full" />
+                  ) : (
+                    <Button
+                      type="button"
+                      className={cn(
+                        "mt-2 h-12 min-w-44 gap-2 rounded-xl px-5 text-base font-semibold",
+                        annonceEnLecture === a.id
+                          ? "bg-[#DC2626] text-white hover:bg-[#B91C1C]"
+                          : "bg-[#14532D] text-white hover:bg-[#0F3D22]"
+                      )}
+                      onClick={() => lireAnnonceVocale(a)}
+                    >
+                      {annonceEnLecture === a.id ? (
+                        <>
+                          <Square className="size-4" aria-hidden="true" />
+                          Arrêter la lecture
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="size-4" aria-hidden="true" />
+                          Écouter l&apos;annonce
+                        </>
+                      )}
+                    </Button>
+                  )
+                ) : null}
+
+                <p className="mt-2 text-xs text-[#78716C]">
+                  Annonce de l&apos;école · {a.createdByName} · {formatDateDakar(a.createdAt)}
+                </p>
+              </div>
+            ))}
         </div>
       ) : null}
 
@@ -1027,7 +1189,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               onClick={() => setSelectedEleveId(e.eleveId)}
               className={cn(
                 "flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors",
-                e.eleveId === selectedEleveId ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-foreground hover:border-emerald-600"
+                e.eleveId === selectedEleveId ? "border-[#14532D] bg-[#DCFCE7] text-[#14532D]" : "border-[#E7DFD3] bg-white text-[#78716C] hover:border-[#14532D]/50 hover:text-[#14532D]"
               )}
             >
               {e.firstName}
@@ -1047,7 +1209,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             onClick={() => setTab(o.key)}
             className={cn(
               "flex min-h-[62px] flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-[11px] font-bold leading-tight transition-colors",
-              ongletKey === o.key ? "border-emerald-700 bg-emerald-700 text-white shadow" : "border-border bg-white text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+              ongletKey === o.key
+                ? "border-[#14532D] bg-[#DCFCE7] text-[#14532D]"
+                : "border-[#E7DFD3] bg-white text-[#78716C] hover:border-[#14532D]/50 hover:text-[#14532D]"
             )}
           >
             <o.icon className="size-4" aria-hidden="true" />
@@ -1072,7 +1236,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                 onClick={() => setPeriode(p.value)}
                 className={cn(
                   "h-9 flex-1 rounded-lg text-sm font-semibold transition-colors",
-                  periode === p.value ? "bg-emerald-600 text-white" : "text-stone-600 hover:bg-stone-100"
+                  periode === p.value ? "bg-[#DCFCE7] text-[#14532D]" : "text-[#78716C] hover:bg-[#F5F0E8]"
                 )}
                 aria-pressed={periode === p.value}
               >
@@ -1087,15 +1251,15 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               {alertes
                 .filter((a) => a.statut === "OUVERTE")
                 .map((a) => (
-                  <Card key={a.id} className="border-red-300 bg-red-50">
+                  <Card key={a.id} className="border-[#DC2626] bg-[#FEE2E2]">
                     <CardContent className="space-y-3 p-4">
                       <div className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-red-600" aria-hidden="true" />
+                        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-[#DC2626]" aria-hidden="true" />
                         <div className="min-w-0">
-                          <p className="font-bold text-red-900">
+                          <p className="font-bold text-[#DC2626]">
                             Alerte : {a.firstName} {a.lastName} n&apos;est pas arrivé{a.firstName.toLowerCase().endsWith("e") && a.firstName !== "Fatou" ? "" : ""} à l&apos;école
                           </p>
-                          <p className="mt-0.5 text-xs text-red-800">
+                          <p className="mt-0.5 text-xs text-[#DC2626]">
                             {a.classeName} · déclenchée à {formatHeureDakar(a.triggeredAt)} — aucune entrée scannée ce matin et aucune absence déclarée. Merci de confirmer la situation en un clic :
                           </p>
                         </div>
@@ -1104,12 +1268,12 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         value={alerteNotes[a.id] ?? ""}
                         onChange={(e) => setAlerteNotes((prev) => ({ ...prev, [a.id]: e.target.value }))}
                         placeholder="Précision (optionnelle) : rendez-vous médical, transport en retard…"
-                        className="h-10 border-red-200 bg-white"
+                        className="h-10 border-[#DC2626] bg-white"
                         aria-label={`Précision pour ${a.firstName}`}
                       />
                       <div className="grid gap-2 sm:grid-cols-3">
                         <Button
-                          className="h-12 flex-col justify-center gap-0.5 bg-amber-500 px-1 text-white hover:bg-amber-600"
+                          className="h-12 flex-col justify-center gap-0.5 bg-[#D97706] px-1 text-white hover:bg-[#B45309]"
                           disabled={confirmingId !== null}
                           onClick={() => void confirmerAlerte(a, "MALADE")}
                         >
@@ -1117,7 +1281,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           <span className="whitespace-normal text-center text-xs leading-tight">Enfant malade</span>
                         </Button>
                         <Button
-                          className="h-12 flex-col justify-center gap-0.5 bg-sky-600 px-1 text-white hover:bg-sky-700"
+                          className="h-12 flex-col justify-center gap-0.5 bg-[#14532D] px-1 text-white hover:bg-[#0F3D22]"
                           disabled={confirmingId !== null}
                           onClick={() => void confirmerAlerte(a, "EN_ROUTE")}
                         >
@@ -1140,8 +1304,8 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               {alertes
                 .filter((a) => a.statut !== "OUVERTE")
                 .map((a) => (
-                  <div key={a.id} className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <div key={a.id} className="flex items-center gap-2 rounded-xl border border-[#DCFCE7] bg-[#DCFCE7] p-3 text-sm text-[#14532D]">
+                    <CheckCircle2 className="size-4 shrink-0 text-[#14532D]" aria-hidden="true" />
                     <span>
                       {a.statut === "JUSTIFIEE"
                         ? `Confirmation transmise à l'école pour ${a.firstName} : « ${a.motifLabel ?? "motif précisé"} »${a.note ? ` — ${a.note}` : ""}.`
@@ -1156,7 +1320,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           {loading ? (
             <div className="space-y-3">
               {[0, 1].map((i) => (
-                <div key={i} className="h-32 animate-pulse rounded-xl bg-stone-100" />
+                <div key={i} className="h-32 animate-pulse rounded-xl bg-[#F5F0E8]" />
               ))}
             </div>
           ) : enfants.length === 0 ? (
@@ -1166,9 +1330,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   Aucun enfant n&apos;est encore rattaché à votre compte pour cette école. Deux options pour
                   rattacher votre téléphone au dossier de votre enfant :
                 </p>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left">
-                  <p className="text-sm font-bold text-emerald-900">Option 1 — Code de récupération (immédiat)</p>
-                  <p className="mt-1 text-xs text-emerald-900/80">
+                <div className="rounded-xl border border-[#DCFCE7] bg-[#DCFCE7] p-3 text-left">
+                  <p className="text-sm font-bold text-[#14532D]">Option 1 — Code de récupération (immédiat)</p>
+                  <p className="mt-1 text-xs text-[#14532D]/80">
                     Saisissez le code <span className="font-mono font-semibold">ELV-XXXXXX</span> imprimé sur la carte QR de
                     votre enfant (ou collez le lien du QR /e/…). Vous êtes rattaché instantanément, sans passer par la
                     direction.
@@ -1182,7 +1346,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       aria-label="Code de récupération de la carte"
                     />
                     <Button
-                      className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                      className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]"
                       disabled={rattachementBusy || !codeRattachement.trim()}
                       onClick={() => void rattacherViaCode()}
                     >
@@ -1191,8 +1355,8 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     </Button>
                   </div>
                 </div>
-                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-left">
-                  <p className="text-sm font-bold text-stone-800">Option 2 — Contacter la direction</p>
+                <div className="rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3 text-left">
+                  <p className="text-sm font-bold text-[#1C1917]">Option 2 — Contacter la direction</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     La direction ajoute votre numéro au dossier de votre enfant ; vos enfants apparaîtront
                     automatiquement ici à la prochaine connexion.
@@ -1209,9 +1373,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     <CardTitle className="flex items-center justify-between text-base">
                       <span className="flex items-center gap-2">
                         {enfant.photoUrl ? (
-                          <img src={enfant.photoUrl} alt={`Photo ${elisionDe(enfant.firstName)}`} className="size-10 rounded-full object-cover ring-1 ring-stone-200" />
+                          <img src={enfant.photoUrl} alt={`Photo ${elisionDe(enfant.firstName)}`} className="size-10 rounded-full object-cover ring-1 ring-[#E7DFD3]" />
                         ) : (
-                          <span className="flex size-10 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600">
+                          <span className="flex size-10 items-center justify-center rounded-full bg-[#E7DFD3] text-xs font-bold text-[#78716C]">
                             {initials(`${enfant.firstName} ${enfant.lastName}`)}
                           </span>
                         )}
@@ -1221,7 +1385,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         </span>
                       </span>
                       {modPrevenir ? (
-                        <Button size="sm" variant="outline" className="h-9 gap-1 text-amber-800 hover:bg-amber-50" onClick={() => { setSelectedEleveId(enfant.eleveId); setTab("prevenir"); }}>
+                        <Button size="sm" variant="outline" className="h-9 gap-1 text-[#D97706] hover:bg-[#FEF3C7]" onClick={() => { setSelectedEleveId(enfant.eleveId); setTab("prevenir"); }}>
                           <CalendarX2 className="size-4" aria-hidden="true" />
                           Prévenir
                         </Button>
@@ -1232,19 +1396,19 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     {enfant.today.statut === "FERME" ? (
                       /* École fermée : la bande (en haut de l'écran) ne se
                          répète PAS dans la carte — une simple ligne discrète. */
-                      <p className="text-sm text-stone-500">
+                      <p className="text-sm text-[#78716C]">
                         Vacances — aucun suivi de présence aujourd&apos;hui.
                       </p>
                     ) : (
                       <div className={cn("rounded-xl border p-3 text-sm font-semibold", etat.className)}>
                         {etat.label}
                         {enfant.today.declaration?.vueAt ? (
-                          <span className="mt-1 block text-xs font-normal text-emerald-700">
+                          <span className="mt-1 block text-xs font-normal text-[#14532D]">
                             <Eye className="mr-1 inline size-3" aria-hidden="true" />
                             Vue par l&apos;école à {formatHeureDakar(enfant.today.declaration.vueAt)}
                           </span>
                         ) : enfant.today.declaration ? (
-                          <span className="mt-1 block text-xs font-normal text-stone-500">
+                          <span className="mt-1 block text-xs font-normal text-[#78716C]">
                             Envoyée à {formatHeureDakar(enfant.today.declaration.createdAt)} — en attente de lecture par l&apos;école
                           </span>
                         ) : null}
@@ -1253,11 +1417,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
 
                     {/* Sortie autonome : seulement si l'élève a l'âge/niveau requis par l'école */}
                     {modSortie && enfant.sortieAutonomeEligible ? (
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                         <div className="min-w-0">
                           <p className="flex items-center gap-1.5 text-sm font-semibold">
                             Sortie autonome
-                            {enfant.sortieAutonome ? <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Autorisée</Badge> : null}
+                            {enfant.sortieAutonome ? <Badge className="border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">Autorisée</Badge> : null}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             Pour les grands : autorisez {enfant.firstName} à sortir seul{enfant.sexe === "F" ? "e" : ""}. Sans cette autorisation, la sortie sans adulte autorisé est bloquée au portail.
@@ -1279,24 +1443,24 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       {enfant.jours.length === 0 ? (
                         <p className="mt-2 text-xs text-muted-foreground">Aucun passage enregistré sur la période.</p>
                       ) : (
-                        <ul className="mt-2 max-h-60 divide-y divide-stone-100 overflow-y-auto">
+                        <ul className="mt-2 max-h-60 divide-y divide-[#E7DFD3] overflow-y-auto">
                           {enfant.jours.map((j) => (
-                            <li key={j.date} className={cn("flex items-center justify-between gap-2 py-2 text-sm", j.ferme && "text-stone-400")}>
-                              <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
-                              <span className="text-right text-xs font-medium text-stone-800">
+                            <li key={j.date} className={cn("flex items-center justify-between gap-2 py-2 text-sm", j.ferme && "text-[#78716C]")}>
+                              <span className="capitalize text-[#78716C]">{formatDateDakar(j.date)}</span>
+                              <span className="text-right text-xs font-medium text-[#1C1917]">
                                 {j.ferme ? (
                                   // Jour de fermeture (vacances, férié, week-end) : GRIS,
                                   // jamais rouge « absent ».
-                                  <span className="text-stone-400">{j.fermetureLabel ?? "École fermée"} — pas de classe</span>
+                                  <span className="text-[#78716C]">{j.fermetureLabel ?? "École fermée"} — pas de classe</span>
                                 ) : j.declareAbsence && !j.entreeAt ? (
                                   // Absence déclarée par le parent : « Excusé » en orange,
                                   // distincte de l'absence non justifiée (rouge).
-                                  <span className="font-semibold text-orange-700">Excusé{j.motif ? ` — ${j.motif}` : ""}</span>
+                                  <span className="font-semibold text-[#D97706]">Excusé{j.motif ? ` — ${j.motif}` : ""}</span>
                                 ) : !j.entreeAt && j.date <= dakarToday() ? (
                                   // Absence non justifiée (jour d'école passé) : ROUGE.
-                                  <span className="font-semibold text-red-700">Absent</span>
+                                  <span className="font-semibold text-[#DC2626]">Absent</span>
                                 ) : !j.entreeAt ? (
-                                  <span className="text-stone-400">Jour à venir</span>
+                                  <span className="text-[#78716C]">Jour à venir</span>
                                 ) : (
                                   <>
                                     {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
@@ -1327,13 +1491,13 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             <CardContent className="space-y-4">
               {confirmationDecl ? (
                 /* ÉCRAN DE CONFIRMATION après envoi — récapitulatif complet */
-                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-center">
-                  <CheckCircle2 className="mx-auto size-10 text-emerald-600" aria-hidden="true" />
-                  <p className="mt-2 text-base font-bold text-emerald-900">
+                <div className="rounded-xl border border-[#DCFCE7] bg-[#DCFCE7] p-4 text-center">
+                  <CheckCircle2 className="mx-auto size-10 text-[#14532D]" aria-hidden="true" />
+                  <p className="mt-2 text-base font-bold text-[#14532D]">
                     L&apos;école a bien reçu. {confirmationDecl.prenom} est excusé{confirmationDecl.sexe === "F" ? "e" : ""} du {formatDateDakar(confirmationDecl.du)}
                     {confirmationDecl.au !== confirmationDecl.du ? ` au ${formatDateDakar(confirmationDecl.au)}` : ""}.
                   </p>
-                  <ul className="mx-auto mt-3 max-w-sm space-y-1.5 text-left text-sm text-emerald-900/90">
+                  <ul className="mx-auto mt-3 max-w-sm space-y-1.5 text-left text-sm text-[#14532D]/90">
                     <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
                       <span>Motif</span>
                       <span className="font-semibold">{confirmationDecl.motifLabel}</span>
@@ -1360,11 +1524,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       </span>
                     </li>
                   </ul>
-                  <p className="mt-3 text-xs text-emerald-900/80">
+                  <p className="mt-3 text-xs text-[#14532D]/80">
                     Aucune alerte « non arrivé » ne sera déclenchée. La direction voit la déclaration en temps réel et vous
                     confirmera sa lecture (horodatage serveur).
                   </p>
-                  <Button className="mt-3 h-11 bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => setConfirmationDecl(null)}>
+                  <Button className="mt-3 h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]" onClick={() => setConfirmationDecl(null)}>
                     Terminer
                   </Button>
                 </div>
@@ -1394,7 +1558,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           onClick={() => setDeclMotif(m.value)}
                           className={cn(
                             "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
-                            declMotif === m.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                            declMotif === m.value ? "border-[#14532D] bg-[#DCFCE7] text-[#14532D]" : "border-[#E7DFD3] bg-white text-[#78716C] hover:border-[#14532D]/50 hover:text-[#14532D]"
                           )}
                         >
                           {m.label}
@@ -1413,7 +1577,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       /* École fermée aujourd'hui : « Aujourd'hui » n'est PAS
                          proposé — la déclaration démarre au jour de rentrée. */
                       <>
-                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+                        <div className="rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3 text-sm font-semibold text-[#D97706]">
                           École fermée, vous pouvez déclarer dès maintenant pour la rentrée du {formatDateDakar(dateRentreeFermeture)}
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -1441,7 +1605,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                               onClick={() => setDeclTypeDate(t.value)}
                               className={cn(
                                 "rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
-                                declTypeDate === t.value ? "border-emerald-700 bg-emerald-700 text-white" : "border-border text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                                declTypeDate === t.value ? "border-[#14532D] bg-[#DCFCE7] text-[#14532D]" : "border-[#E7DFD3] bg-white text-[#78716C] hover:border-[#14532D]/50 hover:text-[#14532D]"
                               )}
                             >
                               {t.label}
@@ -1467,7 +1631,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   {/* Services suspendus pendant l'absence : interrupteurs visibles
                       uniquement pour les enfants INSCRITS à la cantine / au bus. */}
                   {declCantineDispo || declBusDispo ? (
-                    <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                    <div className="space-y-2 rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                       <p className="text-sm font-semibold">Services de l&apos;école pendant l&apos;absence</p>
                       {declCantineDispo ? (
                         <div className="flex items-center justify-between gap-3">
@@ -1497,9 +1661,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     </div>
                   ) : null}
 
-                  <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                  <div className="space-y-2 rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                      <Mic className="size-4 text-[#14532D]" aria-hidden="true" />
                       Message vocal (facultatif — 2 minutes maximum)
                     </p>
                     {declRecording ? (
@@ -1511,13 +1675,13 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         <Button type="button" variant="outline" className="h-11" onClick={() => void startDeclRecord()} disabled={Boolean(declAudio)}>
-                          <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                          <Mic className="size-4 text-[#14532D]" aria-hidden="true" />
                           Enregistrer
                         </Button>
                         {declAudio ? (
                           <>
                             <Button type="button" variant="outline" className="h-11" onClick={supprimerDeclAudio}>
-                              <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+                              <Trash2 className="size-4 text-[#DC2626]" aria-hidden="true" />
                               Supprimer
                             </Button>
                             <audio controls preload="metadata" src={declAudio.url} className="col-span-2 h-10 w-full" aria-label="Réécouter votre message" />
@@ -1529,9 +1693,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   </div>
 
                   {/* Justificatif photo : galerie ou appareil photo (ordonnance, certificat…) */}
-                  <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                  <div className="space-y-2 rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      <Camera className="size-4 text-emerald-700" aria-hidden="true" />
+                      <Camera className="size-4 text-[#14532D]" aria-hidden="true" />
                       Justificatif photo (facultatif)
                     </p>
                     <p className="text-xs text-muted-foreground">Ordonnance, certificat médical, convocation… depuis la galerie ou l&apos;appareil photo.</p>
@@ -1539,13 +1703,13 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       <div className="flex items-center gap-3">
                         <img src={declPhoto} alt="Justificatif choisi" className="size-16 rounded-lg border object-cover" />
                         <Button type="button" variant="outline" className="h-10" onClick={() => setDeclPhoto(null)}>
-                          <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+                          <Trash2 className="size-4 text-[#DC2626]" aria-hidden="true" />
                           Retirer
                         </Button>
                       </div>
                     ) : (
                       <Button type="button" variant="outline" className="h-11 w-full" onClick={() => declPhotoRef.current?.click()}>
-                        <Camera className="size-4 text-emerald-700" aria-hidden="true" />
+                        <Camera className="size-4 text-[#14532D]" aria-hidden="true" />
                         Joindre une photo
                       </Button>
                     )}
@@ -1569,7 +1733,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     />
                   </div>
 
-                  <Button onClick={() => void envoyerDeclaration()} disabled={declSending} className="h-12 w-full bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700">
+                  <Button onClick={() => void envoyerDeclaration()} disabled={declSending} className="h-12 w-full bg-[#14532D] text-base font-bold text-white hover:bg-[#0F3D22]">
                     {declSending ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : null}
                     Envoyer la déclaration à l&apos;école
                   </Button>
@@ -1594,27 +1758,27 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     const enfant = enfants.find((e) => e.eleveId === d.eleveId);
                     const annulable = d.statut === "ACTIVE" && d.date >= dakarToday();
                     return (
-                      <li key={d.id} className={cn("rounded-xl border p-3", d.statut === "ANNULEE" ? "border-stone-200 bg-stone-50 opacity-70" : "border-stone-200 bg-white")}>
+                      <li key={d.id} className={cn("rounded-xl border p-3", d.statut === "ANNULEE" ? "border-[#E7DFD3] bg-[#F5F0E8] opacity-70" : "border-[#E7DFD3] bg-white")}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-sm font-semibold">
                             {formatDateDakar(d.date)} — {enfant?.firstName ?? "Enfant"}
-                            {d.statut === "ANNULEE" ? <Badge className="ml-2 border-stone-300 bg-stone-100 text-stone-600">Annulée</Badge> : null}
+                            {d.statut === "ANNULEE" ? <Badge className="ml-2 border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]">Annulée</Badge> : null}
                           </p>
                           <span className="text-xs text-muted-foreground">{MOTIF_LABELS[d.motif ?? ""] ?? d.motif}</span>
                         </div>
-                        <p className="mt-1 text-xs text-stone-700">
+                        <p className="mt-1 text-xs text-[#1C1917]">
                           Envoyée à {formatHeureDakar(d.createdAt)}
                           {d.vueAt ? (
-                            <span className="ml-1 font-semibold text-emerald-700">· Vue par l&apos;école à {formatHeureDakar(d.vueAt)}</span>
+                            <span className="ml-1 font-semibold text-[#14532D]">· Vue par l&apos;école à {formatHeureDakar(d.vueAt)}</span>
                           ) : (
-                            <span className="ml-1 text-amber-700">· en attente de lecture</span>
+                            <span className="ml-1 text-[#D97706]">· en attente de lecture</span>
                           )}
                         </p>
                         {d.commentaire ? <p className="mt-0.5 text-xs italic text-muted-foreground">« {d.commentaire} »</p> : null}
                         {d.justificatifUrl ? <img src={d.justificatifUrl} alt="Justificatif envoyé" className="mt-1.5 size-20 rounded-lg border object-cover" /> : null}
                         {d.audioUrl ? <audio controls preload="none" src={d.audioUrl} className="mt-1.5 h-9 w-full" aria-label="Votre message vocal" /> : null}
                         {annulable ? (
-                          <Button type="button" variant="outline" size="sm" className="mt-2 h-9 text-red-700 hover:bg-red-50" onClick={() => void annulerDeclaration(d)}>
+                          <Button type="button" variant="outline" size="sm" className="mt-2 h-9 text-[#DC2626] hover:bg-[#FEE2E2]" onClick={() => void annulerDeclaration(d)}>
                             <Trash2 className="size-3.5" aria-hidden="true" />
                             Annuler cette déclaration
                           </Button>
@@ -1633,7 +1797,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
       {ongletKey === "ou-est" ? (
         <div className="space-y-4">
           {ouEstLoading && !ouEst ? (
-            <div className="h-64 animate-pulse rounded-xl bg-stone-100" />
+            <div className="h-64 animate-pulse rounded-xl bg-[#F5F0E8]" />
           ) : ouEst ? (
             <>
               {/* La bande de fermeture est déjà affichée EN HAUT de l'écran :
@@ -1646,28 +1810,28 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                 <CardContent className="space-y-3">
                   {/* Bloc « Dernier scan connu » : date, heure et type — même si
                       ce scan ne date pas du jour même (ex. Sortie le 31 déc. à 22h31). */}
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                  <div className="rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                     <p className="text-sm font-semibold">Dernier scan connu</p>
                     {ouEst.dernierScan ? (
-                      <p className="mt-1 text-sm text-stone-700">
+                      <p className="mt-1 text-sm text-[#1C1917]">
                         {ouEst.dernierScan.label} le {formatDateDakar(ouEst.dernierScan.at)} à {formatHeureDakar(ouEst.dernierScan.at)}
                         {ouEst.dernierScan.jourFerme ? (
-                          <span className="ml-1 font-semibold text-orange-700">(jour de fermeture)</span>
+                          <span className="ml-1 font-semibold text-[#D97706]">(jour de fermeture)</span>
                         ) : ouEst.dernierScan.horsHoraires ? (
-                          <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span>
+                          <span className="ml-1 font-semibold text-[#D97706]">(hors horaires d&apos;école)</span>
                         ) : null}
                       </p>
                     ) : (
-                      <p className="mt-1 text-sm text-stone-500">Aucun scan enregistré pour le moment.</p>
+                      <p className="mt-1 text-sm text-[#78716C]">Aucun scan enregistré pour le moment.</p>
                     )}
                   </div>
 
                   {ouEst.ferme ? (
                     /* Jour de fermeture : PAS de frise « en attente » — un seul
                        message clair. La bande de fermeture est en haut de l'écran. */
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-center">
-                      <p className="text-sm font-bold text-stone-700">Pas d&apos;école aujourd&apos;hui</p>
-                      <p className="mt-1 text-xs text-stone-500">
+                    <div className="rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-4 text-center">
+                      <p className="text-sm font-bold text-[#1C1917]">Pas d&apos;école aujourd&apos;hui</p>
+                      <p className="mt-1 text-xs text-[#78716C]">
                         {ouEst.ferme.label} — aucune étape de journée (pas de classe, pas de cantine, pas de bus).
                       </p>
                     </div>
@@ -1677,19 +1841,19 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     <ol className="space-y-0">
                       {ouEst.frise.map((etape, i) => (
                         <li key={etape.key} className="relative flex gap-3 pb-4 last:pb-0">
-                          {i < ouEst.frise.length - 1 ? <span className="absolute left-[13px] top-7 h-full w-0.5 bg-stone-200" aria-hidden="true" /> : null}
+                          {i < ouEst.frise.length - 1 ? <span className="absolute left-[13px] top-7 h-full w-0.5 bg-[#E7DFD3]" aria-hidden="true" /> : null}
                           <span className={cn(
                             "z-10 flex size-7 shrink-0 items-center justify-center rounded-full border-2",
-                            etape.heure ? "border-emerald-600 bg-emerald-600 text-white" : "border-stone-300 bg-white text-stone-400"
+                            etape.heure ? "border-[#14532D] bg-[#14532D] text-white" : "border-[#E7DFD3] bg-white text-[#78716C]"
                           )}>
                             {etape.heure ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <Clock className="size-3.5" aria-hidden="true" />}
                           </span>
                           <div className="min-w-0 flex-1 pt-0.5">
-                            <p className={cn("text-sm", etape.heure ? "font-semibold text-stone-800" : "text-muted-foreground")}>{etape.label}</p>
-                            <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>
+                            <p className={cn("text-sm", etape.heure ? "font-semibold text-[#1C1917]" : "text-muted-foreground")}>{etape.label}</p>
+                            <p className={cn("text-xs", etape.heure ? "font-bold text-[#14532D]" : "text-[#78716C]")}>
                               {etape.heure ?? "en attente"}
                               {/* Scan réalisé hors jour d'école / hors horaires : explicite */}
-                              {etape.heure && etape.horsHoraires ? <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span> : null}
+                              {etape.heure && etape.horsHoraires ? <span className="ml-1 font-semibold text-[#D97706]">(hors horaires d&apos;école)</span> : null}
                             </p>
                           </div>
                         </li>
@@ -1704,7 +1868,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="flex items-center gap-2 text-base">
-                      <Bus className="size-4 text-emerald-700" aria-hidden="true" />
+                      <Bus className="size-4 text-[#14532D]" aria-hidden="true" />
                       Position du bus {ouEst.busPosition.busName ? `— ${ouEst.busPosition.busName}` : ""} (à {ouEst.busPosition.heure})
                     </CardTitle>
                   </CardHeader>
@@ -1720,20 +1884,20 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               ) : null}
 
               {/* Urgence caméléon : état + réglage autorisation */}
-              <Card className={ouEst.urgence.active ? "border-red-300 bg-red-50" : ""}>
+              <Card className={ouEst.urgence.active ? "border-[#DC2626] bg-[#FEE2E2]" : ""}>
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <ShieldAlert className={cn("size-4", ouEst.urgence.active ? "text-red-600" : "text-stone-500")} aria-hidden="true" />
+                    <ShieldAlert className={cn("size-4", ouEst.urgence.active ? "text-[#DC2626]" : "text-[#78716C]")} aria-hidden="true" />
                     Carte caméléon — urgence
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {ouEst.urgence.active ? (
-                    <div className="rounded-xl border border-red-300 bg-red-100 p-3">
-                      <p className="text-sm font-bold text-red-900">
+                    <div className="rounded-xl border border-[#DC2626] bg-[#FEE2E2] p-3">
+                      <p className="text-sm font-bold text-[#DC2626]">
                         Mode urgence ACTIVÉ {ouEst.urgence.source === "AUTO" ? "automatiquement (pas de scan de sortie après l'heure limite)" : "manuellement"}.
                       </p>
-                      <p className="mt-1 text-xs text-red-800">La carte affiche maintenant un contact direct. Dès qu&apos;un scan arrive, le mode se coupe.</p>
+                      <p className="mt-1 text-xs text-[#DC2626]">La carte affiche maintenant un contact direct. Dès qu&apos;un scan arrive, le mode se coupe.</p>
                       {/* Désactivation IMMÉDIATE avec confirmation — le parent n'attend
                           jamais l'expiration automatique si l'enfant est retrouvé. */}
                       <AlertDialog open={urgenceOffOpen} onOpenChange={setUrgenceOffOpen}>
@@ -1754,7 +1918,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           <AlertDialogFooter>
                             <AlertDialogCancel>Annuler</AlertDialogCancel>
                             <AlertDialogAction
-                              className="bg-red-600 text-white hover:bg-red-700"
+                              className="bg-[#DC2626] text-white hover:bg-[#B91C1C]"
                               onClick={() => void toggleUrgence("rentré")}
                             >
                               Désactiver maintenant
@@ -1764,13 +1928,13 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       </AlertDialog>
                     </div>
                   ) : (
-                    <Button variant="outline" className="h-11 w-full border-red-200 text-red-700 hover:bg-red-50" disabled={urgenceBusy} onClick={() => void toggleUrgence("active")}>
+                    <Button variant="outline" className="h-11 w-full border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2]" disabled={urgenceBusy} onClick={() => void toggleUrgence("active")}>
                       <Siren className="size-4" aria-hidden="true" />
                       Déclencher le mode urgence maintenant
                     </Button>
                   )}
 
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+                  <div className="rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] p-3">
                     <p className="text-sm font-semibold">En cas d&apos;urgence après l&apos;heure limite</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Cochez pour autoriser l&apos;affichage de votre numéro et de votre WhatsApp sur la carte {elisionDe(ouEst.eleve.firstName)}. C&apos;est ce qui permet à une personne de bonne foi de vous contacter DIRECTEMENT si l&apos;enfant est perdu après l&apos;école. Sinon, la carte contacte l&apos;école.
@@ -1780,7 +1944,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg border bg-white p-2">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold">
-                              {t.name} {t.isMe ? <Badge className="ml-1 border-emerald-200 bg-emerald-100 text-[10px] text-emerald-800">vous</Badge> : null}
+                              {t.name} {t.isMe ? <Badge className="ml-1 border-[#DCFCE7] bg-[#DCFCE7] text-[10px] text-[#14532D]">vous</Badge> : null}
                             </p>
                             <p className="text-xs text-muted-foreground">{formatPhone(t.phone)}</p>
                           </div>
@@ -1805,7 +1969,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Volume2 className="size-4 text-emerald-700" aria-hidden="true" />
+                <Volume2 className="size-4 text-[#14532D]" aria-hidden="true" />
                 Envoyer un vocal à la direction
               </CardTitle>
             </CardHeader>
@@ -1816,7 +1980,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   Arrêter et envoyer ({spontSec} s)
                 </Button>
               ) : (
-                <Button type="button" className="h-12 w-full bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => void startSpont()}>
+                <Button type="button" className="h-12 w-full bg-[#14532D] text-white hover:bg-[#0F3D22]" onClick={() => void startSpont()}>
                   <Mic className="size-4" aria-hidden="true" />
                   Enregistrer un message vocal
                 </Button>
@@ -1831,25 +1995,25 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             </CardHeader>
             <CardContent>
               {messagesLoading ? (
-                <div className="h-16 animate-pulse rounded-lg bg-stone-100" />
+                <div className="h-16 animate-pulse rounded-lg bg-[#F5F0E8]" />
               ) : messages.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Aucun message vocal pour le moment.</p>
               ) : (
                 <ul className="max-h-96 space-y-3 overflow-y-auto">
                   {messages.map((m) => (
-                    <li key={m.id} className={cn("rounded-xl border p-3", !m.listenedByMe && !m.isMine ? "border-emerald-300 bg-emerald-50/50" : m.isMine ? "border-sky-200 bg-sky-50/50" : "border-stone-200")}>
+                    <li key={m.id} className={cn("rounded-xl border p-3", !m.listenedByMe && !m.isMine ? "border-[#DCFCE7] bg-[#DCFCE7]/50" : m.isMine ? "border-[#E7DFD3] bg-[#F5F0E8]/50" : "border-[#E7DFD3]")}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-sm font-semibold">
                           {m.isMine ? "Votre message vocal" : (m.title ?? "Message de la direction")}
                           {m.isMine ? (
                             /* Accusé de réception : Envoyé → Vu par la direction */
                             m.vuParDirection ? (
-                              <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Vu par la direction</Badge>
+                              <Badge className="ml-2 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">Vu par la direction</Badge>
                             ) : (
-                              <Badge className="ml-2 border-sky-200 bg-sky-100 text-sky-800">Envoyé</Badge>
+                              <Badge className="ml-2 border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]">Envoyé</Badge>
                             )
                           ) : !m.listenedByMe ? (
-                            <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge>
+                            <Badge className="ml-2 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">Nouveau</Badge>
                           ) : null}
                         </p>
                         <span className="text-xs text-muted-foreground">
@@ -1864,7 +2028,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         <ul className="mt-2 space-y-2 border-t pt-2">
                           {m.reponses.map((r) => (
                             <li key={r.id} className="text-sm">
-                              <p className="text-xs font-medium text-stone-700">
+                              <p className="text-xs font-medium text-[#1C1917]">
                                 {r.isMine ? "Votre réponse" : `Réponse ${elisionDe(r.senderName)}`} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
                               </p>
                               <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
@@ -1881,11 +2045,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                             </Button>
                           ) : (
                             <Button type="button" variant="outline" size="sm" className="h-10 gap-1" onClick={() => void startReply(m.id)}>
-                              <Mic className="size-4 text-emerald-700" aria-hidden="true" />
+                              <Mic className="size-4 text-[#14532D]" aria-hidden="true" />
                               Répondre vocalement
                             </Button>
                           )}
-                          {replyingFor === m.id ? <MicOff className="size-4 animate-pulse text-red-600" aria-hidden="true" /> : null}
+                          {replyingFor === m.id ? <MicOff className="size-4 animate-pulse text-[#DC2626]" aria-hidden="true" /> : null}
                         </div>
                       ) : null}
                     </li>
@@ -1903,7 +2067,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Utensils className="size-4 text-emerald-700" aria-hidden="true" />
+                <Utensils className="size-4 text-[#14532D]" aria-hidden="true" />
                 Abonnement cantine — {enfantSelectionne?.firstName}
               </CardTitle>
             </CardHeader>
@@ -1911,9 +2075,9 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               {cantine && cantine.abonnements.length > 0 ? (
                 <ul className="space-y-1.5">
                   {cantine.abonnements.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between rounded-lg border bg-stone-50 px-3 py-2 text-sm">
+                    <li key={a.id} className="flex items-center justify-between rounded-lg border bg-[#F5F0E8] px-3 py-2 text-sm">
                       <span className="font-semibold">{a.type === "MENSUEL" ? `Mensuel (${a.mois ?? ""})` : "Journalier"}</span>
-                      <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">Actif</Badge>
+                      <Badge className="border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">Actif</Badge>
                     </li>
                   ))}
                 </ul>
@@ -1929,7 +2093,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                 <ul className="space-y-1">
                   {cantine.passages.map((p) => (
                     <li key={p.at} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                      <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                      <CheckCircle2 className="size-4 text-[#14532D]" aria-hidden="true" />
                       <span className="capitalize">{p.label}</span>
                     </li>
                   ))}
@@ -1948,7 +2112,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Bus className="size-4 text-emerald-700" aria-hidden="true" />
+                <Bus className="size-4 text-[#14532D]" aria-hidden="true" />
                 Bus {elisionDe(enfantSelectionne?.firstName)}
               </CardTitle>
             </CardHeader>
@@ -1959,7 +2123,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                   {busData.bus.chauffeur ? <p className="text-muted-foreground">Chauffeur : {busData.bus.chauffeur}</p> : null}
                   {busData.bus.arret ? <p className="text-muted-foreground">Arrêt : {busData.bus.arret}</p> : null}
                   {busData.bus.phone ? (
-                    <a href={`tel:${busData.bus.phone}`} className="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-700 underline">
+                    <a href={`tel:${busData.bus.phone}`} className="mt-1 inline-flex items-center gap-1 font-semibold text-[#14532D] underline">
                       <Play className="size-3" aria-hidden="true" />
                       Appeler le chauffeur — {formatPhone(busData.bus.phone)}
                     </a>
@@ -1990,7 +2154,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                 <ul className="space-y-1">
                   {busData.passages.map((p) => (
                     <li key={p.at} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm capitalize">
-                      <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                      <CheckCircle2 className="size-4 text-[#14532D]" aria-hidden="true" />
                       {p.label}
                     </li>
                   ))}

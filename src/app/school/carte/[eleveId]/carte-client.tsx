@@ -55,7 +55,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
   if (error) {
     return (
       <div className="mx-auto max-w-xl space-y-4 p-6 text-center">
-        <p className="text-sm text-red-700">{error}</p>
+        <p className="text-sm text-[#DC2626]">{error}</p>
         <Button asChild variant="outline">
           <Link href="/school/eleves">Retour aux élèves</Link>
         </Button>
@@ -66,7 +66,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
   if (!data) {
     return (
       <div className="flex justify-center p-10">
-        <Loader2 className="size-6 animate-spin text-stone-400" aria-hidden="true" />
+        <Loader2 className="size-6 animate-spin text-[#78716C]" aria-hidden="true" />
       </div>
     );
   }
@@ -80,7 +80,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
   const fullName = `${eleve.firstName} ${eleve.lastName}`;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+    <div className="theme-ecole mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
       <style>{`
         @media print {
           body { background: #ffffff; }
@@ -96,47 +96,51 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
             Retour aux élèves
           </Link>
         </Button>
-        <Button onClick={() => window.print()} className="bg-emerald-600 text-white hover:bg-emerald-700">
+        <Button onClick={() => window.print()} className="bg-[#14532D] text-white hover:bg-[#0F3D22]">
           <Printer className="size-4" aria-hidden="true" />
           Imprimer
         </Button>
       </div>
 
       <div className="print-zone space-y-6">
-        {/* Carte élève */}
-        <div className="mx-auto max-w-md overflow-hidden rounded-2xl border-2 shadow-sm" style={{ borderColor: "#065f46" }}>
-          <div className="flex items-center gap-3 bg-emerald-950 px-4 py-3 text-emerald-50">
+        {/* Carte élève — même palette, police et arrondis que l'application :
+            photo en grand, prénom et nom en 800, classe en badge vert clair,
+            QR bien contrasté sur fond blanc. */}
+        <div className="mx-auto max-w-md overflow-hidden rounded-2xl border-2 shadow-[0_1px_3px_rgba(0,0,0,0.06)]" style={{ borderColor: "#14532D" }}>
+          <div className="flex items-center gap-3 bg-[#14532D] px-4 py-3 text-white">
             {data.orgLogo ? (
               <img src={data.orgLogo} alt={`Logo ${data.orgName}`} className="size-10 rounded-lg object-cover" />
             ) : (
-              <span className="flex size-10 items-center justify-center rounded-lg bg-emerald-800 text-xs font-bold">
+              <span className="flex size-10 items-center justify-center rounded-lg bg-white/15 text-xs font-bold">
                 {initials(data.orgName)}
               </span>
             )}
             <div className="min-w-0">
               <p className="truncate text-sm font-bold">{data.orgName}</p>
-              <p className="text-xs text-emerald-200">Carte élève — scannez en cas de besoin</p>
+              <p className="text-xs text-white/80">Carte élève — scannez en cas de besoin</p>
             </div>
           </div>
           <div className="flex gap-4 bg-white p-4">
             {eleve.photoUrl ? (
-              <img src={eleve.photoUrl} alt={`Photo de ${fullName}`} className="size-24 rounded-xl object-cover ring-1 ring-stone-200" />
+              <img src={eleve.photoUrl} alt={`Photo de ${fullName}`} className="size-28 rounded-xl object-cover ring-1 ring-[#E7DFD3]" />
             ) : (
-              <span className="flex size-24 items-center justify-center rounded-xl bg-stone-100 text-lg font-bold text-stone-500">
+              <span className="flex size-28 items-center justify-center rounded-xl bg-[#F5F0E8] text-lg font-bold text-[#78716C]">
                 {initials(fullName)}
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-lg font-bold leading-tight">{fullName}</p>
-              <p className="mt-0.5 text-sm text-stone-600">{data.classe.name}</p>
-              <p className="text-sm text-stone-500">{data.anneeScolaire ?? "Année en cours"}</p>
-              <p className="mt-1 font-mono text-xs text-stone-500">{eleve.carteCode}</p>
-              {eleve.matricule ? <p className="text-xs text-stone-500">Matricule : {eleve.matricule}</p> : null}
+              <p className="text-xl font-extrabold leading-tight text-[#1C1917]">{fullName}</p>
+              <p className="mt-1 inline-flex rounded-full bg-[#DCFCE7] px-3 py-0.5 text-sm font-semibold text-[#14532D]">
+                {data.classe.name}
+              </p>
+              <p className="mt-1 text-sm text-[#78716C]">{data.anneeScolaire ?? "Année en cours"}</p>
+              <p className="mt-1 font-mono text-xs text-[#78716C]">{eleve.carteCode}</p>
+              {eleve.matricule ? <p className="text-xs text-[#78716C]">Matricule : {eleve.matricule}</p> : null}
             </div>
           </div>
-          <div className="flex flex-col items-center border-t border-dashed bg-stone-50 p-4">
+          <div className="flex flex-col items-center border-t border-dashed border-[#E7DFD3] bg-white p-4">
             <QrImage value={origin ? `${origin}/e/${eleve.carteCode}` : `/e/${eleve.carteCode}`} size={150} />
-            <p className="mt-2 text-center text-xs text-stone-500">
+            <p className="mt-2 text-center text-xs text-[#78716C]">
               QR caméléon : fiche école pendant les cours, contacts de secours hors école
             </p>
           </div>
@@ -146,7 +150,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
         {data.tuteurs && data.tuteurs.length > 0 ? (
           <div className="mx-auto max-w-md rounded-2xl border p-4">
             <p className="text-sm font-bold">QR de récupération — tuteurs autorisés</p>
-            <p className="mt-0.5 text-xs text-stone-500">
+            <p className="mt-0.5 text-xs text-[#78716C]">
               À découper : le vigile scanne ce QR pour finaliser la sortie de {eleve.firstName}.
             </p>
             <ul className="mt-3 grid grid-cols-2 gap-3">
@@ -154,8 +158,8 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
                 <li key={t.id} className="flex flex-col items-center rounded-xl border border-dashed p-3 text-center">
                   <QrImage value={t.qrCode} size={110} />
                   <p className="mt-2 text-xs font-semibold">{t.name}</p>
-                  <p className="text-xs text-stone-500">{relationLabelClient(t.relation)}</p>
-                  <p className="font-mono text-[10px] text-stone-400">{t.qrCode}</p>
+                  <p className="text-xs text-[#78716C]">{relationLabelClient(t.relation)}</p>
+                  <p className="font-mono text-[10px] text-[#78716C]">{t.qrCode}</p>
                 </li>
               ))}
             </ul>

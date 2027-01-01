@@ -231,7 +231,7 @@ function StatCard({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className={cn("mt-1.5 text-3xl font-bold tracking-tight", valueClass)}>{value}</p>
+          <p className={cn("mt-1.5 text-[28px] font-extrabold tracking-tight text-[#1C1917]", valueClass)}>{value}</p>
         </div>
         <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
           <Icon className="h-5 w-5" />
@@ -245,23 +245,23 @@ function StatutBadge({ eleve, fermetureTypeLabel }: { eleve: EleveRow; fermeture
   // École fermée : statut GRIS « Vacances / Jour férié / École fermée » —
   // jamais rouge « absent » un jour de fermeture.
   if (eleve.statut === "FERME") {
-    return <Badge className="border-stone-200 bg-stone-100 text-stone-600">{fermetureTypeLabel ?? "École fermée"}</Badge>;
+    return <Badge className="border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]">{fermetureTypeLabel ?? "École fermée"}</Badge>;
   }
   if (eleve.declareAbsence) {
     return (
-      <Badge className="bg-amber-100 text-amber-800 border-amber-200">
+      <Badge className="bg-[#FEF3C7] text-[#D97706] border-[#D97706]">
         {eleve.sexe === "F" ? "Absente excusée" : "Absent excusé"}
       </Badge>
     );
   }
   const cls =
     eleve.statut === "PRESENT"
-      ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+      ? "bg-[#DCFCE7] text-[#14532D] border-[#DCFCE7]"
       : eleve.statut === "RETARD"
         ? "bg-yellow-100 text-yellow-800 border-yellow-300"
         : eleve.statut === "SORTI"
-          ? "bg-stone-100 text-stone-700 border-stone-200"
-          : "bg-red-100 text-red-700 border-red-200";
+          ? "bg-[#F5F0E8] text-[#1C1917] border-[#E7DFD3]"
+          : "bg-[#FEE2E2] text-[#DC2626] border-[#DC2626]";
   // Jamais de compteur de minutes brutes : « En retard » ou l'heure d'arrivée.
   return <Badge className={cls}>{STATUT_LABELS[eleve.statut] ?? eleve.statut}</Badge>;
 }
@@ -269,11 +269,11 @@ function StatutBadge({ eleve, fermetureTypeLabel }: { eleve: EleveRow; fermeture
 function PhotoAvatar({ photoUrl, name, size = "size-10" }: { photoUrl: string | null; name: string; size?: string }) {
   if (photoUrl) {
     return (
-      <img src={photoUrl} alt={`Photo de ${name}`} className={cn(size, "shrink-0 rounded-full object-cover ring-1 ring-stone-200")} />
+      <img src={photoUrl} alt={`Photo de ${name}`} className={cn(size, "shrink-0 rounded-full object-cover ring-1 ring-[#E7DFD3]")} />
     );
   }
   return (
-    <span className={cn(size, "flex shrink-0 items-center justify-center rounded-full bg-stone-200 text-xs font-bold text-stone-600")}>
+    <span className={cn(size, "flex shrink-0 items-center justify-center rounded-full bg-[#E7DFD3] text-xs font-bold text-[#78716C]")}>
       {initials(name)}
     </span>
   );
@@ -761,11 +761,11 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <img
               src={currentOrg.organisation.logo}
               alt={`Logo ${currentOrg.organisation.name}`}
-              className="size-14 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+              className="size-14 shrink-0 rounded-xl border object-cover ring-1 ring-[#E7DFD3]"
             />
           ) : null}
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight">Tableau de bord</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">Tableau de bord</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.
               {currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}
@@ -793,7 +793,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               ))}
             </SelectContent>
           </Select>
-          <Button asChild className="h-11 bg-emerald-600 text-white hover:bg-emerald-700">
+          <Button asChild className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]">
             <Link href="/school/vigile">
               <ScanLine className="size-4" aria-hidden="true" />
               Scanner
@@ -805,38 +805,36 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
       {/* Compteurs — cartes statistiques type syndic. École fermée : AUCUN
           élève n'est « absent » — les compteurs affichent « École fermée ». */}
       <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-stone-100 text-stone-700" />
+        <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-[#F5F0E8] text-[#1C1917]" />
         <StatCard
           label="Présents"
           value={data?.compteurs.presents ?? "—"}
           icon={BadgeCheck}
-          accent="bg-emerald-100 text-emerald-700"
-          valueClass="text-emerald-700 dark:text-emerald-400"
-        />
+          accent="bg-[#DCFCE7] text-[#14532D]"
+                  />
         {data?.compteurs.ecoleFermee ? (
           <StatCard
             label={data.compteurs.fermetureTypeLabel ?? "École fermée"}
             value={data.compteurs.fermetureLabel ?? "Fermée"}
             icon={CalendarClock}
-            accent="bg-stone-100 text-stone-600"
-            valueClass="text-base font-semibold text-stone-600"
+            accent="bg-[#F5F0E8] text-[#78716C]"
+            valueClass="text-base font-semibold"
           />
         ) : (
           <StatCard
             label="Absents"
             value={data?.compteurs.absents ?? "—"}
             icon={UserX}
-            accent="bg-red-100 text-red-700"
-            valueClass="text-red-700 dark:text-red-400"
-          />
+            accent="bg-[#FEE2E2] text-[#DC2626]"
+                      />
         )}
-        <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-amber-100 text-amber-700" />
+        <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-[#FEF3C7] text-[#D97706]" />
         <StatCard
           label="Alertes non-arrivée"
           value={data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)}
           icon={Siren}
-          accent="bg-red-100 text-red-700"
-          valueClass={cn("dark:text-red-400", (data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0 && "text-stone-600 dark:text-stone-400")}
+          accent="bg-[#FEE2E2] text-[#DC2626]"
+          valueClass={cn((data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0 && "text-[#78716C]")}
         />
       </section>
 
@@ -844,7 +842,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
       {data?.bandeau ? (
         <div className={cn(
           "rounded-xl border p-3 text-sm font-semibold",
-          data.bandeau.quand === "AUJOURDHUI" ? "border-amber-300 bg-amber-100 text-amber-900" : "border-sky-200 bg-sky-50 text-sky-900"
+          data.bandeau.quand === "AUJOURDHUI" ? "border-[#D97706] bg-[#FEF3C7] text-[#D97706]" : "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]"
         )}>
           {data.bandeau.quand === "AUJOURDHUI"
             ? `École fermée aujourd'hui — ${data.bandeau.label} : aucune alerte non-arrivée, aucun absent comptabilisé, pas de cantine, pas de bus.`
@@ -860,12 +858,12 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         </p>
         {integrity ? (
           integrity.intact ? (
-            <Badge className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800">
+            <Badge className="gap-1 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">
               <BadgeCheck className="size-3.5" aria-hidden="true" />
               Chaîne vérifiée
             </Badge>
           ) : (
-            <Badge className="gap-1 border-red-200 bg-red-100 text-red-800">
+            <Badge className="gap-1 border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]">
               <Link2Off className="size-3.5" aria-hidden="true" />
               Chaîne cassée
             </Badge>
@@ -907,14 +905,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             <Inbox className="size-4" aria-hidden="true" />
             Déclarations
             {nonVues > 0 ? (
-              <Badge className="ml-1 h-5 border-amber-200 bg-amber-100 px-1.5 text-amber-900">{nonVues}</Badge>
+              <Badge className="ml-1 h-5 border-[#D97706] bg-[#FEF3C7] px-1.5 text-[#D97706]">{nonVues}</Badge>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="alertes" className="gap-1.5">
             <Siren className="size-4" aria-hidden="true" />
             Alertes
             {!data?.compteurs.ecoleFermee && (alertesData?.compteurs.ouvertes ?? 0) > 0 ? (
-              <Badge className="ml-1 h-5 border-red-200 bg-red-100 px-1.5 text-red-800">{alertesData!.compteurs.ouvertes}</Badge>
+              <Badge className="ml-1 h-5 border-[#DC2626] bg-[#FEE2E2] px-1.5 text-[#DC2626]">{alertesData!.compteurs.ouvertes}</Badge>
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="journal" className="gap-1.5">
@@ -940,11 +938,11 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         {/* Boîte de réception des déclarations parentales */}
         <TabsContent value="declarations" className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge className="gap-1 border-amber-200 bg-amber-100 text-amber-900">
+            <Badge className="gap-1 border-[#D97706] bg-[#FEF3C7] text-[#D97706]">
               <Inbox className="size-3.5" aria-hidden="true" />
               {nonVues} non vue{nonVues === 1 ? "" : "s"}
             </Badge>
-            <Badge className="gap-1 border-stone-200 bg-stone-100 text-stone-700">
+            <Badge className="gap-1 border-[#E7DFD3] bg-[#F5F0E8] text-[#1C1917]">
               {declarations.length} déclaration{declarations.length === 1 ? "" : "s"} du jour et à venir
             </Badge>
           </div>
@@ -962,15 +960,15 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 <CardTitle className="text-base">Déclarations reçues (source de vérité partagée avec les parents)</CardTitle>
               </CardHeader>
               <CardContent>
-                <ul className="divide-y divide-stone-100">
+                <ul className="divide-y divide-[#E7DFD3]">
                   {declarations.map((d) => (
-                    <li key={d.id} className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center", !d.vueAt && "bg-amber-50/40")}>
+                    <li key={d.id} className={cn("flex flex-col gap-2 py-3 sm:flex-row sm:items-center", !d.vueAt && "bg-[#FEF3C7]/40")}>
                       <PhotoAvatar photoUrl={d.photoUrl} name={d.eleveName} />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">
                           {d.eleveName}
                           <span className="ml-1.5 text-xs font-medium text-muted-foreground">{d.classeName} · {d.date}</span>
-                          {!d.vueAt ? <Badge className="ml-2 border-amber-200 bg-amber-100 text-[10px] text-amber-900">Non vue</Badge> : null}
+                          {!d.vueAt ? <Badge className="ml-2 border-[#D97706] bg-[#FEF3C7] text-[10px] text-[#D97706]">Non vue</Badge> : null}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           Déclarée par {d.declaredByName} à {formatHeureDakar(d.createdAt)} — motif : {d.motifLabel ?? d.motif ?? "précisé"}
@@ -981,10 +979,10 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             href={d.justificatifUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 p-1 text-xs font-semibold text-emerald-700 hover:border-emerald-300"
+                            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[#E7DFD3] bg-[#F5F0E8] p-1 text-xs font-semibold text-[#14532D] hover:border-[#DCFCE7]"
                             title="Justificatif photo envoyé par le parent (ordonnance, certificat…)"
                           >
-                            <img src={d.justificatifUrl} alt="Justificatif" className="size-12 rounded-md object-cover ring-1 ring-stone-200" />
+                            <img src={d.justificatifUrl} alt="Justificatif" className="size-12 rounded-md object-cover ring-1 ring-[#E7DFD3]" />
                             <span className="flex items-center gap-1 pr-1">
                               <ImageIcon className="size-3.5" aria-hidden="true" />
                               Justificatif photo
@@ -993,7 +991,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                         ) : null}
                         {d.audioUrl ? (
                           <div className="mt-1 flex items-center gap-1.5">
-                            <Mic className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                            <Mic className="size-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
                             <audio
                               controls
                               preload="none"
@@ -1009,12 +1007,12 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         {d.vueAt ? (
-                          <Badge className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800">
+                          <Badge className="gap-1 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">
                             <CheckCircle2 className="size-3" aria-hidden="true" />
                             Vue à {formatHeureDakar(d.vueAt)}
                           </Badge>
                         ) : (
-                          <Button variant="outline" size="sm" className="h-9 gap-1 border-emerald-200 text-emerald-800 hover:bg-emerald-50" onClick={() => void marquerDeclarationVue(d.id)}>
+                          <Button variant="outline" size="sm" className="h-9 gap-1 border-[#DCFCE7] text-[#14532D] hover:bg-[#DCFCE7]" onClick={() => void marquerDeclarationVue(d.id)}>
                             <CheckCircle2 className="size-3.5" aria-hidden="true" />
                             Marquer comme vu
                           </Button>
@@ -1033,7 +1031,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           {loading && !data ? (
             <div className="space-y-3">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="h-28 animate-pulse rounded-xl bg-stone-100" />
+                <div key={i} className="h-28 animate-pulse rounded-xl bg-[#F5F0E8]" />
               ))}
             </div>
           ) : (data?.classes.length ?? 0) === 0 ? (
@@ -1057,7 +1055,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                   {classe.eleves.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Aucun élève inscrit dans cette classe.</p>
                   ) : (
-                    <ul className="divide-y divide-stone-100">
+                    <ul className="divide-y divide-[#E7DFD3]">
                       {classe.eleves.map((eleve) => (
                         <li key={eleve.id} className="flex items-center gap-3 py-2.5">
                           <PhotoAvatar photoUrl={eleve.photoUrl} name={`${eleve.firstName} ${eleve.lastName}`} />
@@ -1067,12 +1065,12 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {eleve.declareAbsence && eleve.declarationInfo ? (
-                                <span className="font-medium text-amber-800">
+                                <span className="font-medium text-[#D97706]">
                                   Absent{eleve.sexe === "F" ? "e" : ""}, {eleve.declarationInfo}
                                   {eleve.declarationVue ? " — vue" : ""}
                                 </span>
                               ) : eleve.statut === "FERME" ? (
-                                <span className="text-stone-500">
+                                <span className="text-[#78716C]">
                                   {eleve.entreeAt ? `Scan constaté à ${formatHeureDakar(eleve.entreeAt)}` : "Aucun passage attendu"}
                                   {eleve.sortieAt ? ` · Sortie ${formatHeureDakar(eleve.sortieAt)}` : ""}
                                 </span>
@@ -1100,21 +1098,21 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           <div className="flex flex-wrap items-center gap-2">
             {data?.compteurs.ecoleFermee ? (
               // Jour de fermeture : aucune alerte ne s'affiche ni ne se déclenche.
-              <Badge className="gap-1 border-stone-200 bg-stone-100 text-stone-700">
+              <Badge className="gap-1 border-[#E7DFD3] bg-[#F5F0E8] text-[#1C1917]">
                 <CalendarClock className="size-3.5" aria-hidden="true" />
                 École fermée aujourd'hui — {data.compteurs.fermetureLabel} : aucune alerte non-arrivée.
               </Badge>
             ) : (
               <>
-            <Badge className="gap-1 border-red-200 bg-red-100 text-red-800">
+            <Badge className="gap-1 border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]">
               <Siren className="size-3.5" aria-hidden="true" />
               {alertesData?.compteurs.ouvertes ?? 0} non justifiée{(alertesData?.compteurs.ouvertes ?? 0) === 1 ? "" : "s"}
             </Badge>
-            <Badge className="gap-1 border-amber-200 bg-amber-100 text-amber-800">
+            <Badge className="gap-1 border-[#D97706] bg-[#FEF3C7] text-[#D97706]">
               <Thermometer className="size-3.5" aria-hidden="true" />
               {alertesData?.compteurs.justifiees ?? 0} justifiée{(alertesData?.compteurs.justifiees ?? 0) === 1 ? "" : "s"}
             </Badge>
-            <Badge className="gap-1 border-emerald-200 bg-emerald-100 text-emerald-800">
+            <Badge className="gap-1 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">
               <CheckCircle2 className="size-3.5" aria-hidden="true" />
               {alertesData?.compteurs.arrivees ?? 0} arrivé{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "e"}{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "s"}
             </Badge>
@@ -1137,7 +1135,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 <CardTitle className="text-base">Alertes « enfant non arrivé » du jour</CardTitle>
               </CardHeader>
               <CardContent>
-                <ul className="divide-y divide-stone-100">
+                <ul className="divide-y divide-[#E7DFD3]">
                   {alertesData?.alertes.map((a) => (
                     <li key={a.id} className="flex items-center gap-3 py-3">
                       <PhotoAvatar photoUrl={a.photoUrl} name={`${a.firstName} ${a.lastName}`} />
@@ -1155,13 +1153,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                               : ""}
                         </p>
                         {a.statut === "JUSTIFIEE" && (a.motifLabel || a.note) ? (
-                          <p className="mt-0.5 text-xs font-medium text-amber-800">
+                          <p className="mt-0.5 text-xs font-medium text-[#D97706]">
                             « {a.motifLabel ?? "motif précisé"} »{a.note ? ` — ${a.note}` : ""}
                           </p>
                         ) : null}
                         {a.justifAudioUrl ? (
                           <div className="mt-1 flex items-center gap-1.5">
-                            <Mic className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                            <Mic className="size-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
                             <audio
                               controls
                               preload="none"
@@ -1176,10 +1174,10 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                         className={cn(
                           "shrink-0 gap-1",
                           a.statut === "OUVERTE"
-                            ? "border-red-200 bg-red-100 text-red-800"
+                            ? "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]"
                             : a.statut === "JUSTIFIEE"
-                              ? "border-amber-200 bg-amber-100 text-amber-800"
-                              : "border-emerald-200 bg-emerald-100 text-emerald-800"
+                              ? "border-[#D97706] bg-[#FEF3C7] text-[#D97706]"
+                              : "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]"
                         )}
                       >
                         {a.statut === "OUVERTE" ? (
@@ -1270,13 +1268,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                   Aucune ligne — cliquez sur « Afficher le journal » après avoir choisi vos filtres.
                 </p>
               ) : (
-                <ul className="max-h-96 divide-y divide-stone-100 overflow-y-auto">
+                <ul className="max-h-96 divide-y divide-[#E7DFD3] overflow-y-auto">
                   {lignes.map((l) => (
                     <li key={l.id} className="flex items-center gap-3 py-2.5 text-sm">
                       <span
                         className={cn(
                           "flex size-8 shrink-0 items-center justify-center rounded-full",
-                          l.direction === "ENTRY" ? "bg-emerald-100 text-emerald-700" : "bg-stone-200 text-stone-600"
+                          l.direction === "ENTRY" ? "bg-[#DCFCE7] text-[#14532D]" : "bg-[#E7DFD3] text-[#78716C]"
                         )}
                         aria-hidden="true"
                       >
@@ -1297,8 +1295,8 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                       <Badge
                         className={cn(
                           l.result === "ACCEPTED"
-                            ? "border-emerald-200 bg-emerald-100 text-emerald-800"
-                            : "border-red-200 bg-red-100 text-red-800"
+                            ? "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]"
+                            : "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]"
                         )}
                       >
                         {l.result === "ACCEPTED" ? "OK" : "Refus"}
@@ -1371,14 +1369,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                   <Button
                     type="button"
                     onClick={() => void startRecording()}
-                    className="h-12 bg-emerald-600 text-white hover:bg-emerald-700"
+                    className="h-12 bg-[#14532D] text-white hover:bg-[#0F3D22]"
                     disabled={sending}
                   >
                     <Mic className="size-4" aria-hidden="true" />
                     {sending ? "Envoi en cours…" : "Enregistrer un message"}
                   </Button>
                 )}
-                {recording ? <PauseCircle className="size-5 animate-pulse text-red-600" aria-hidden="true" /> : null}
+                {recording ? <PauseCircle className="size-5 animate-pulse text-[#DC2626]" aria-hidden="true" /> : null}
               </div>
             </CardContent>
           </Card>
@@ -1395,7 +1393,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               ) : (
                 <ul className="max-h-96 space-y-3 overflow-y-auto">
                   {messages.map((m) => (
-                    <li key={m.id} className={cn("rounded-xl border p-3", m.senderRole === "PARENT" && !m.heard ? "border-amber-300 bg-amber-50/60" : "border-stone-200")}>
+                    <li key={m.id} className={cn("rounded-xl border p-3", m.senderRole === "PARENT" && !m.heard ? "border-[#D97706] bg-[#FEF3C7]/60" : "border-[#E7DFD3]")}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-sm font-semibold">
                           {m.senderRole === "PARENT"
@@ -1403,13 +1401,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             : (m.title ?? "Message vocal")}
                           {m.senderRole === "PARENT" ? (
                             m.heard ? (
-                              <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Écouté</Badge>
+                              <Badge className="ml-2 border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]">Écouté</Badge>
                             ) : (
-                              <Badge className="ml-2 border-amber-200 bg-amber-100 text-amber-900">À écouter</Badge>
+                              <Badge className="ml-2 border-[#D97706] bg-[#FEF3C7] text-[#D97706]">À écouter</Badge>
                             )
                           ) : null}
                         </p>
-                        <Badge className="border-stone-200 bg-stone-100 text-stone-700">
+                        <Badge className="border-[#E7DFD3] bg-[#F5F0E8] text-[#1C1917]">
                           {m.senderRole === "PARENT" ? "Parent → école" : m.targetLabel}
                         </Badge>
                       </div>
@@ -1430,7 +1428,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                         <ul className="mt-2 space-y-2 border-t pt-2">
                           {m.reponses.map((r) => (
                             <li key={r.id} className="text-sm">
-                              <p className="text-xs font-medium text-stone-700">
+                              <p className="text-xs font-medium text-[#1C1917]">
                                 Réponse de {r.senderName} · {formatDateDakar(r.createdAt)} · {r.durationSec} s
                               </p>
                               <audio controls preload="none" src={r.fileUrl} className="mt-1 w-full" />
@@ -1502,7 +1500,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               </div>
               <Button
                 type="button"
-                className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]"
                 onClick={downloadRapport}
               >
                 <FileDown className="size-4" aria-hidden="true" />
@@ -1527,7 +1525,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 </p>
                 {horairesData ? (
                   <>
-                    <ul className="divide-y divide-stone-100">
+                    <ul className="divide-y divide-[#E7DFD3]">
                       {horairesData.horaires.jours.map((j) => (
                         <li key={j.day} className="flex flex-wrap items-center gap-3 py-2.5">
                           <span className="w-24 text-sm font-semibold">{j.label}</span>
@@ -1631,7 +1629,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-8 gap-1 text-emerald-700"
+                          className="h-8 gap-1 text-[#14532D]"
                           onClick={() =>
                             setHorairesData({
                               ...horairesData,
@@ -1665,7 +1663,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                     </div>
                     <Button
                       type="button"
-                      className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                      className="h-11 bg-[#14532D] text-white hover:bg-[#0F3D22]"
                       disabled={horairesSaving}
                       onClick={() => void saveHoraires()}
                     >
@@ -1674,7 +1672,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                     </Button>
                   </>
                 ) : (
-                  <div className="h-24 animate-pulse rounded-xl bg-stone-100" />
+                  <div className="h-24 animate-pulse rounded-xl bg-[#F5F0E8]" />
                 )}
               </CardContent>
             </Card>
@@ -1694,7 +1692,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                       Aucune classe créée — créez vos classes depuis l&apos;écran Élèves.
                     </p>
                   ) : (
-                    <ul className="divide-y divide-stone-100">
+                    <ul className="divide-y divide-[#E7DFD3]">
                       {horairesData.classes.map((c) => {
                         const st = classeHorairesState[c.id] ?? { enabled: false, ouverture: "08:00", fermeture: "17:00" };
                         return (
@@ -1782,7 +1780,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 </p>
 
                 {fetesAConfirmer.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3 text-sm text-[#D97706]">
                     <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
                     <span className="font-semibold">
                       Confirmez les dates de {fetesAConfirmer.join(" et de ")}
@@ -1834,7 +1832,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             key={f}
                             type="button"
                             onClick={() => setFermLabel(f)}
-                            className="rounded-full border border-stone-300 px-2 py-0.5 text-[11px] font-semibold text-stone-600 hover:border-emerald-600 hover:text-emerald-700"
+                            className="rounded-full border border-[#E7DFD3] px-2 py-0.5 text-[11px] font-semibold text-[#78716C] hover:border-[#14532D] hover:text-[#14532D]"
                           >
                             {f}
                           </button>
@@ -1855,7 +1853,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                     <Input type="date" value={fermType === "FERIE" ? fermDu : fermAu} onChange={(e) => (fermType === "FERIE" ? setFermDu(e.target.value) : setFermAu(e.target.value))} disabled={fermType === "FERIE"} className="h-10" />
                   </div>
                   <div className="sm:col-span-2">
-                    <Button className="h-10 bg-emerald-600 text-white hover:bg-emerald-700" disabled={fermSaving} onClick={() => void ajouterFermeture()}>
+                    <Button className="h-10 bg-[#14532D] text-white hover:bg-[#0F3D22]" disabled={fermSaving} onClick={() => void ajouterFermeture()}>
                       {fermSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
                       Ajouter au calendrier
                     </Button>
@@ -1865,7 +1863,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                 {fermetures.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Aucun jour de fermeture enregistré — l&apos;école est ouverte selon ses horaires habituels.</p>
                 ) : (
-                  <ul className="divide-y divide-stone-100">
+                  <ul className="divide-y divide-[#E7DFD3]">
                     {fermetures.map((f) => (
                       <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                         <div className="min-w-0">
@@ -1873,17 +1871,17 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             {f.label}
                             <Badge className={cn(
                               "ml-2 text-[10px]",
-                              f.type === "EXCEPTIONNEL" ? "border-red-200 bg-red-100 text-red-800" :
-                              f.type === "VACANCES" ? "border-sky-200 bg-sky-100 text-sky-800" :
-                              f.type === "RELIGIEUX" ? "border-emerald-200 bg-emerald-100 text-emerald-800" :
-                              "border-amber-200 bg-amber-100 text-amber-900"
+                              f.type === "EXCEPTIONNEL" ? "border-[#DC2626] bg-[#FEE2E2] text-[#DC2626]" :
+                              f.type === "VACANCES" ? "border-[#E7DFD3] bg-[#F5F0E8] text-[#78716C]" :
+                              f.type === "RELIGIEUX" ? "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]" :
+                              "border-[#D97706] bg-[#FEF3C7] text-[#D97706]"
                             )}>{f.typeLabel}</Badge>
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {f.startDate === f.endDate ? f.startDate : `du ${f.startDate} au ${f.endDate}`}
                           </p>
                         </div>
-                        <Button variant="outline" size="sm" className="h-8 text-red-700 hover:bg-red-50" onClick={() => void supprimerFermeture(f.id)}>
+                        <Button variant="outline" size="sm" className="h-8 text-[#DC2626] hover:bg-[#FEE2E2]" onClick={() => void supprimerFermeture(f.id)}>
                           <Trash2 className="size-3.5" aria-hidden="true" />
                           Retirer
                         </Button>
@@ -1900,7 +1898,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
       </Tabs>
 
       {!integrity?.intact && integrity ? (
-        <div className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+        <div className="flex items-start gap-2 rounded-xl border border-[#DC2626] bg-[#FEE2E2] p-4 text-sm text-[#DC2626]">
           <ShieldX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
             La chaîne d&apos;intégrité du journal est cassée (ligne {integrity.brokenAt}). Contactez le support SmartOne.

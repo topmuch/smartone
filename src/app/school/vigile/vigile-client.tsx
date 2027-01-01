@@ -629,7 +629,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="theme-ecole mx-auto min-h-screen max-w-2xl space-y-4 px-4 py-4 sm:px-0 sm:py-6">
       {/* En-tête + école — logo de l'école (Paramètres) — pt 4 : pas de sélecteur pour le vigile */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
@@ -637,11 +637,11 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
             <img
               src={currentOrg.organisation.logo}
               alt={`Logo ${orgName}`}
-              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-[#E7DFD3]"
             />
           ) : null}
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight">Poste de vigile</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">Poste de vigile</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {pending
                 ? `Sortie en attente : ${pending.eleveName} — scannez le QR du tuteur`
@@ -658,8 +658,8 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
             aria-pressed={voiceEnabled}
             aria-label={voiceEnabled ? "Désactiver l'annonce vocale" : "Activer l'annonce vocale"}
             className={cn(
-              "h-10 gap-1.5 border-stone-200 px-3 text-xs font-bold",
-              voiceEnabled && "border-emerald-300 bg-emerald-50 text-emerald-700"
+              "h-10 gap-1.5 border-[#E7DFD3] px-3 text-xs font-bold",
+              voiceEnabled && "border-[#DCFCE7] bg-[#DCFCE7] text-[#14532D]"
             )}
           >
             {voiceEnabled ? (
@@ -697,7 +697,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
           <LogoutIconButton
             label="Se déconnecter du poste de vigile"
             redirectTo="/selection-espace"
-            className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
+            className="border border-[#E7DFD3] text-[#78716C] hover:bg-[#FEE2E2] hover:text-[#DC2626]"
           />
         </div>
       </div>
@@ -721,8 +721,8 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
             className={cn(
               "flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl border-2 text-xs font-bold transition-colors disabled:opacity-50",
               !pending && mode === key
-                ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                : "border-stone-200 bg-white text-stone-500 hover:bg-stone-50"
+                ? "border-[#14532D] bg-[#DCFCE7] text-[#14532D]"
+                : "border-[#E7DFD3] bg-white text-[#78716C] hover:bg-[#F5F0E8]"
             )}
           >
             <Icon className="size-4" aria-hidden="true" />
@@ -735,7 +735,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
         <Card className="gap-3 py-4">
           <CardContent className="px-4">
             <div className="flex items-center gap-3">
-              <BusFront className="size-5 shrink-0 text-emerald-700" aria-hidden="true" />
+              <BusFront className="size-5 shrink-0 text-[#14532D]" aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">Bus scanné</p>
                 <p className="text-xs text-muted-foreground">
@@ -744,7 +744,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
               </div>
             </div>
             {buses.length === 0 ? (
-              <p className="mt-2 text-sm text-amber-800">
+              <p className="mt-2 text-sm text-[#D97706]">
                 Aucun bus créé — le directeur doit ajouter la flotte dans « Cantine &amp; Bus ».
               </p>
             ) : (
@@ -758,8 +758,8 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
                     className={cn(
                       "rounded-full border-2 px-3 py-1.5 text-sm font-bold transition-colors",
                       busId === b.id
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-stone-200 bg-white text-stone-600"
+                        ? "border-[#14532D] bg-[#14532D] text-white"
+                        : "border-[#E7DFD3] bg-white text-[#78716C]"
                     )}
                   >
                     {b.name}
@@ -772,7 +772,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
       ) : null}
 
       {mode === "cantine" && !pending ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3 text-sm text-[#D97706]">
           <p className="font-bold">Mode cantine</p>
           <p className="text-xs">
             Repas validé si l&apos;élève a un abonnement actif et n&apos;a pas déjà été servi aujourd&apos;hui — solde affiché plein écran.
@@ -783,10 +783,10 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
       {/* Pt 1 — mode secours : petites touches ENTRÉE / SORTIE pour corriger
           une erreur. Par défaut, tout est automatique. */}
       {mode === "standard" ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E7DFD3] bg-[#F5F0E8] px-3 py-2">
           <div className="min-w-0">
-            <p className="text-xs font-bold text-stone-700">Détection automatique activée</p>
-            <p className="truncate text-[11px] text-stone-500">
+            <p className="text-xs font-bold text-[#1C1917]">Détection automatique activée</p>
+            <p className="truncate text-[11px] text-[#78716C]">
               Pas d&apos;entrée aujourd&apos;hui → ENTRÉE · déjà présent → SORTIE. Secours :
             </p>
           </div>
@@ -815,9 +815,9 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
                   "flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition-colors disabled:opacity-50",
                   secoursDirection === key
                     ? key === "EXIT"
-                      ? "border-stone-700 bg-stone-700 text-white"
-                      : "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-stone-200 bg-white text-stone-600 hover:bg-stone-100"
+                      ? "border-[#14532D] bg-[#14532D] text-white"
+                      : "border-[#14532D] bg-[#14532D] text-white"
+                    : "border-[#E7DFD3] bg-white text-[#78716C] hover:bg-[#F5F0E8]"
                 )}
               >
                 <Icon className="size-3.5" aria-hidden="true" />
@@ -829,18 +829,18 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
       ) : null}
 
       {pending ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3">
+        <div className="rounded-xl border border-[#D97706] bg-[#FEF3C7] p-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-sm font-bold text-amber-900">
+              <p className="text-sm font-bold text-[#D97706]">
                 Attente du tuteur — {pending.eleveName}
               </p>
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-[#D97706]">
                 Scannez le QR « TUT-… » du tuteur, ou touchez sa photo pour valider la remise au visage.
               </p>
               {pendingElapsedMin >= 5 ? (
                 <p
-                  className="mt-1 inline-flex animate-pulse items-center gap-1 rounded-md bg-amber-200 px-2 py-0.5 text-xs font-bold text-amber-900"
+                  className="mt-1 inline-flex animate-pulse items-center gap-1 rounded-md bg-[#FEF3C7] px-2 py-0.5 text-xs font-bold text-[#D97706]"
                   role="status"
                 >
                   <Timer className="size-3.5" aria-hidden="true" />
@@ -865,12 +865,12 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
                 <button
                   type="button"
                   onClick={() => setRemiseTuteur(t)}
-                  className="flex w-full flex-col items-center rounded-lg bg-white p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
+                  className="flex w-full flex-col items-center rounded-lg bg-white p-2 text-center ring-1 ring-[#D97706] transition hover:ring-2 hover:ring-[#14532D] active:scale-[0.98]"
                   aria-label={`Valider la remise à ${t.name}`}
                 >
-                  <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-stone-200" />
+                  <img src={t.photoUrl} alt={`Photo de ${t.name}`} className="size-16 rounded-full object-cover ring-1 ring-[#E7DFD3]" />
                   <p className="mt-1 truncate text-xs font-bold">{t.name}</p>
-                  <p className="text-[10px] text-stone-500">{t.relation}</p>
+                  <p className="text-[10px] text-[#78716C]">{t.relation}</p>
                 </button>
               </li>
             ))}
@@ -881,7 +881,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
               setAlerteNom("");
               setAlerteRouge(true);
             }}
-            className="mt-3 h-11 w-full bg-red-600 text-sm font-bold text-white hover:bg-red-700"
+            className="mt-3 h-11 w-full bg-[#DC2626] text-sm font-bold text-white hover:bg-[#B91C1C]"
             aria-label="Personne non autorisée — refuser la sortie"
           >
             <ShieldX className="size-4" aria-hidden="true" />
@@ -905,7 +905,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
               <img
                 src={remiseTuteur.photoUrl}
                 alt={`Photo de ${remiseTuteur.name}`}
-                className="size-28 rounded-2xl object-cover ring-2 ring-emerald-300"
+                className="size-28 rounded-2xl object-cover ring-2 ring-[#14532D]"
               />
               <p className="text-base font-bold">{remiseTuteur.name}</p>
               <p className="text-xs text-muted-foreground">
@@ -923,7 +923,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
             <Button
               onClick={() => void validateRemise()}
               disabled={remiseBusy}
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
+              className="bg-[#14532D] text-white hover:bg-[#0F3D22]"
             >
               {remiseBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
               Valider la remise
@@ -934,9 +934,9 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
 
       {/* Alerte rouge (pt 9) : récupérateur hors liste */}
       <Dialog open={alerteRouge} onOpenChange={(v) => !alerteBusy && setAlerteRouge(v)}>
-        <DialogContent className="max-w-sm border-red-300">
+        <DialogContent className="max-w-sm border-[#DC2626]">
           <DialogHeader>
-            <DialogTitle className="text-red-800">Personne non autorisée ?</DialogTitle>
+            <DialogTitle className="text-[#DC2626]">Personne non autorisée ?</DialogTitle>
             <DialogDescription>
               La sortie sera REFUSÉE, l&apos;alerte part immédiatement au directeur et aux parents, et l&apos;événement est
               enregistré dans le journal avec l&apos;heure et votre nom. Inscrivez le nom de la personne si vous le connaissez
@@ -956,7 +956,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
             <Button
               onClick={() => void declencherAlerteRouge()}
               disabled={alerteBusy}
-              className="bg-red-600 text-white hover:bg-red-700"
+              className="bg-[#DC2626] text-white hover:bg-[#B91C1C]"
             >
               {alerteBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldX className="size-4" aria-hidden="true" />}
               Refuser la sortie et alerter
@@ -968,19 +968,19 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
       {/* Caméra — démarrage automatique (pt 2), active en continu */}
       <Card className="gap-3 py-4">
         <CardContent className="px-4">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#052a1f]">
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#14532D]">
             <div id="vigile-reader" className="h-full w-full [&_video]:h-full [&_video]:w-full [&_video]:object-cover" />
             {!cameraActive ? (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#052a1f] p-5 text-center">
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#14532D] p-5 text-center">
                 {cameraStarting ? (
                   <>
-                    <Loader2 className="size-8 animate-spin text-emerald-400" aria-hidden="true" />
-                    <p className="text-sm font-medium text-emerald-100/80">Démarrage de la caméra…</p>
+                    <Loader2 className="size-8 animate-spin text-[#DCFCE7]" aria-hidden="true" />
+                    <p className="text-sm font-medium text-white/85">Démarrage de la caméra…</p>
                   </>
                 ) : cameraError ? (
                   <>
-                    <AlertTriangle className="size-8 text-amber-400" aria-hidden="true" />
-                    <p className="max-w-xs text-sm font-medium text-stone-200">{cameraError}</p>
+                    <AlertTriangle className="size-8 text-[#FEF3C7]" aria-hidden="true" />
+                    <p className="max-w-xs text-sm font-medium text-white/85">{cameraError}</p>
                     <Button type="button" onClick={() => void startCamera()} className="h-11 px-5 font-semibold">
                       <Camera className="size-4" aria-hidden="true" />
                       Réessayer
@@ -988,8 +988,8 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
                   </>
                 ) : (
                   <>
-                    <Loader2 className="size-8 animate-spin text-emerald-400" aria-hidden="true" />
-                    <p className="max-w-xs text-sm text-emerald-100/80">Préparation du lecteur QR…</p>
+                    <Loader2 className="size-8 animate-spin text-[#DCFCE7]" aria-hidden="true" />
+                    <p className="max-w-xs text-sm text-white/85">Préparation du lecteur QR…</p>
                   </>
                 )}
               </div>
@@ -1052,17 +1052,17 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
           {logs.length === 0 ? (
             <p className="mt-2 text-xs text-muted-foreground">Aucun scan — le premier passage apparaîtra ici.</p>
           ) : (
-            <ul className="mt-1 max-h-60 divide-y divide-stone-100 overflow-y-auto">
+            <ul className="mt-1 max-h-60 divide-y divide-[#E7DFD3] overflow-y-auto">
               {logs.map((l) => (
                 <li key={l.key} className="flex items-center gap-3 py-2 text-sm">
                   <span
                     className={cn(
                       "flex size-8 shrink-0 items-center justify-center rounded-full",
                       l.status === "ACCEPTED"
-                        ? "bg-emerald-100 text-emerald-700"
+                        ? "bg-[#DCFCE7] text-[#14532D]"
                         : l.status === "ATTENTE_TUTEUR"
-                          ? "bg-amber-100 text-amber-700"
-                          : "bg-red-100 text-red-700"
+                          ? "bg-[#FEF3C7] text-[#D97706]"
+                          : "bg-[#FEE2E2] text-[#DC2626]"
                     )}
                     aria-hidden="true"
                   >
@@ -1109,11 +1109,11 @@ function entryStatutInfo(statut: EntryStatut | undefined, retardMin: number | un
   void retardMin; // jamais de compteur de minutes brutes à l'écran
   switch (statut) {
     case "RETARD":
-      return { label: "En retard", cls: "border-amber-500 bg-amber-100 text-amber-900" };
+      return { label: "En retard", cls: "border-[#D97706] bg-[#FEF3C7] text-[#D97706]" };
     case "HORS_HORAIRE":
-      return { label: "Hors horaire", cls: "border-orange-500 bg-orange-100 text-orange-900" };
+      return { label: "Hors horaire", cls: "border-[#D97706] bg-[#FEF3C7] text-[#D97706]" };
     default:
-      return { label: "À l'heure", cls: "border-emerald-500 bg-emerald-100 text-emerald-800" };
+      return { label: "À l'heure", cls: "border-[#14532D] bg-[#DCFCE7] text-[#14532D]" };
   }
 }
 
@@ -1199,21 +1199,21 @@ function ResultScreen({
   // orange hors horaire. Une entrée hors horaire n'est JAMAIS verte.
   const theme = (() => {
     if (result.annulee) {
-      return { wrap: "border-emerald-400 bg-emerald-50", icon: "bg-emerald-500", title: "text-emerald-800", titleText: "Sortie annulée", Icon: RotateCcw };
+      return { wrap: "border-[#14532D] bg-[#DCFCE7]", icon: "bg-[#14532D]", title: "text-[#14532D]", titleText: "Sortie annulée", Icon: RotateCcw };
     }
     if (result.status === "ACCEPTED") {
       if (mode === "standard" && direction === "ENTRY" && result.entryStatut === "RETARD") {
-        return { wrap: "border-amber-500 bg-amber-50", icon: "bg-amber-500", title: "text-amber-900", titleText: "Entrée en retard", Icon: AlertTriangle };
+        return { wrap: "border-[#D97706] bg-[#FEF3C7]", icon: "bg-[#D97706]", title: "text-[#D97706]", titleText: "Entrée en retard", Icon: AlertTriangle };
       }
       if (mode === "standard" && direction === "ENTRY" && result.entryStatut === "HORS_HORAIRE") {
-        return { wrap: "border-orange-500 bg-orange-50", icon: "bg-orange-500", title: "text-orange-900", titleText: "⚠️ Entrée hors horaire", Icon: AlertTriangle };
+        return { wrap: "border-[#D97706] bg-[#FEF3C7]", icon: "bg-[#D97706]", title: "text-[#D97706]", titleText: "⚠️ Entrée hors horaire", Icon: AlertTriangle };
       }
-      return { wrap: "border-emerald-500 bg-emerald-50", icon: "bg-emerald-600", title: "text-emerald-800", titleText: mode === "cantine" ? "Repas validé" : mode === "bus" ? (result.sens === "DESCENTE" ? "Descente enregistrée" : "Montée enregistrée") : direction === "ENTRY" ? "Entrée enregistrée" : "Sortie confirmée", Icon: ShieldCheck };
+      return { wrap: "border-[#14532D] bg-[#DCFCE7]", icon: "bg-[#14532D]", title: "text-[#14532D]", titleText: mode === "cantine" ? "Repas validé" : mode === "bus" ? (result.sens === "DESCENTE" ? "Descente enregistrée" : "Montée enregistrée") : direction === "ENTRY" ? "Entrée enregistrée" : "Sortie confirmée", Icon: ShieldCheck };
     }
     if (result.status === "ATTENTE_TUTEUR") {
-      return { wrap: "border-amber-500 bg-amber-50", icon: "bg-amber-500", title: "text-amber-800", titleText: "Attente du tuteur", Icon: AlertTriangle };
+      return { wrap: "border-[#D97706] bg-[#FEF3C7]", icon: "bg-[#D97706]", title: "text-[#D97706]", titleText: "Attente du tuteur", Icon: AlertTriangle };
     }
-    return { wrap: "border-red-500 bg-red-50", icon: "bg-red-600", title: "text-red-800", titleText: mode === "standard" ? "Accès refusé" : "Scan refusé", Icon: ShieldX };
+    return { wrap: "border-[#DC2626] bg-[#FEE2E2]", icon: "bg-[#DC2626]", title: "text-[#DC2626]", titleText: mode === "standard" ? "Accès refusé" : "Scan refusé", Icon: ShieldX };
   })();
 
   const eleve = result.eleve;
@@ -1267,17 +1267,17 @@ function ResultScreen({
     if (result.status === "ACCEPTED") {
       const reste = typeof result.repasRestants === "number" ? result.repasRestants : null;
       return {
-        cls: "bg-emerald-100 text-emerald-900 ring-emerald-300",
+        cls: "bg-[#DCFCE7] text-[#14532D] ring-[#14532D]",
         text: `✅ Repas validé${reste !== null ? ` — Solde restant : ${reste} repas` : ""}`,
       };
     }
     if (result.dejaAt) {
       return {
-        cls: "bg-amber-100 text-amber-900 ring-amber-300",
+        cls: "bg-[#FEF3C7] text-[#D97706] ring-[#D97706]",
         text: `⚠️ Déjà scanné aujourd'hui à ${formatHeureDakar(result.dejaAt)}`,
       };
     }
-    return { cls: "bg-red-100 text-red-800 ring-red-300", text: "❌ Solde insuffisant" };
+    return { cls: "bg-[#FEE2E2] text-[#DC2626] ring-[#DC2626]", text: "❌ Solde insuffisant" };
   })();
 
   // Pt 18 — bus : montée/descente détectées automatiquement.
@@ -1314,7 +1314,7 @@ function ResultScreen({
               </span>
             </div>
           ) : (
-            <span className="mt-4 flex size-36 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-stone-500 shadow-lg">
+            <span className="mt-4 flex size-36 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-[#78716C] shadow-lg">
               {initials(nomAffiche)}
             </span>
           )}
@@ -1322,23 +1322,23 @@ function ResultScreen({
           {result.recuperateur ? (
             // Pt 13 — sortie confirmée avec la photo du récupérateur
             <>
-              <p className="mt-3 text-center text-2xl font-bold leading-tight text-stone-900">{nomAffiche}</p>
-              <p className="text-center text-sm font-medium text-stone-600">
+              <p className="mt-3 text-center text-2xl font-bold leading-tight text-[#1C1917]">{nomAffiche}</p>
+              <p className="text-center text-sm font-medium text-[#78716C]">
                 Récupère {name}
                 {eleve ? ` · ${eleve.classeName}` : ""}
               </p>
             </>
           ) : (
             <>
-              <p className="mt-3 text-center text-3xl font-bold leading-tight text-stone-900">{name}</p>
-              {eleve ? <p className="text-sm font-medium text-stone-600">{eleve.classeName}</p> : null}
+              <p className="mt-3 text-center text-3xl font-bold leading-tight text-[#1C1917]">{name}</p>
+              {eleve ? <p className="text-sm font-medium text-[#78716C]">{eleve.classeName}</p> : null}
             </>
           )}
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             {/* Pt 6 — une seule ligne d'heure + statut d'entrée */}
             {mode !== "cantine" || result.status !== "REFUSED" ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-stone-700">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E7DFD3] bg-white px-2.5 py-0.5 text-xs font-semibold text-[#1C1917]">
                 {mode === "cantine" ? (
                   <Utensils className="size-3.5" aria-hidden="true" />
                 ) : mode === "bus" ? (
@@ -1362,12 +1362,12 @@ function ResultScreen({
               </span>
             ) : null}
             {eleve?.carteCode ? (
-              <span className="rounded-full border border-stone-200 bg-white px-2.5 py-0.5 font-mono text-xs text-stone-600">
+              <span className="rounded-full border border-[#E7DFD3] bg-white px-2.5 py-0.5 font-mono text-xs text-[#78716C]">
                 {eleve.carteCode}
               </span>
             ) : null}
             {direction === "EXIT" && eleve?.sortieAutonome && !result.recuperateur ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#14532D] bg-[#DCFCE7] px-2.5 py-1 text-xs font-bold text-[#14532D]">
                 <CheckCircle2 className="size-3.5" aria-hidden="true" />
                 Sortie autonome autorisée (parent)
               </span>
@@ -1375,12 +1375,12 @@ function ResultScreen({
           </div>
 
           {mode === "cantine" && result.status === "ACCEPTED" && result.abonnement ? (
-            <p className="mt-1 text-xs font-medium text-stone-600">
+            <p className="mt-1 text-xs font-medium text-[#78716C]">
               Abonnement {result.abonnement.type === "MENSUEL" ? `mensuel (${result.abonnement.mois})` : "journalier"}
             </p>
           ) : null}
           {mode === "bus" && result.arret ? (
-            <p className="mt-1 text-xs font-medium text-stone-600">Arrêt : {result.arret}</p>
+            <p className="mt-1 text-xs font-medium text-[#78716C]">Arrêt : {result.arret}</p>
           ) : null}
 
           {/* Pt 17 — statut repas plein écran (vert / rouge / déjà scanné) */}
@@ -1391,18 +1391,18 @@ function ResultScreen({
           ) : null}
           {/* Pt 18 — 🚌 montée / descente */}
           {busStatus ? (
-            <p className="mt-3 w-full rounded-xl bg-emerald-100 p-3 text-center text-base font-bold text-emerald-900 ring-2 ring-emerald-300">
+            <p className="mt-3 w-full rounded-xl bg-[#DCFCE7] p-3 text-center text-base font-bold text-[#14532D] ring-2 ring-[#14532D]">
               {busStatus.text}
             </p>
           ) : null}
 
           {result.status === "REFUSED" && result.reason && !cantineStatus ? (
-            <p className="mt-3 rounded-lg bg-white p-3 text-center text-base font-semibold text-red-700 ring-1 ring-red-200">
+            <p className="mt-3 rounded-lg bg-white p-3 text-center text-base font-semibold text-[#DC2626] ring-1 ring-[#DC2626]">
               {result.reason}
             </p>
           ) : null}
           {result.status === "REFUSED" && cantineStatus ? (
-            <p className="mt-2 text-center text-xs font-medium text-stone-600">{result.reason}</p>
+            <p className="mt-2 text-center text-xs font-medium text-[#78716C]">{result.reason}</p>
           ) : null}
 
           {result.status === "ATTENTE_TUTEUR" ? (
@@ -1418,8 +1418,8 @@ function ResultScreen({
                   phone: t.phone,
                 }));
               return (
-                <div className="mt-3 w-full rounded-xl bg-white p-3 ring-1 ring-amber-200">
-                  <p className="mb-2 text-center text-sm font-bold text-amber-900">
+                <div className="mt-3 w-full rounded-xl bg-white p-3 ring-1 ring-[#D97706]">
+                  <p className="mb-2 text-center text-sm font-bold text-[#D97706]">
                     Personnes autorisées à récupérer — vérifiez la photo
                   </p>
                   {personnes.length > 0 ? (
@@ -1429,16 +1429,16 @@ function ResultScreen({
                           <button
                             type="button"
                             onClick={() => onSelectPersonne(p)}
-                            className="flex w-full flex-col items-center rounded-lg bg-amber-50 p-2 text-center ring-1 ring-amber-200 transition hover:ring-2 hover:ring-emerald-400 active:scale-[0.98]"
+                            className="flex w-full flex-col items-center rounded-lg bg-[#FEF3C7] p-2 text-center ring-1 ring-[#D97706] transition hover:ring-2 hover:ring-[#14532D] active:scale-[0.98]"
                             aria-label={`Valider la remise à ${p.name}`}
                           >
                             <img
                               src={p.photoUrl}
                               alt={`Photo de ${p.name}`}
-                              className="size-20 rounded-full object-cover ring-1 ring-amber-200"
+                              className="size-20 rounded-full object-cover ring-1 ring-[#D97706]"
                             />
                             <p className="mt-1 truncate text-xs font-bold">{p.name}</p>
-                            <p className="text-[10px] text-stone-500">
+                            <p className="text-[10px] text-[#78716C]">
                               {p.relation}
                               {p.phone ? ` · ${p.phone}` : ""}
                             </p>
@@ -1447,17 +1447,17 @@ function ResultScreen({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-center text-sm font-medium text-red-700">
+                    <p className="text-center text-sm font-medium text-[#DC2626]">
                       Aucune personne autorisée enregistrée pour cet élève.
                     </p>
                   )}
-                  <p className="mt-2 text-center text-xs font-bold text-amber-800">
+                  <p className="mt-2 text-center text-xs font-bold text-[#D97706]">
                     Sortie bloquée : touchez la photo de la personne présente, ou scannez son QR « TUT-… » (remise directe).
                   </p>
                   <Button
                     type="button"
                     onClick={onAlerteRouge}
-                    className="mt-2 h-11 w-full bg-red-600 text-base font-bold text-white hover:bg-red-700"
+                    className="mt-2 h-11 w-full bg-[#DC2626] text-base font-bold text-white hover:bg-[#B91C1C]"
                     aria-label="Personne non autorisée — refuser la sortie"
                   >
                     <ShieldX className="size-4" aria-hidden="true" />
@@ -1476,14 +1476,14 @@ function ResultScreen({
                   className={cn(
                     "flex items-start gap-2 rounded-lg p-3 text-left text-sm font-medium",
                     result.status === "ACCEPTED"
-                      ? "bg-white text-emerald-800 ring-1 ring-emerald-200" // pt 14 — pas de jaune pour une sortie normale
-                      : "bg-amber-100 text-amber-900"
+                      ? "bg-white text-[#14532D] ring-1 ring-[#14532D]" // pt 14 — pas de jaune pour une sortie normale
+                      : "bg-[#FEF3C7] text-[#D97706]"
                   )}
                 >
                   {result.status === "ACCEPTED" ? (
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#14532D]" aria-hidden="true" />
                   ) : (
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[#D97706]" aria-hidden="true" />
                   )}
                   <span>{a}</span>
                 </li>
@@ -1496,7 +1496,7 @@ function ResultScreen({
             <p
               className={cn(
                 "mt-3 w-full rounded-lg p-2.5 text-center text-sm font-semibold",
-                preuveAlerte.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-800"
+                preuveAlerte.ok ? "bg-[#DCFCE7] text-[#14532D]" : "bg-[#FEE2E2] text-[#DC2626]"
               )}
             >
               {preuveAlerte.text}
@@ -1504,7 +1504,7 @@ function ResultScreen({
           ) : null}
 
           {autoClose ? (
-            <p className="mt-2 text-center text-[11px] font-medium text-stone-500">
+            <p className="mt-2 text-center text-[11px] font-medium text-[#78716C]">
               Retour caméra automatique… ({RESULT_AUTO_MS / 1000} s)
             </p>
           ) : null}
@@ -1518,7 +1518,7 @@ function ResultScreen({
               type="button"
               variant="outline"
               onClick={onAnnulerSortie}
-              className="mt-2 h-11 w-full text-sm font-bold text-stone-700"
+              className="mt-2 h-11 w-full text-sm font-bold text-[#1C1917]"
             >
               <X className="size-4" aria-hidden="true" />
               Annuler la sortie

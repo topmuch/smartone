@@ -143,6 +143,98 @@ html.dark {
   }
 }
 
+/* ─────────────────────────────────────────────────────────────
+   THÈME ÉCOLE (Smart School) — palette unique premium, appliqué
+   via la classe .theme-ecole : directeur, parent, fiche publique
+   QR et carte élève imprimable. Aucun autre écran n'est affecté.
+   ───────────────────────────────────────────────────────────── */
+.theme-ecole {
+  /* Fond crème chaud, cartes blanches, bordures sable */
+  --background: #FAF6EF;
+  --foreground: #1C1917;
+  --card: #FFFFFF;
+  --card-foreground: #1C1917;
+  --popover: #FFFFFF;
+  --popover-foreground: #1C1917;
+  /* Vert bouteille : boutons principaux, onglet actif, en-têtes */
+  --primary: #14532D;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F0E8;
+  --secondary-foreground: #1C1917;
+  /* Gris fermeture / vacances + texte secondaire */
+  --muted: #F5F0E8;
+  --muted-foreground: #78716C;
+  /* Vert clair : fonds de badges positifs (Présent, À l'école) */
+  --accent: #DCFCE7;
+  --accent-foreground: #14532D;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --success: #14532D;
+  --warning: #D97706;
+  --border: #E7DFD3;
+  --input: #E7DFD3;
+  --ring: #14532D;
+  /* Navigation école claire : actif = vert sur fond vert clair */
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #1C1917;
+  --sidebar-primary: #DCFCE7;
+  --sidebar-primary-foreground: #14532D;
+  --sidebar-accent: #F5F0E8;
+  --sidebar-accent-foreground: #1C1917;
+  --sidebar-border: #E7DFD3;
+  --sidebar-ring: #14532D;
+  /* Typographie : Inter ou équivalent système */
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* Composants du thème école : arrondis 16px cartes / 12px boutons et
+   champs / 999px badges, ombres très légères uniquement. */
+.theme-ecole [data-slot="card"] {
+  border-radius: 16px;
+  border-color: #E7DFD3;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.theme-ecole [data-slot="button"] {
+  border-radius: 12px;
+  font-weight: 600;
+}
+.theme-ecole [data-slot="input"],
+.theme-ecole [data-slot="textarea"] {
+  border-radius: 12px;
+  min-height: 52px;
+  border-color: #E7DFD3;
+  background-color: #FFFFFF;
+}
+.theme-ecole [data-slot="input"]:focus,
+.theme-ecole [data-slot="textarea"]:focus {
+  border-color: #14532D;
+  box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.12);
+}
+.theme-ecole [data-slot="badge"] {
+  border-radius: 999px;
+}
+
+/* Texte courant jamais en dessous de 14px, même pour les mentions */
+.theme-ecole .text-xs,
+.theme-ecole .text-\[10px\],
+.theme-ecole .text-\[11px\],
+.theme-ecole .text-\[13px\] {
+  font-size: 0.875rem;
+  line-height: 1.35rem;
+}
+
+/* Onglets : actif en vert sur fond vert clair, inactif en gris */
+.theme-ecole [data-slot="tabs-trigger"][data-state="active"] {
+  background-color: #DCFCE7;
+  color: #14532D;
+  font-weight: 600;
+}
+.theme-ecole [data-slot="tabs-list"] {
+  background-color: #F5F0E8;
+}
+
 /* Scrollbar discrète pour les longues listes */
 .scroll-slim::-webkit-scrollbar {
   width: 6px;

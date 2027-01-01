@@ -337,7 +337,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
       name: eleve.organisation.name,
       logo: eleve.organisation.logo,
       neighborhood: eleve.organisation.neighborhood,
-      themePrimary: cfg.theme?.primary ?? "#065f46",
+      themePrimary: cfg.theme?.primary ?? "#14532D",
       phone: cfg.contact?.phone ?? null,
       astreintePhone: cfg.contact?.urgencePhone ?? cfg.contact?.phone ?? null,
     },

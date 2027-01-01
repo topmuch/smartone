@@ -180,22 +180,22 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
     <div className="space-y-3">
       {/* ── MODE CAMÉLÉON : contact direct ── */}
       {urgenceContact ? (
-        <div className="rounded-2xl border bg-white p-4 shadow-sm">
-          <p className="text-base font-bold text-stone-900">{urgenceContact.name}</p>
-          <p className="text-sm text-stone-500">{urgenceContact.relation} de l&apos;élève — contact direct</p>
+        <div className="rounded-2xl border border-[#E7DFD3] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+          <p className="text-base font-bold text-[#1C1917]">{urgenceContact.name}</p>
+          <p className="text-sm text-[#78716C]">{urgenceContact.relation} de l&apos;élève — contact direct</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <a
               href={whatsappHref(urgenceContact.phone, message)}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
+              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white transition-colors hover:bg-[#0F3D22]"
             >
               <MessageCircle className="size-4" aria-hidden="true" />
               WhatsApp
             </a>
             <a
               href={`tel:${urgenceContact.phone}`}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-stone-50"
+              className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-[#F5F0E8]"
               style={{ borderColor: primary, color: primary }}
             >
               <Phone className="size-4" aria-hidden="true" />
@@ -204,21 +204,21 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
           </div>
         </div>
       ) : schoolPhone ? (
-        <div className="rounded-2xl border bg-white p-4 shadow-sm">
-          <p className="text-sm font-bold text-stone-800">{schoolName} — contact direct</p>
+        <div className="rounded-2xl border border-[#E7DFD3] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+          <p className="text-sm font-bold text-[#1C1917]">{schoolName} — contact direct</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <a
               href={`https://wa.me/${schoolPhone.replace(/\D/g, "")}?text=${encodeURIComponent(MESSAGE_PREREMPLI)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
+              className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white transition-colors hover:bg-[#0F3D22]"
             >
               <MessageCircle className="size-4" aria-hidden="true" />
               WhatsApp école
             </a>
             <a
               href={`tel:${schoolPhone}`}
-              className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-stone-50"
+              className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-[#F5F0E8]"
               style={{ borderColor: primary, color: primary }}
             >
               <Phone className="size-4" aria-hidden="true" />
@@ -230,22 +230,22 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
 
       {/* Partage volontaire de position (caméléon + secours) */}
       {urgenceContact || secours ? (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4">
-          <p className="flex items-center gap-2 text-sm font-bold text-blue-900">
+        <div className="rounded-2xl border border-[#E7DFD3] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+          <p className="flex items-center gap-2 text-sm font-bold text-[#1C1917]">
             <Navigation className="size-4" aria-hidden="true" />
             Partagez ma position
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-blue-800">
+          <p className="mt-1 text-xs leading-relaxed text-[#78716C]">
             Sur votre accord uniquement : votre position alerte immédiatement les parents et l&apos;école avec le lieu où
             se trouve l&apos;enfant. Aucune position n&apos;est transmise sans votre action explicite.
           </p>
           {positionSent ? (
-            <p className="mt-3 rounded-xl bg-white p-3 text-sm font-semibold text-emerald-800">
+            <p className="mt-3 rounded-xl bg-white p-3 text-sm font-semibold text-[#14532D]">
               Position transmise — les parents et l&apos;école viennent de la recevoir. Merci de rester avec l&apos;enfant.
             </p>
           ) : position ? (
             <div className="mt-3 rounded-xl bg-white p-3 text-sm">
-              <p className="flex items-center gap-2 font-semibold text-emerald-800">
+              <p className="flex items-center gap-2 font-semibold text-[#14532D]">
                 <MapPin className="size-4" aria-hidden="true" />
                 Position capturée
               </p>
@@ -253,7 +253,7 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
                 href={`https://maps.google.com/?q=${position.lat.toFixed(5)},${position.lng.toFixed(5)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-1 block break-all text-xs font-medium text-blue-700 underline"
+                className="mt-1 block break-all text-xs font-medium text-[#14532D] underline"
               >
                 https://maps.google.com/?q={position.lat.toFixed(5)},{position.lng.toFixed(5)}
               </a>
@@ -263,37 +263,37 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
               type="button"
               onClick={partagerPositionUrgence}
               disabled={locating}
-              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 text-sm font-bold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white transition-colors hover:bg-[#0F3D22] disabled:opacity-60"
             >
               {locating ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />}
               {locating ? "Capture de la position…" : "Partager ma position maintenant"}
             </button>
           )}
-          {geoError ? <p className="mt-2 text-xs font-medium text-red-700">{geoError}</p> : null}
+          {geoError ? <p className="mt-2 text-xs font-medium text-[#DC2626]">{geoError}</p> : null}
         </div>
       ) : null}
 
       {/* ── MODE SECOURS : contacts de récupération ── */}
       {secours && secours.length > 0 ? (
         <div className="space-y-3">
-          <p className="text-center text-sm font-bold text-stone-700">Personnes autorisées à récupérer l&apos;enfant</p>
+          <p className="text-center text-sm font-bold text-[#1C1917]">Personnes autorisées à récupérer l&apos;enfant</p>
           {secours.map((t) => (
-            <div key={t.phone} className="rounded-2xl border bg-white p-4 shadow-sm">
-              <p className="text-base font-bold text-stone-900">{t.name}</p>
-              <p className="text-sm text-stone-500">{t.relation} de l&apos;élève</p>
+            <div key={t.phone} className="rounded-2xl border border-[#E7DFD3] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+              <p className="text-base font-bold text-[#1C1917]">{t.name}</p>
+              <p className="text-sm text-[#78716C]">{t.relation} de l&apos;élève</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <a
                   href={whatsappHref(t.phone, message)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
+                  className="flex h-12 items-center justify-center gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white transition-colors hover:bg-[#0F3D22]"
                 >
                   <MessageCircle className="size-4" aria-hidden="true" />
                   WhatsApp
                 </a>
                 <a
                   href={`tel:${t.phone}`}
-                  className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-stone-50"
+                  className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition-colors hover:bg-[#F5F0E8]"
                   style={{ borderColor: primary, color: primary }}
                 >
                   <Phone className="size-4" aria-hidden="true" />
@@ -307,29 +307,29 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
 
       {/* ── MODE NORMAL : « Signaler un problème » en 1 clic ── */}
       {signaler ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+        <div className="rounded-2xl border border-[#D97706] bg-[#FEF3C7] p-4">
           {signalerSent ? (
-            <p className="text-sm font-bold text-emerald-800">
+            <p className="text-sm font-bold text-[#14532D]">
               Signalement envoyé à l&apos;école et aux parents. Merci de rester avec l&apos;enfant si possible.
             </p>
           ) : !signalerOpen ? (
             <button
               type="button"
               onClick={() => setSignalerOpen(true)}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-bold text-white transition-colors hover:bg-amber-600"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#D97706] text-sm font-semibold text-white transition-colors hover:bg-[#B45309]"
             >
               <Siren className="size-4" aria-hidden="true" />
               Signaler un problème
             </button>
           ) : (
             <div className="space-y-3">
-              <p className="text-sm font-bold text-amber-900">Signaler un problème — sans appeler</p>
+              <p className="text-sm font-bold text-[#D97706]">Signaler un problème — sans appeler</p>
               <Textarea
                 value={signalerMsg}
                 onChange={(e) => setSignalerMsg(e.target.value)}
                 placeholder="Décrivez brièvement la situation (facultatif)…"
                 rows={2}
-                className="border-amber-200 bg-white"
+                className="border-[#D97706]/30 bg-white"
               />
               {recording ? (
                 <Button type="button" variant="destructive" className="h-10 w-full" onClick={stopRecord}>
@@ -337,22 +337,22 @@ export default function CarteActions({ primary, urgenceContact, schoolPhone, sch
                   Arrêter le vocal ({recordSec} s)
                 </Button>
               ) : (
-                <Button type="button" variant="outline" className="h-10 w-full border-amber-300 bg-white" onClick={() => void startRecord()} disabled={Boolean(audioBlob)}>
-                  <Mic className="size-4 text-amber-700" aria-hidden="true" />
+                <Button type="button" variant="outline" className="h-10 w-full border-[#D97706]/30 bg-white" onClick={() => void startRecord()} disabled={Boolean(audioBlob)}>
+                  <Mic className="size-4 text-[#D97706]" aria-hidden="true" />
                   {audioBlob ? "Vocal joint" : "Ajouter un message vocal"}
                 </Button>
               )}
               {audioBlob ? <audio controls src={URL.createObjectURL(audioBlob)} className="h-9 w-full" aria-label="Votre vocal" /> : null}
               <Button
                 type="button"
-                className="h-11 w-full bg-amber-500 text-white hover:bg-amber-600"
+                className="h-11 w-full bg-[#D97706] text-white hover:bg-[#B45309]"
                 disabled={signalerSending}
                 onClick={() => void envoyerSignalement(true)}
               >
                 {signalerSending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
                 Envoyer à l&apos;école et aux parents
               </Button>
-              <p className="text-xs text-amber-800">
+              <p className="text-xs text-[#D97706]">
                 Votre position est partagée avec l&apos;alerte uniquement si votre navigateur l&apos;autorise — jamais sans votre accord.
               </p>
             </div>
