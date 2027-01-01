@@ -96,7 +96,7 @@ export async function resolveUserContexts(user: ContextUser): Promise<ProductCon
   for (const m of membres) {
     const roleLabel = ROLE_LABELS[m.role] ?? m.role;
     if (m.organisation.type === "SCHOOL") {
-      const href = m.role === "PARENT" ? "/school/parent" : m.role === "GARDIEN" ? "/school/vigile" : "/school";
+      const href = m.role === "PARENT" ? "/school/parent" : m.role === "GARDIEN" ? "/school/vigile" : m.role === "ENSEIGNANT" ? "/school/enseignant" : "/school";
       contexts.push({
         type: "SCHOOL",
         href,

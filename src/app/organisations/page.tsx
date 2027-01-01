@@ -41,6 +41,7 @@ function accueilParRole(role: string, type: string): string | null {
   if (type === "SCHOOL") {
     if (role === "PARENT") return "/school/parent";
     if (role === "GARDIEN") return "/school/vigile";
+    if (role === "ENSEIGNANT") return "/school/enseignant";
     return "/school";
   }
   if (type === "BUSINESS") {

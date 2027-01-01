@@ -12,7 +12,7 @@ export default async function SchoolDashboardLayout({ children }: { children: Re
   const user = await getAuthorizedUser([]);
   if (!user) redirect("/login?next=/school");
 
-  // Première organisation SCHOOL active du compte → ses modules.
+  // Première organisation SCHOOL active du compte → ses modules + rôle.
   const membership = await db.membreOrganisation.findFirst({
     where: { userId: user.id, status: "ACTIVE", organisation: { type: "SCHOOL", status: { not: "PENDING" } } },
     include: { organisation: { select: { id: true, type: true } } },
@@ -23,7 +23,7 @@ export default async function SchoolDashboardLayout({ children }: { children: Re
     : undefined;
 
   return (
-    <ProShell product="school" userName={user.name} moduleStates={moduleStates}>
+    <ProShell product="school" userName={user.name} moduleStates={moduleStates} schoolRole={membership?.role ?? undefined}>
       {children}
     </ProShell>
   );

@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BookOpen,
   Clock,
   GraduationCap,
   Home,
   LayoutDashboard,
   ReceiptText,
   ScanLine,
+  ScrollText,
   Store,
+  UserCog,
   Utensils,
   Users,
   type LucideIcon,
@@ -19,14 +22,16 @@ import { SmartOneLogo } from "@/components/smartone/Logo";
 import { LogoutButton, LogoutIconButton } from "@/components/smartone/LogoutButton";
 import { ThemeToggle } from "@/components/smartone/ThemeToggle";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; moduleKey?: string; anyOf?: string[] };
+type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; moduleKey?: string; anyOf?: string[]; roles?: string[] };
 
 const SCHOOL_NAV: NavItem[] = [
-  { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true },
-  { href: "/school/eleves", label: "Élèves & classes", icon: Users },
-  { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"] },
-
-  { href: "/school/vigile", label: "Scanner (vigile)", icon: ScanLine },
+  { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true, roles: ["DIRECTEUR"] },
+  { href: "/school/eleves", label: "Élèves & classes", icon: Users, roles: ["DIRECTEUR"] },
+  { href: "/school/comptes", label: "Comptes", icon: UserCog, roles: ["DIRECTEUR"] },
+  { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"], roles: ["DIRECTEUR"] },
+  { href: "/school/enseignant", label: "Ma classe", icon: BookOpen, roles: ["ENSEIGNANT"] },
+  { href: "/school/vigile", label: "Scanner (vigile)", icon: ScanLine, roles: ["DIRECTEUR", "GARDIEN", "ENSEIGNANT"] },
+  { href: "/school/logs", label: "Logs", icon: ScrollText, roles: ["DIRECTEUR"] },
 ];
 
 const BUSINESS_NAV: NavItem[] = [
@@ -63,18 +68,23 @@ export function ProShell({
   product,
   userName,
   moduleStates,
+  /** Rôle du membre dans l'organisation (school) : filtre le menu — un
+   *  enseignant ne voit que « Ma classe », un gardien que le scan. */
+  schoolRole,
   children,
 }: {
   product: keyof typeof PRODUCTS;
   userName: string;
   /** Modules actifs de l'organisation — le menu n'affiche que les modules actifs. */
   moduleStates?: Record<string, boolean>;
+  schoolRole?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const conf = PRODUCTS[product];
   const ProductIcon = conf.icon;
   const visibleNav = conf.nav.filter((item) => {
+    if (item.roles?.length && schoolRole && !item.roles.includes(schoolRole)) return false;
     if (!moduleStates) return true;
     if (item.anyOf?.length) return item.anyOf.some((k) => moduleStates[k] !== false);
     if (!item.moduleKey) return true;

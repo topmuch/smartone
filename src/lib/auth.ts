@@ -15,6 +15,7 @@ export type SessionUser = {
   role: string;
   residenceId: string | null;
   isVerified: boolean;
+  mustChangePassword?: boolean;
 };
 
 /** Crée une session et pose le cookie httpOnly. */
@@ -48,9 +49,9 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       await db.session.delete({ where: { id: session.id } }).catch(() => undefined);
       return null;
     }
-    // Compte bloqué par la plateforme (litige, fraude…) : la session devient
+    // Compte bloqué ou en corbeille (suspendu / supprimé) : la session devient
     // invalide immédiatement, comme si l'utilisateur était déconnecté.
-    if (session.user.blocked) {
+    if (session.user.blocked || session.user.deletedAt) {
       await db.session.deleteMany({ where: { userId: session.user.id } }).catch(() => undefined);
       return null;
     }
@@ -62,6 +63,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       role: session.user.role,
       residenceId: session.user.residenceId,
       isVerified: session.user.isVerified,
+      mustChangePassword: session.user.mustChangePassword,
     };
   } catch {
     return null;

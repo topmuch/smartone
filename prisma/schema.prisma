@@ -95,6 +95,9 @@ model User {
   residence            Residence?             @relation(fields: [residenceId], references: [id])
   isVerified           Boolean                @default(false) // validé par le syndic
   blocked              Boolean                @default(false) // bloqué par le superadmin (litige, fraude…) — aucune session active acceptée
+  mustChangePassword   Boolean                @default(false) // mot de passe temporaire : changement OBLIGATOIRE à la prochaine connexion
+  lastLoginAt          DateTime? // dernière connexion réussie (onglet Comptes / logs)
+  deletedAt            DateTime? // corbeille : compte enseignant/gardien supprimé — restaurable 30 jours puis purge
   createdAt            DateTime               @default(now())
   memberships          LogementMember[]
   scans                Scan[]
@@ -1131,6 +1134,10 @@ model Organisation {
   joursFermeture  JourFermeture[]
   abonnementOrg   AbonnementOrg?
   facturesOrg     FactureOrg[]
+  // Corbeille : école supprimée → deletedAt renseigné, comptes bloqués,
+  // restaurable 30 jours puis purge définitive automatique (sweep).
+  deletedAt       DateTime?
+  deletedById     String?
 
   @@index([type])
   @@index([status])
@@ -1732,4 +1739,41 @@ model OrgPack {
   @@unique([orgKey])
   @@index([packId])
   @@map("org_packs")
+}
+
+// ─────────────────────────────────────────────────────────────
+// JOURNAUX DE SÉCURITÉ (écoles) — connexions horodatées et actions sensibles.
+// LoginLog : chaque tentative de connexion (réussie ou échouée) avec le motif.
+// ActionLog : création, suspension, suppression, restauration, régénération
+// d'identifiants — qui l'a fait, quand, sur quel compte / quelle école.
+// ─────────────────────────────────────────────────────────────
+model LoginLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  userName  String   // snapshot du nom — le log reste lisible si le compte disparaît
+  role      String?
+  orgId     String? // école concernée (première école du compte)
+  orgName   String?
+  email     String // identifiant tenté
+  success   Boolean
+  reason    String? // OK | BAD_PASSWORD | EMAIL_REQUIRED | BLOCKED | DELETED | SCHOOL_SUSPENDED | RATE_LIMITED | UNKNOWN
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model ActionLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorName  String
+  action     String // CREATE_SCHOOL | CREATE_ACCOUNT | SUSPEND_ACCOUNT | REACTIVATE_ACCOUNT | TRASH_ACCOUNT | RESTORE_ACCOUNT | REGEN_CREDENTIALS | SUSPEND_SCHOOL | REACTIVATE_SCHOOL | TRASH_SCHOOL | RESTORE_SCHOOL | PURGE_SCHOOL
+  targetUser String? // compte cible (nom snapshot)
+  orgId      String?
+  orgName    String?
+  detail     String   @default("{}") // JSON : ids des comptes bloqués à la corbeille, credentials générés, etc.
+  createdAt  DateTime @default(now())
+
+  @@index([orgId, createdAt])
 }

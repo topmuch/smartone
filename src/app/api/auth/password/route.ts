@@ -8,7 +8,8 @@ import { hashPassword, normalizeEmail, validatePasswordStrength, verifyPassword 
  * Si un mot de passe existe déjà, l'ancien est obligatoire pour le changer.
  */
 export async function POST(request: Request) {
-  const { user, error } = await requireApiUser([]);
+  // Exemptée du blocage mustChangePassword : c'est la route qui le lève.
+  const { user, error } = await requireApiUser([], { allowPasswordChange: true });
   if (error) return error;
 
   let body: { email?: string; currentPassword?: string; newPassword?: string };
@@ -31,8 +32,11 @@ export async function POST(request: Request) {
     if (!ok) return jsonError("Mot de passe actuel incorrect.", 403);
   }
 
-  const data: { passwordHash: string; email?: string } = {
+  const data: { passwordHash: string; email?: string; mustChangePassword?: boolean } = {
     passwordHash: await hashPassword(newPassword),
+    // Le changement (initial du mot de passe temporaire ou postérieur) lève
+    // le drapeau : l'utilisateur retrouve un accès complet.
+    mustChangePassword: false,
   };
 
   if (body.email !== undefined) {

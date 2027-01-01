@@ -302,6 +302,11 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
         return;
       }
       toast.success("Connexion réussie");
+      if (data.mustChangePassword) {
+        // Mot de passe temporaire : le changement est OBLIGATOIRE avant tout accès.
+        router.replace(`/changer-mot-de-passe?next=${encodeURIComponent(data.next ?? conf.fallbackNext)}`);
+        return;
+      }
       router.replace(nextUrl && nextUrl.startsWith("/") ? nextUrl : data.next ?? conf.fallbackNext);
     } finally {
       setLoading(false);
