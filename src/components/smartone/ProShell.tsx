@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Home,
   LayoutDashboard,
+  Megaphone,
   ReceiptText,
   ScanLine,
   ScrollText,
@@ -27,6 +28,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean;
 const SCHOOL_NAV: NavItem[] = [
   { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true, roles: ["DIRECTEUR"] },
   { href: "/school/eleves", label: "Élèves & classes", icon: Users, roles: ["DIRECTEUR"] },
+  { href: "/school/annonces", label: "Annonces", icon: Megaphone, roles: ["DIRECTEUR"] },
   { href: "/school/comptes", label: "Comptes", icon: UserCog, roles: ["DIRECTEUR"] },
   { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"], roles: ["DIRECTEUR"] },
   { href: "/school/enseignant", label: "Ma classe", icon: BookOpen, roles: ["ENSEIGNANT"] },
@@ -97,20 +99,26 @@ export function ProShell({
     return moduleStates[item.moduleKey] !== false;
   });
 
+  // Thème école : palette unique premium (vert bouteille + crème), pas de
+  // mode sombre pour l'instant — le logo et la bascule de thème s'adaptent.
+  const isSchool = product === "school";
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className={cn("min-h-screen bg-background", isSchool && "theme-ecole")}>
       {/* Barre mobile */}
       <header className="sticky top-0 z-40 border-b border-sidebar-border bg-sidebar text-sidebar-foreground lg:hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           <Link href="/" aria-label="SmartOne — accueil">
-            <SmartOneLogo dark className="scale-90 origin-left" />
+            <SmartOneLogo dark={!isSchool} className="scale-90 origin-left" />
           </Link>
           <div className="flex items-center gap-1.5">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
               <ProductIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {conf.badge}
             </span>
-            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            {isSchool ? null : (
+              <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            )}
             <LogoutIconButton redirectTo={product === "school" ? "/selection-espace" : "/login"} className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
@@ -142,7 +150,7 @@ export function ProShell({
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
         <div className="px-4 pb-4 pt-6">
           <Link href="/" aria-label="SmartOne — accueil">
-            <SmartOneLogo dark />
+            <SmartOneLogo dark={!isSchool} />
           </Link>
           {orgLogo ? (
             <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-sidebar-accent px-3 py-2">
@@ -182,10 +190,12 @@ export function ProShell({
           })}
         </nav>
         <div className="space-y-1 border-t border-sidebar-border px-3 py-4">
-          <div className="flex items-center justify-between gap-2 px-1 pb-1">
-            <span className="text-xs font-medium text-sidebar-foreground/60">Thème</span>
-            <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
-          </div>
+          {isSchool ? null : (
+            <div className="flex items-center justify-between gap-2 px-1 pb-1">
+              <span className="text-xs font-medium text-sidebar-foreground/60">Thème</span>
+              <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            </div>
+          )}
           <Link
             href="/"
             className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"

@@ -1133,6 +1133,7 @@ model Organisation {
   periodesPaie    PeriodePaie[]
   buses           Bus[]
   joursFermeture  JourFermeture[]
+  annoncesEcole   AnnonceEcole[]
   abonnementOrg   AbonnementOrg?
   facturesOrg     FactureOrg[]
   // Corbeille : école supprimée → deletedAt renseigné, comptes bloqués,
@@ -1490,6 +1491,28 @@ model JourFermeture {
 
   @@index([organisationId, startDate])
   @@map("jours_fermeture")
+}
+
+// Annonce de l'école diffusée aux parents : bandeau écrit (texte), image ou
+// message vocal (enregistré par le directeur ou synthèse vocale du texte).
+// Diffusée automatiquement sur le dashboard parent à la connexion.
+model AnnonceEcole {
+  id             String        @id @default(cuid())
+  organisationId String
+  organisation   Organisation  @relation(fields: [organisationId], references: [id])
+  type           String // TEXTE | IMAGE | VOCALE
+  titre          String
+  texte          String? // corps TEXTE/IMAGE ; texte à lire pour la synthèse vocale
+  imageUrl       String? // image compressée (data URL) — type IMAGE
+  audioUrl       String? // vocal enregistré (/api/audio/…) — type VOCALE
+  durationSec    Int? // durée du vocal enregistré
+  syntheseVocale Boolean       @default(false) // VOCALE : true = lecture par synthèse vocale du texte
+  createdByUserId String?
+  createdByName  String
+  createdAt      DateTime      @default(now())
+
+  @@index([organisationId, createdAt])
+  @@map("annonces_ecole")
 }
 
 // ═════════════════════════════════════════════════════════════

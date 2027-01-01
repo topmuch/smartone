@@ -1098,6 +1098,23 @@ CREATE TABLE IF NOT EXISTS "jours_fermeture" (
 );
 
 -- CreateTable
+CREATE TABLE IF NOT EXISTS "annonces_ecole" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "type" TEXT NOT NULL,
+    "titre" TEXT NOT NULL,
+    "texte" TEXT,
+    "imageUrl" TEXT,
+    "audioUrl" TEXT,
+    "durationSec" INTEGER,
+    "syntheseVocale" BOOLEAN NOT NULL DEFAULT false,
+    "createdByUserId" TEXT,
+    "createdByName" TEXT NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "annonces_ecole_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "employes" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
@@ -1633,6 +1650,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "affectations_bus_busId_eleveId_key" ON "affec
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "jours_fermeture_organisationId_startDate_idx" ON "jours_fermeture"("organisationId", "startDate");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "annonces_ecole_organisationId_createdAt_idx" ON "annonces_ecole"("organisationId", "createdAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "employes_organisationId_userId_key" ON "employes"("organisationId", "userId");
