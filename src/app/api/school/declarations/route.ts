@@ -12,7 +12,7 @@ import { notifyUsers } from "@/lib/notify";
 import { requireMembre } from "@/core/org";
 import { requireModule, organisationOrgKey } from "@/core/modules";
 import { journaliserEvenementCarte } from "@/core/cameleon";
-import { MOTIFS_DECLARATION_LABELS } from "@/core/school";
+import { MOTIFS_DECLARATION_LABELS, libelleClasse } from "@/core/school";
 
 function dakarToday(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -54,12 +54,13 @@ export async function GET(request: Request) {
       eleveName: `${d.eleve.firstName} ${d.eleve.lastName}`,
       sexe: d.eleve.sexe,
       photoUrl: d.eleve.photoUrl,
-      classeName: d.eleve.classe.name,
+      classeName: libelleClasse(d.eleve.classe.name),
       date: d.date,
       motif: d.motif,
       motifLabel: d.motif ? (MOTIFS_DECLARATION_LABELS as Record<string, string>)[d.motif] ?? d.motif : null,
       commentaire: d.commentaire,
       audioUrl: d.audioUrl,
+      justificatifUrl: d.photoUrl ?? null,
       declaredByName: d.declaredBy?.name ?? "Parent",
       createdAt: d.createdAt.toISOString(),
       vueAt: d.vueAt?.toISOString() ?? null,

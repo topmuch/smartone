@@ -13,11 +13,11 @@ export default async function GuardScanPage() {
   if (!user) redirect("/login?next=/guard");
 
   const residence = user.residenceId
-    ? await db.residence.findUnique({ where: { id: user.residenceId }, select: { name: true } })
+    ? await db.residence.findUnique({ where: { id: user.residenceId }, select: { name: true, logo: true } })
     : null;
 
   // Le layout affiche déjà la carte "Aucune résidence affectée" dans ce cas.
   if (!residence) return null;
 
-  return <ScanClient residenceName={residence.name} />;
+  return <ScanClient residenceName={residence.name} residenceLogo={residence.logo} />;
 }

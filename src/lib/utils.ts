@@ -5,13 +5,20 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** Formate un numéro sénégalais : +221 77 123 45 67 */
+/** Formate un numéro sénégalais avec indicatif et espaces : « +221 77 123 45 67 ».
+ *  Accepte « 771234567 », « +221771234567 », « 00221 77 123 45 67 »… Affiché
+ *  PARTOUT (fiche publique du QR, école, parent) avec l'indicatif. */
 export function formatPhone(phone: string) {
-  const digits = phone.replace(/[^\d+]/g, "");
-  if (digits.startsWith("+221") && digits.length === 13) {
-    return `+221 ${digits.slice(4, 6)} ${digits.slice(6, 9)} ${digits.slice(9, 11)} ${digits.slice(11, 13)}`;
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  let digits = raw.replace(/[^\d]/g, "");
+  // 00221… → 221…
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("221") && digits.length > 9) digits = digits.slice(3);
+  if (digits.length === 9) {
+    return `+221 ${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5, 7)} ${digits.slice(7, 9)}`;
   }
-  return phone;
+  return raw;
 }
 
 /** Normalise un numéro : garde uniquement + et chiffres. */

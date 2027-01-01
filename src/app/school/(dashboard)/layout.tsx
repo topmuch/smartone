@@ -15,7 +15,7 @@ export default async function SchoolDashboardLayout({ children }: { children: Re
   // Première organisation SCHOOL active du compte → ses modules + rôle.
   const membership = await db.membreOrganisation.findFirst({
     where: { userId: user.id, status: "ACTIVE", organisation: { type: "SCHOOL", status: { not: "PENDING" } } },
-    include: { organisation: { select: { id: true, type: true } } },
+    include: { organisation: { select: { id: true, type: true, logo: true, name: true } } },
     orderBy: { createdAt: "asc" },
   });
   const moduleStates = membership
@@ -23,7 +23,14 @@ export default async function SchoolDashboardLayout({ children }: { children: Re
     : undefined;
 
   return (
-    <ProShell product="school" userName={user.name} moduleStates={moduleStates} schoolRole={membership?.role ?? undefined}>
+    <ProShell
+      product="school"
+      userName={user.name}
+      moduleStates={moduleStates}
+      schoolRole={membership?.role ?? undefined}
+      orgLogo={membership?.organisation.logo ?? null}
+      orgName={membership?.organisation.name ?? null}
+    >
       {children}
     </ProShell>
   );

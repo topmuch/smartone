@@ -14,7 +14,7 @@
 //   • recuperateur (photo du tuteur pour la sortie confirmée — point 13)
 //   • téléphones MASQUÉS (point 12) et accords « récupéré(e) » (point 15).
 // ─────────────────────────────────────────────────────────────
-import { desactiverUrgenceSiActive } from "@/core/cameleon";
+import { desactiverUrgenceSiActive, fermetureLe } from "@/core/cameleon";
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre, notifyOrgMembers, parseOrgConfig } from "@/core/org";
@@ -24,6 +24,7 @@ import {
   closeAlerteOnArrivee,
   dakarDateStr,
   formatHHhMM,
+  scheduleStateFor,
   jourStateForEleves,
   sortieModeOfClasse,
   relationLabel,
@@ -50,6 +51,9 @@ type ScanResponse = {
   /** Point 6/7 — statut de l'entrée du jour calculé côté serveur. */
   entryStatut?: "A_L_HEURE" | "RETARD" | "HORS_HORAIRE";
   retardMin?: number;
+  /** Scan effectué un jour de fermeture ou hors horaires : journalisé comme
+   *  preuve « hors jour d'école », direction alertée — ni présent ni absent. */
+  horsJourEcole?: boolean;
   /** Point 8/16 — preuve d'alerte aux parents affichée au vigile. */
   alerteParent?: { envoyee: boolean; tuteur: string | null; heure: string } | null;
   /** Point 13 — personne qui récupère (photo affichée à la sortie confirmée). */
@@ -398,6 +402,21 @@ export async function POST(request: Request) {
       );
     }
     const now = new Date();
+    // Scan hors jour d'école / hors horaires : le scan reste POSSIBLE (l'enfant
+    // doit toujours pouvoir entrer / sortir) mais il est MARQUÉ dans le journal
+    // infalsifiable et la direction est alertée (vacances, 22h31…). Marge
+    // raisonnable : une entrée un peu avant l'ouverture (07h41 pour 08h00) est
+    // normale — on ne signale que les fermetures et les scans très hors horaires.
+    const fermetureJour = await fermetureLe(orgId, today);
+    const org = await db.organisation.findUnique({ where: { id: orgId }, select: { config: true } });
+    const statutEntree = statutEntreeScan(parseOrgConfig(org?.config ?? "{}"), eleve.classe.details, now);
+    const MARGE_HORS_HORAIRE = 90;
+    const tresHorsHoraires = (() => {
+      if (statutEntree.statut !== "HORS_HORAIRE") return false;
+      const s = scheduleStateFor({ orgConfig: parseOrgConfig(org?.config ?? "{}"), classeDetails: eleve.classe.details, now });
+      return s.nowMin < s.ouvertureMin - MARGE_HORS_HORAIRE || s.nowMin > s.fermetureMin + s.delaiBasculeMin;
+    })();
+    const horsJourEcole = Boolean(fermetureJour) || tresHorsHoraires;
     await appendScan({
       organisationId: orgId,
       uniteId: eleve.classeId,
@@ -409,18 +428,35 @@ export async function POST(request: Request) {
       scannerName: user.name,
       method,
       result: "ACCEPTED",
+      ...(horsJourEcole
+        ? {
+            reason: fermetureJour
+              ? `Scan hors jour d'école — ${fermetureJour.label}`
+              : "Scan hors horaires d'école",
+            deviceMeta: JSON.stringify({ horsJourEcole: true, fermeture: fermetureJour?.label ?? null }),
+          }
+        : {}),
     });
+    if (horsJourEcole) {
+      await notifyOrgMembers(orgId, {
+        roles: ["DIRECTEUR"],
+        title: "Scan hors jour d'école / hors horaires",
+        body: `${eleve.firstName} ${eleve.lastName} (${eleve.classe.name}) a été scanné à ${formatHHhMM(now)} alors que l'école est fermée${fermetureJour ? ` — ${fermetureJour.label}` : " / hors des horaires d'école"}. Le scan est journalisé comme preuve, mais il ne compte ni présent ni absent.`,
+        type: "WARNING",
+      }).catch(() => undefined);
+    }
     // Une alerte « enfant non arrivé » ouverte aujourd'hui ? L'entrée la lève.
-    const alerteLevee = await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
+    const alerteLevee = horsJourEcole ? false : await closeAlerteOnArrivee(orgId, eleve.id).catch(() => false);
     // Mode caméléon : l'enfant est scanné → le mode urgence se coupe automatiquement.
     await desactiverUrgenceSiActive(eleve.id, "SCAN").catch(() => undefined);
     // Point 6/7 — statut de l'entrée (horaires classe > école, tolérance retard).
-    const org = await db.organisation.findUnique({ where: { id: orgId }, select: { config: true } });
-    const statut = statutEntreeScan(parseOrgConfig(org?.config ?? "{}"), eleve.classe.details, now);
+    const statut = statutEntree;
     // Règle 19 — chaque entrée notifie les tuteurs (accord de genre, point 15)
     // avec preuve d'envoi pour l'écran du vigile (point 8).
     const ef = accordF(eleve.sexe);
-    const titreEntree = `✅ ${eleve.firstName} ${eleve.lastName} est arrivé${ef} à l'école à ${formatHHhMM(now)}`;
+    const titreEntree = horsJourEcole
+      ? `⚠️ ${eleve.firstName} ${eleve.lastName} scanné${ef} à ${formatHHhMM(now)} — hors jour d'école / hors horaires`
+      : `✅ ${eleve.firstName} ${eleve.lastName} est arrivé${ef} à l'école à ${formatHHhMM(now)}`;
     const alerteParent = await notifierParentsScanEleve(eleve.id, titreEntree);
     return jsonOk(
       ok({
@@ -429,8 +465,12 @@ export async function POST(request: Request) {
         jour: { entreeAt: now.toISOString(), sortieAt: jourState?.sortieAt?.toISOString() ?? null },
         entryStatut: statut.statut,
         retardMin: statut.retardMin,
+        horsJourEcole,
         alerteParent,
-        alerts: alerteLevee ? ["Arrivée enregistrée — l'alerte « non arrivé » du jour est levée"] : [],
+        alerts: [
+          ...(horsJourEcole ? ["Scan hors jour d'école / hors horaires — la direction a été notifiée"] : []),
+          ...(alerteLevee ? ["Arrivée enregistrée — l'alerte « non arrivé » du jour est levée"] : []),
+        ],
       })
     );
   }

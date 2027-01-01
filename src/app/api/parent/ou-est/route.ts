@@ -8,8 +8,9 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireModule, organisationOrgKey } from "@/core/modules";
-import { dakarDateStr, jourStateForEleves } from "@/core/school";
-import { estJourFerme } from "@/core/cameleon";
+import { libelleClasse, dakarDateStr, jourStateForEleves, statutEntreeScan, scheduleStateFor } from "@/core/school";
+import { fermetureLe } from "@/core/cameleon";
+import { parseOrgConfig } from "@/core/org";
 
 export type EtapeFrise = {
   key: string;
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
           lastName: true,
           sexe: true,
           organisationId: true,
-          classe: { select: { name: true } },
+          classe: { select: { name: true, details: true } },
         },
       },
     },
@@ -61,6 +62,22 @@ export async function GET(request: Request) {
 
   const fmt = (d: Date) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Dakar", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
+  // Jour de fermeture + horaires : un scan en dehors du jour d'école est
+  // POSSIBLE mais doit être signalé clairement sur la frise. Marge raisonnable :
+  // une arrivée un peu avant l'ouverture (ex. 07h41 pour 08h00) est normale ;
+  // on ne marque que les scans réellement hors jour (vacances) ou très hors
+  // horaires (ex. 22h31, plus d'une heure avant l'ouverture / après la fermeture).
+  const fermetureJour = await fermetureLe(eleve.organisationId, today);
+  const cfg = parseOrgConfig((await db.organisation.findUnique({ where: { id: eleve.organisationId }, select: { config: true } }))?.config ?? "{}");
+  const scanHorsHoraires = (d: Date): boolean => {
+    if (fermetureJour) return true;
+    const st = statutEntreeScan(cfg, eleve.classe.details, d);
+    if (st.statut !== "HORS_HORAIRE") return false;
+    const s = scheduleStateFor({ orgConfig: cfg, classeDetails: eleve.classe.details, now: d });
+    const MARGE = 90;
+    return s.nowMin < s.ouvertureMin - MARGE || s.nowMin > s.fermetureMin + s.delaiBasculeMin;
+  };
+
   const premier = (dirs: string[]) => scans.find((s) => dirs.includes(s.direction) && s.direction !== "EXIT") ?? null;
   const monteeBus = scans.find((s) => s.direction === "BUS" && s.serverTime.getHours() < 12) ?? null;
   const descenteBus = [...scans].reverse().find((s) => s.direction === "BUS" && s.serverTime.getHours() >= 12) ?? null;
@@ -74,9 +91,9 @@ export async function GET(request: Request) {
 
   const jour = await jourStateForEleves(eleve.organisationId, [eleve.id], today);
   const state = jour.get(eleve.id);
-  const ferme = await estJourFerme(eleve.organisationId, today);
+  const ferme = fermetureJour ? { type: fermetureJour.type, label: fermetureJour.label } : null;
 
-  const frise: EtapeFrise[] = [
+  const frise: (EtapeFrise & { horsHoraires?: boolean })[] = [
     etape("sortie_residence", "Sortie de la résidence", null), // scan cité (futur pont inter-produits)
     etape("montee_bus", "Montée dans le bus", monteeBus),
     etape("arrivee_ecole", "Arrivée à l'école", state?.entreeAt ? { serverTime: state.entreeAt } : null),
@@ -85,6 +102,11 @@ export async function GET(request: Request) {
     etape("descente_bus", "Descente du bus", descenteBus),
     etape("retour_residence", "Retour à la résidence", null),
   ];
+  // Étapes réalisées HORS jour d'école / hors horaires (scan 22h31, passage
+  // pendant les vacances…) → affichage explicite côté parent.
+  for (const st of frise) {
+    if (st.iso && scanHorsHoraires(new Date(st.iso))) st.horsHoraires = true;
+  }
 
   // Position du bus (module bus + GPS du dernier scan bus du jour).
   let busPosition: { lat: number; lng: number; heure: string; busName: string | null } | null = null;
@@ -108,7 +130,7 @@ export async function GET(request: Request) {
   });
 
   return jsonOk({
-    eleve: { firstName: eleve.firstName, sexe: eleve.sexe, classeName: eleve.classe.name },
+    eleve: { firstName: eleve.firstName, sexe: eleve.sexe, classeName: libelleClasse(eleve.classe.name) },
     date: today,
     ferme,
     frise,

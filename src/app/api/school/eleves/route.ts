@@ -14,7 +14,7 @@
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
-import { dakarDateStr, generateUniqueCarteCode, jourStateForEleves, MAX_TUTEURS_PAR_NUMERO, statutDuJour } from "@/core/school";
+import { libelleClasse, dakarDateStr, generateUniqueCarteCode, jourStateForEleves, MAX_TUTEURS_PAR_NUMERO, statutDuJour } from "@/core/school";
 import { normalizePhone } from "@/lib/utils";
 
 const MAX_PHOTO_CHARS = 600_000; // dataURL compressé côté client
@@ -88,7 +88,7 @@ export async function GET(request: Request) {
         carteActive: e.carteActive,
         sortieAutonome: e.sortieAutonome,
         classeId: e.classeId,
-        classeName: e.classe.name,
+        classeName: libelleClasse(e.classe.name),
         anneeLabel: e.annee?.label ?? null,
         tuteurs: e.tuteurs.map((t) => ({
           id: t.id,

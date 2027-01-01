@@ -28,6 +28,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OrgLogoCard } from "@/components/smartone/OrgLogoCard";
 import { cn } from "@/lib/utils";
 
 type HoraireBoutique = { openHour: number; closeHour: number };
@@ -138,7 +139,27 @@ export default function ParametresClient({ orgId, role }: { orgId: string; role:
   const [geoBusyId, setGeoBusyId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingHorairesId, setSavingHorairesId] = useState<string | null>(null);
+  const [orgLogo, setOrgLogo] = useState<string | null>(null);
   const estPatron = role === "PATRON";
+
+  // Logo du commerce (même logique que Smart School / Smart Cité) — affiché sur
+  // le scanner, les dashboards et les cartes QR.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/core/organisations");
+        const json = (await res.json().catch(() => null)) as { organisations?: { organisation: { id: string; logo: string | null } }[] } | null;
+        const org = (json?.organisations ?? []).find((o) => o.organisation.id === orgId);
+        if (alive) setOrgLogo(org?.organisation.logo ?? null);
+      } catch {
+        // best-effort
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [orgId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -379,6 +400,12 @@ export default function ParametresClient({ orgId, role }: { orgId: string; role:
 
   return (
     <div className="space-y-3">
+      <OrgLogoCard
+        orgId={orgId}
+        initialLogo={orgLogo}
+        label="Logo du commerce"
+        hint="Affiché sur le scanner gardien, le dashboard commerce et les cartes QR."
+      />
       {/* Explication du fonctionnement */}
       <Card className="border-emerald-200 bg-emerald-50/60 py-3 dark:bg-emerald-950/30">
         <CardContent className="flex items-start gap-2.5 px-4">

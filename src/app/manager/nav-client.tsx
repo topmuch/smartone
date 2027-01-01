@@ -15,6 +15,7 @@ import {
   Megaphone,
   ReceiptText,
   ScrollText,
+  Settings,
   Shield,
   ShieldAlert,
   ShoppingBag,
@@ -41,6 +42,7 @@ const NAV_ITEMS = [
   { href: "/manager/main-courante", label: "Main courante", icon: ScrollText, exact: false },
   { href: "/manager/sos", label: "Historique SOS", icon: ShieldAlert, exact: false, moduleKey: "sos" },
   { href: "/manager/stats", label: "Statistiques", icon: BarChart3, exact: false },
+  { href: "/manager/parametres", label: "Paramètres", icon: Settings, exact: true },
 ] as const;
 
 function isActive(pathname: string, href: string, exact: boolean) {
@@ -52,12 +54,14 @@ export function ManagerShell({
   managerName,
   hasResidence,
   moduleStates,
+  residenceLogo,
   children,
 }: {
   residenceName: string | null;
   managerName: string;
   hasResidence: boolean;
   moduleStates?: Record<string, boolean>;
+  residenceLogo?: string | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -116,9 +120,14 @@ export function ManagerShell({
             <SmartOneLogo dark />
           </Link>
           {hasResidence && (
-            <div className="mt-4 rounded-lg bg-sidebar-accent px-3 py-2">
-              <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">Résidence</p>
-              <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{residenceName}</p>
+            <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-sidebar-accent px-3 py-2">
+              {residenceLogo ? (
+                <img src={residenceLogo} alt={`Logo ${residenceName}`} className="size-9 shrink-0 rounded-lg object-cover ring-1 ring-white/30" />
+              ) : null}
+              <div className="min-w-0">
+                <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">Résidence</p>
+                <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{residenceName}</p>
+              </div>
             </div>
           )}
         </div>

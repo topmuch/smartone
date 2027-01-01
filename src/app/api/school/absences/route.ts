@@ -101,6 +101,7 @@ export async function GET(request: Request) {
       vueAt: d.vueAt?.toISOString() ?? null,
       createdAt: d.createdAt.toISOString(),
       declaredByName: d.declaredBy?.name ?? null,
+      justificatifUrl: d.photoUrl ?? null,
     })),
   });
 }

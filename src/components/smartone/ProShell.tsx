@@ -71,6 +71,10 @@ export function ProShell({
   /** Rôle du membre dans l'organisation (school) : filtre le menu — un
    *  enseignant ne voit que « Ma classe », un gardien que le scan. */
   schoolRole,
+  /** Logo de l'organisation (école / commerce) — défini dans Paramètres.
+   *  Affiché dans la sidebar à côté de la marque SmartOne. */
+  orgLogo,
+  orgName,
   children,
 }: {
   product: keyof typeof PRODUCTS;
@@ -78,6 +82,8 @@ export function ProShell({
   /** Modules actifs de l'organisation — le menu n'affiche que les modules actifs. */
   moduleStates?: Record<string, boolean>;
   schoolRole?: string;
+  orgLogo?: string | null;
+  orgName?: string | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -138,10 +144,20 @@ export function ProShell({
           <Link href="/" aria-label="SmartOne — accueil">
             <SmartOneLogo dark />
           </Link>
-          <div className="mt-4 rounded-lg bg-sidebar-accent px-3 py-2">
-            <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">{conf.badge}</p>
-            <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{conf.label}</p>
-          </div>
+          {orgLogo ? (
+            <div className="mt-4 flex items-center gap-2.5 rounded-lg bg-sidebar-accent px-3 py-2">
+              <img src={orgLogo} alt={`Logo ${orgName ?? conf.label}`} className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-white/30" />
+              <div className="min-w-0">
+                <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">{conf.badge}</p>
+                <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{orgName ?? conf.label}</p>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 rounded-lg bg-sidebar-accent px-3 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-widest text-sidebar-foreground/60">{conf.badge}</p>
+              <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">{orgName ?? conf.label}</p>
+            </div>
+          )}
         </div>
         <nav aria-label={`Navigation ${conf.label}`} className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
           {visibleNav.map((item) => {

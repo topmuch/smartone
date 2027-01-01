@@ -261,6 +261,8 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
     };
   }, [router]);
 
+  const currentOrg = orgs.find((o) => o.organisation.id === orgId);
+
   const pushLog = useCallback((log: Omit<SessionLog, "key" | "time">) => {
     setLogs((prev) =>
       [{ ...log, key: Date.now() + Math.random(), time: formatHeureDakar(new Date().toISOString()) }, ...prev].slice(0, 12)
@@ -366,7 +368,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
 
         const statutEntreeLabel =
           data.entryStatut === "RETARD"
-            ? `En retard de ${data.retardMin ?? 0} min`
+            ? "En retard"
             : data.entryStatut === "HORS_HORAIRE"
               ? "Hors horaire"
               : "À l'heure";
@@ -628,15 +630,24 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      {/* En-tête + école — pt 4 : pas de sélecteur pour le vigile */}
+      {/* En-tête + école — logo de l'école (Paramètres) — pt 4 : pas de sélecteur pour le vigile */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Poste de vigile</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {pending
-              ? `Sortie en attente : ${pending.eleveName} — scannez le QR du tuteur`
-              : `École : ${orgName || "—"}`}
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          {currentOrg?.organisation.logo ? (
+            <img
+              src={currentOrg.organisation.logo}
+              alt={`Logo ${orgName}`}
+              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+            />
+          ) : null}
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight">Poste de vigile</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {pending
+                ? `Sortie en attente : ${pending.eleveName} — scannez le QR du tuteur`
+                : `École : ${orgName || "—"}`}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -1075,6 +1086,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
           direction={resultDirection}
           mode={pending ? "standard" : mode}
           voiceEnabled={voiceEnabled}
+          schoolName={orgName}
           onClose={closeResult}
           onSelectPersonne={(t) => {
             closeResult();
@@ -1093,9 +1105,10 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
 }
 
 function entryStatutInfo(statut: EntryStatut | undefined, retardMin: number | undefined): { label: string; cls: string } {
+  void retardMin; // jamais de compteur de minutes brutes à l'écran
   switch (statut) {
     case "RETARD":
-      return { label: `En retard de ${retardMin ?? 0} min`, cls: "border-amber-500 bg-amber-100 text-amber-900" };
+      return { label: "En retard", cls: "border-amber-500 bg-amber-100 text-amber-900" };
     case "HORS_HORAIRE":
       return { label: "Hors horaire", cls: "border-orange-500 bg-orange-100 text-orange-900" };
     default:
@@ -1108,6 +1121,7 @@ function ResultScreen({
   direction,
   mode,
   voiceEnabled,
+  schoolName,
   onClose,
   onSelectPersonne,
   onAlerteRouge,
@@ -1117,6 +1131,7 @@ function ResultScreen({
   direction: Direction;
   mode: Mode;
   voiceEnabled: boolean;
+  schoolName: string;
   onClose: () => void;
   onSelectPersonne: (t: PersonneRecup) => void;
   onAlerteRouge: () => void;
@@ -1286,11 +1301,17 @@ function ResultScreen({
           <p className={cn("mt-2 text-center text-lg font-extrabold uppercase tracking-widest", theme.title)}>{theme.titleText}</p>
 
           {photoAffichee ? (
-            <img
-              src={photoAffichee}
-              alt={`Photo de ${nomAffiche}`}
-              className="mt-4 size-36 rounded-2xl object-cover ring-4 ring-white shadow-lg"
-            />
+            <div className="relative mt-4">
+              <img
+                src={photoAffichee}
+                alt={`Photo de ${nomAffiche}`}
+                className="size-36 rounded-2xl object-cover ring-4 ring-white shadow-lg"
+              />
+              {/* Filigrane école : empêche la réutilisation de la photo ailleurs */}
+              <span className="absolute inset-x-0 bottom-0 rounded-b-2xl bg-black/45 px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wide text-white">
+                {schoolName || "École"}
+              </span>
+            </div>
           ) : (
             <span className="mt-4 flex size-36 items-center justify-center rounded-2xl bg-white text-3xl font-bold text-stone-500 shadow-lg">
               {initials(nomAffiche)}

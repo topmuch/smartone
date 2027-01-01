@@ -310,7 +310,7 @@ function ResultScreen({
 }
 
 /** Écran scanner : caméra html5-qrcode + saisie manuelle + derniers scans. */
-export default function ScanClient({ residenceName }: { residenceName: string }) {
+export default function ScanClient({ residenceName, residenceLogo }: { residenceName: string; residenceLogo?: string | null }) {
   const [direction, setDirection] = useState<Direction>("ENTRY");
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
@@ -492,6 +492,21 @@ export default function ScanClient({ residenceName }: { residenceName: string })
 
   return (
     <div className="space-y-4">
+      {/* Logo de la résidence — défini par le syndic dans Paramètres */}
+      <div className="flex items-center gap-3 rounded-xl border bg-white p-3">
+        {residenceLogo ? (
+          <img src={residenceLogo} alt={`Logo ${residenceName}`} className="size-12 rounded-lg object-cover ring-1 ring-stone-200" />
+        ) : (
+          <span className="flex size-12 items-center justify-center rounded-lg bg-emerald-950 text-sm font-bold text-emerald-100">
+            {residenceName.slice(0, 2).toUpperCase()}
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Guérite</p>
+          <p className="truncate text-sm font-bold text-stone-800">{residenceName}</p>
+        </div>
+      </div>
+
       {/* Sélecteur de sens du passage */}
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Sens du passage">
         <button

@@ -535,6 +535,15 @@ export function accordF(sexe: string | null | undefined): string {
   return (sexe ?? "").toUpperCase() === "F" ? "e" : "";
 }
 
+/** Libellé de classe affichable : jamais « C1 » ou « C2 » — toujours « CI1 »,
+ *  « CI2 » ; les autres noms (CP A, CE1 B, CM2 A…) sont conservés tels quels. */
+export function libelleClasse(name: string | null | undefined): string {
+  const n = (name ?? "").trim();
+  const m = n.match(/^C([1-9])$/i);
+  if (m?.[1]) return `CI${m[1]}`;
+  return n;
+}
+
 // ─────────────────────────────────────────────────────────────
 // STATUT DÉTAILLÉ DU JOUR (règles 15/17/19) — affichage et compteurs.
 //   PRESENT   : arrivé (à l'heure) et pas encore sorti
@@ -587,9 +596,10 @@ export function statutJourLabel(d: StatutJourDetail): string {
     case "PRESENT":
       return d.heureEntree ? `Présent — arrivée ${d.heureEntree}` : "Présent";
     case "RETARD":
-      return d.heureEntree ? `En retard de ${d.retardMin} min — arrivée ${d.heureEntree}` : "En retard";
+      // Jamais de compteur de minutes brutes (ex : 446 min) : « En retard » ou l'heure d'arrivée.
+      return d.heureEntree ? `En retard — arrivée ${d.heureEntree}` : "En retard";
     case "JUSTIFIEE":
-      return "Absence justifiée";
+      return "Absent excusé";
     case "SORTI":
       return d.heureSortie ? `Sorti à ${d.heureSortie}` : "Sorti";
     default:

@@ -15,7 +15,7 @@ export default async function BusinessDashboardLayout({ children }: { children: 
   // Première organisation BUSINESS active du compte → ses modules.
   const membership = await db.membreOrganisation.findFirst({
     where: { userId: user.id, status: "ACTIVE", organisation: { type: "BUSINESS", status: { not: "PENDING" } } },
-    include: { organisation: { select: { id: true, type: true } } },
+    include: { organisation: { select: { id: true, type: true, logo: true, name: true } } },
     orderBy: { createdAt: "asc" },
   });
   const moduleStates = membership
@@ -23,7 +23,13 @@ export default async function BusinessDashboardLayout({ children }: { children: 
     : undefined;
 
   return (
-    <ProShell product="business" userName={user.name} moduleStates={moduleStates}>
+    <ProShell
+      product="business"
+      userName={user.name}
+      moduleStates={moduleStates}
+      orgLogo={membership?.organisation.logo ?? null}
+      orgName={membership?.organisation.name ?? null}
+    >
       {children}
     </ProShell>
   );

@@ -24,6 +24,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
       managerName={user.name}
       hasResidence={Boolean(residence)}
       moduleStates={moduleStates}
+      residenceLogo={residence?.logo ?? null}
     >
       {residence ? (
         children

@@ -10,12 +10,10 @@ import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { membreUserIdsOfOrg } from "@/core/org";
 import { notifyUsers } from "@/lib/notify";
-import {
-  dakarDateStr,
+import { libelleClasse, dakarDateStr,
   MOTIFS_NON_ARRIVE,
   motifNonArriveLabel,
-  type MotifNonArrive,
-} from "@/core/school";
+  type MotifNonArrive, } from "@/core/school";
 
 export async function GET(request: Request) {
   const { user, error } = await requireApiUser([]);
@@ -50,7 +48,7 @@ export async function GET(request: Request) {
         eleveId: a.eleveId,
         firstName: e.firstName,
         lastName: e.lastName,
-        classeName: e.classe.name,
+        classeName: libelleClasse(e.classe.name),
         organisationId: e.organisationId,
         organisationName: e.organisation.name,
         statut: a.statut,

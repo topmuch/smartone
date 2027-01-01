@@ -94,6 +94,12 @@ export async function GET(request: Request) {
         senderRole: m.senderRole,
         isMine: m.senderUserId === user.id && m.senderRole === "PARENT",
         listenedByMe: listenedBy.includes(user.id),
+        // Accusé de réception de MES envois : la direction a lu/écouté →
+        // « Vu par la direction » (sinon « Envoyé »).
+        vuParDirection:
+          m.senderUserId === user.id && m.senderRole === "PARENT"
+            ? listenedBy.some((id) => id !== user.id)
+            : undefined,
         createdAt: m.createdAt.toISOString(),
         reponses: m.reponses.map((r) => ({
           id: r.id,

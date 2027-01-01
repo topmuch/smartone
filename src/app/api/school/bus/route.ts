@@ -8,6 +8,7 @@
 // DELETE ?orgId&id → supprime le bus et ses affectations
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
+import { libelleClasse } from "@/core/school";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { requireModule, organisationOrgKey } from "@/core/modules";
@@ -58,13 +59,13 @@ export async function GET(request: Request) {
         id: a.id,
         eleveId: a.eleveId,
         eleveName: `${a.eleve.firstName} ${a.eleve.lastName}`,
-        classeName: a.eleve.classe.name,
+        classeName: libelleClasse(a.eleve.classe.name),
         arret: a.arret,
       })),
     })),
     elevesNonAffectes: eleves
       .filter((e) => !affecteIds.has(e.id))
-      .map((e) => ({ id: e.id, name: `${e.firstName} ${e.lastName}`, classeName: e.classe.name })),
+      .map((e) => ({ id: e.id, name: `${e.firstName} ${e.lastName}`, classeName: libelleClasse(e.classe.name) })),
     compteurs: {
       totalEleves: eleves.length,
       affectes: affecteIds.size,

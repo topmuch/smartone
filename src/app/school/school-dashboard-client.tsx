@@ -13,12 +13,14 @@ import {
   Car,
   CheckCircle2,
   FileDown,
+  Image as ImageIcon,
   Link2Off,
   LogOut,
   Mic,
   PauseCircle,
   Save,
   ScanLine,
+  Settings,
   ShieldCheck,
   ShieldX,
   Siren,
@@ -43,6 +45,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn, initials } from "@/lib/utils";
+import { OrgLogoCard } from "@/components/smartone/OrgLogoCard";
 import {
   AudioRecorder,
   fetchSchoolOrgs,
@@ -56,7 +59,20 @@ import {
 type DashboardData = {
   date: string;
   classes: { classeId: string; classeName: string; eleves: EleveRow[] }[];
-  compteurs: { total: number; presents: number; absents: number; sortis: number };
+  compteurs: {
+    total: number;
+    presents: number;
+    absents: number;
+    sortis: number;
+    enRetard?: number;
+    justifies?: number;
+    alertes?: number;
+    /** École fermée aujourd'hui (vacances, férié, fermeture) : AUCUN absent. */
+    ecoleFermee?: boolean;
+    fermetureType?: string | null;
+    fermetureLabel?: string | null;
+    fermetureTypeLabel?: string | null;
+  };
   integrity: { total: number; intact: boolean; brokenAt: string | null };
   bandeau?: { type: string; label: string; startDate: string; endDate: string; quand: "AUJOURDHUI" | "DEMAIN" | "A_VENIR" } | null;
   ferme?: { type: string; label: string; quand: string } | null;
@@ -66,8 +82,9 @@ type EleveRow = {
   id: string;
   firstName: string;
   lastName: string;
+  sexe?: "M" | "F";
   photoUrl: string | null;
-  statut: "ABSENT" | "PRESENT" | "RETARD" | "SORTI";
+  statut: "ABSENT" | "PRESENT" | "RETARD" | "SORTI" | "FERME";
   statutDetail?: string;
   retardMin?: number;
   heureEntree?: string | null;
@@ -85,13 +102,14 @@ type DeclarationRow = {
   eleveId: string;
   eleveName: string;
   sexe: string;
-  photoUrl: string | null;
+  photoUrl: string | null; // photo de l'élève
   classeName: string;
   date: string;
   motif: string | null;
   motifLabel?: string | null;
   commentaire: string | null;
   audioUrl: string | null;
+  justificatifUrl?: string | null; // justificatif photo joint par le parent
   declaredByName: string;
   createdAt: string;
   vueAt: string | null;
@@ -118,6 +136,10 @@ type MessageVocal = {
   fileUrl: string;
   broadcast: string;
   targetLabel: string;
+  senderRole?: string;
+  senderName?: string;
+  /** Vocal spontané d'un parent : écouté par la direction ? */
+  heard?: boolean;
   listenedCount: number;
   createdAt: string;
   reponses: { id: string; senderName: string; durationSec: number; fileUrl: string; createdAt: string }[];
@@ -170,7 +192,26 @@ const STATUT_LABELS: Record<string, string> = {
   PRESENT: "Présent",
   RETARD: "En retard",
   SORTI: "Sorti",
+  FERME: "École fermée",
 };
+
+/** Libellé de classe affichable — jamais « C1 » / « C2 » (CI1, CI2, CP A…). */
+function libelleClasse(name: string | null | undefined): string {
+  const n = (name ?? "").trim();
+  const m = n.match(/^C([1-9])$/i);
+  return m?.[1] ? `CI${m[1]}` : n;
+}
+
+/** Téléphone affiché avec indicatif : « +221 77 135 13 54 ». */
+function formatPhoneSn(phone: string | null | undefined): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("221") && digits.length > 9) digits = digits.slice(3);
+  if (digits.length === 9) return `+221 ${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5, 7)} ${digits.slice(7, 9)}`;
+  return raw;
+}
 
 function StatCard({
   label,
@@ -200,8 +241,19 @@ function StatCard({
   );
 }
 
-function StatutBadge({ eleve }: { eleve: EleveRow }) {
-  if (eleve.declareAbsence) return <Badge className="bg-amber-100 text-amber-800 border-amber-200">Absence déclarée</Badge>;
+function StatutBadge({ eleve, fermetureTypeLabel }: { eleve: EleveRow; fermetureTypeLabel?: string | null }) {
+  // École fermée : statut GRIS « Vacances / Jour férié / École fermée » —
+  // jamais rouge « absent » un jour de fermeture.
+  if (eleve.statut === "FERME") {
+    return <Badge className="border-stone-200 bg-stone-100 text-stone-600">{fermetureTypeLabel ?? "École fermée"}</Badge>;
+  }
+  if (eleve.declareAbsence) {
+    return (
+      <Badge className="bg-amber-100 text-amber-800 border-amber-200">
+        {eleve.sexe === "F" ? "Absente excusée" : "Absent excusé"}
+      </Badge>
+    );
+  }
   const cls =
     eleve.statut === "PRESENT"
       ? "bg-emerald-100 text-emerald-800 border-emerald-200"
@@ -210,9 +262,8 @@ function StatutBadge({ eleve }: { eleve: EleveRow }) {
         : eleve.statut === "SORTI"
           ? "bg-stone-100 text-stone-700 border-stone-200"
           : "bg-red-100 text-red-700 border-red-200";
-  const retardSuffix =
-    eleve.statut === "RETARD" && eleve.retardMin ? ` (+${eleve.retardMin} min)` : "";
-  return <Badge className={cls}>{STATUT_LABELS[eleve.statut] ?? eleve.statut}{retardSuffix}</Badge>;
+  // Jamais de compteur de minutes brutes : « En retard » ou l'heure d'arrivée.
+  return <Badge className={cls}>{STATUT_LABELS[eleve.statut] ?? eleve.statut}</Badge>;
 }
 
 function PhotoAvatar({ photoUrl, name, size = "size-10" }: { photoUrl: string | null; name: string; size?: string }) {
@@ -427,6 +478,21 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     void loadDeclarations(orgId);
   }
 
+  /** Écoute d'un vocal parent : horodaté + accusé « Vu par la direction » chez le parent. */
+  async function marquerVocalEcoute(messageId: string) {
+    if (!orgId) return;
+    try {
+      const res = await fetch("/api/school/messages-vocaux", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, messageId }),
+      });
+      if (res.ok) void loadMessages();
+    } catch {
+      // best-effort : le marquage sera refait à la prochaine écoute
+    }
+  }
+
   // Alertes « enfant non arrivé » — rafraîchies avec le polling du dashboard
   const [alertesData, setAlertesData] = useState<{
     compteurs: { ouvertes: number; justifiees: number; arrivees: number };
@@ -516,6 +582,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     if (!data) return [];
     return data.classes.flatMap((c) => c.eleves.map((e) => ({ ...e, classeName: c.classeName })));
   }, [data]);
+
+  // Rappel de début d'année : les fêtes religieuses à date variable non
+  // confirmées par la direction (Tabaski, Korité) → bandeau + préremplissage.
+  const fetesAConfirmer = useMemo(
+    () => ["Tabaski", "Korité"].filter((f) => !fermetures.some((x) => x.type === "RELIGIEUX" && x.label.toLowerCase().includes(f.toLowerCase()))),
+    [fermetures]
+  );
 
   const currentOrg = orgs.find((o) => o.organisation.id === orgId);
   const isDirecteur = currentOrg?.role !== "ENSEIGNANT";
@@ -683,12 +756,21 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
     <div className="mx-auto max-w-6xl space-y-6">
       {/* En-tête — même gabarit que le tableau de bord syndic */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Tableau de bord</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.
-            {currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          {currentOrg?.organisation.logo ? (
+            <img
+              src={currentOrg.organisation.logo}
+              alt={`Logo ${currentOrg.organisation.name}`}
+              className="size-14 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+            />
+          ) : null}
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight">Tableau de bord</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {currentOrg?.organisation.name ?? "Votre école"} — présences en temps réel, journal et messagerie.
+              {currentOrg?.role === "ENSEIGNANT" ? " Vue consultation." : ""}
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select
@@ -720,7 +802,8 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         </div>
       </div>
 
-      {/* Compteurs — cartes statistiques type syndic */}
+      {/* Compteurs — cartes statistiques type syndic. École fermée : AUCUN
+          élève n'est « absent » — les compteurs affichent « École fermée ». */}
       <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard label="Élèves" value={data?.compteurs.total ?? "—"} icon={Users} accent="bg-stone-100 text-stone-700" />
         <StatCard
@@ -730,20 +813,30 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           accent="bg-emerald-100 text-emerald-700"
           valueClass="text-emerald-700 dark:text-emerald-400"
         />
-        <StatCard
-          label="Absents"
-          value={data?.compteurs.absents ?? "—"}
-          icon={UserX}
-          accent="bg-red-100 text-red-700"
-          valueClass="text-red-700 dark:text-red-400"
-        />
+        {data?.compteurs.ecoleFermee ? (
+          <StatCard
+            label={data.compteurs.fermetureTypeLabel ?? "École fermée"}
+            value={data.compteurs.fermetureLabel ?? "Fermée"}
+            icon={CalendarClock}
+            accent="bg-stone-100 text-stone-600"
+            valueClass="text-base font-semibold text-stone-600"
+          />
+        ) : (
+          <StatCard
+            label="Absents"
+            value={data?.compteurs.absents ?? "—"}
+            icon={UserX}
+            accent="bg-red-100 text-red-700"
+            valueClass="text-red-700 dark:text-red-400"
+          />
+        )}
         <StatCard label="Sortis" value={data?.compteurs.sortis ?? "—"} icon={LogOut} accent="bg-amber-100 text-amber-700" />
         <StatCard
           label="Alertes non-arrivée"
-          value={alertesData?.compteurs.ouvertes ?? 0}
+          value={data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)}
           icon={Siren}
           accent="bg-red-100 text-red-700"
-          valueClass={cn("dark:text-red-400", (alertesData?.compteurs.ouvertes ?? 0) === 0 && "text-stone-600 dark:text-stone-400")}
+          valueClass={cn("dark:text-red-400", (data?.compteurs.ecoleFermee ? 0 : (alertesData?.compteurs.ouvertes ?? 0)) === 0 && "text-stone-600 dark:text-stone-400")}
         />
       </section>
 
@@ -780,8 +873,31 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         ) : null}
       </div>
 
-      {/* Onglets */}
-      <Tabs defaultValue="temps">
+      {/* Onglet PARAMÈTRES — regroupe les 7 écrans du directeur :
+          Temps réel · Déclarations · Alertes · Journal · Rapports · Messagerie ·
+          Horaires — plus le logo de l'école (visible sur le scanner, les
+          dashboards et la carte QR). */}
+      <Tabs defaultValue="parametres">
+        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3">
+          <TabsTrigger value="parametres" className="gap-1.5">
+            <Settings className="size-4" aria-hidden="true" />
+            Paramètres
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="parametres" className="mt-4">
+          {isDirecteur && orgId ? (
+            <div className="mb-4">
+              <OrgLogoCard
+                orgId={orgId}
+                initialLogo={currentOrg?.organisation.logo ?? null}
+                label="Logo de l'école"
+                hint="Affiché sur le scanner vigile, le dashboard école, l'espace parent et la carte QR publique."
+              />
+            </div>
+          ) : null}
+
+          <Tabs defaultValue="temps">
         <TabsList className={cn("grid w-full grid-cols-4", isDirecteur ? "sm:grid-cols-7" : "sm:grid-cols-6")}>
           <TabsTrigger value="temps" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
@@ -797,7 +913,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
           <TabsTrigger value="alertes" className="gap-1.5">
             <Siren className="size-4" aria-hidden="true" />
             Alertes
-            {(alertesData?.compteurs.ouvertes ?? 0) > 0 ? (
+            {!data?.compteurs.ecoleFermee && (alertesData?.compteurs.ouvertes ?? 0) > 0 ? (
               <Badge className="ml-1 h-5 border-red-200 bg-red-100 px-1.5 text-red-800">{alertesData!.compteurs.ouvertes}</Badge>
             ) : null}
           </TabsTrigger>
@@ -860,6 +976,21 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                           Déclarée par {d.declaredByName} à {formatHeureDakar(d.createdAt)} — motif : {d.motifLabel ?? d.motif ?? "précisé"}
                           {d.commentaire ? ` — « ${d.commentaire} »` : ""}
                         </p>
+                        {d.justificatifUrl ? (
+                          <a
+                            href={d.justificatifUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 p-1 text-xs font-semibold text-emerald-700 hover:border-emerald-300"
+                            title="Justificatif photo envoyé par le parent (ordonnance, certificat…)"
+                          >
+                            <img src={d.justificatifUrl} alt="Justificatif" className="size-12 rounded-md object-cover ring-1 ring-stone-200" />
+                            <span className="flex items-center gap-1 pr-1">
+                              <ImageIcon className="size-3.5" aria-hidden="true" />
+                              Justificatif photo
+                            </span>
+                          </a>
+                        ) : null}
                         {d.audioUrl ? (
                           <div className="mt-1 flex items-center gap-1.5">
                             <Mic className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
@@ -937,8 +1068,13 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                             <p className="text-xs text-muted-foreground">
                               {eleve.declareAbsence && eleve.declarationInfo ? (
                                 <span className="font-medium text-amber-800">
-                                  Absente, {eleve.declarationInfo}
+                                  Absent{eleve.sexe === "F" ? "e" : ""}, {eleve.declarationInfo}
                                   {eleve.declarationVue ? " — vue" : ""}
+                                </span>
+                              ) : eleve.statut === "FERME" ? (
+                                <span className="text-stone-500">
+                                  {eleve.entreeAt ? `Scan constaté à ${formatHeureDakar(eleve.entreeAt)}` : "Aucun passage attendu"}
+                                  {eleve.sortieAt ? ` · Sortie ${formatHeureDakar(eleve.sortieAt)}` : ""}
                                 </span>
                               ) : (
                                 <>
@@ -948,7 +1084,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                               )}
                             </p>
                           </div>
-                          <StatutBadge eleve={eleve} />
+                          <StatutBadge eleve={eleve} fermetureTypeLabel={data?.compteurs.fermetureTypeLabel} />
                         </li>
                       ))}
                     </ul>
@@ -962,6 +1098,14 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
         {/* Alertes « enfant non arrivé » */}
         <TabsContent value="alertes" className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
+            {data?.compteurs.ecoleFermee ? (
+              // Jour de fermeture : aucune alerte ne s'affiche ni ne se déclenche.
+              <Badge className="gap-1 border-stone-200 bg-stone-100 text-stone-700">
+                <CalendarClock className="size-3.5" aria-hidden="true" />
+                École fermée aujourd'hui — {data.compteurs.fermetureLabel} : aucune alerte non-arrivée.
+              </Badge>
+            ) : (
+              <>
             <Badge className="gap-1 border-red-200 bg-red-100 text-red-800">
               <Siren className="size-3.5" aria-hidden="true" />
               {alertesData?.compteurs.ouvertes ?? 0} non justifiée{(alertesData?.compteurs.ouvertes ?? 0) === 1 ? "" : "s"}
@@ -974,9 +1118,11 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               <CheckCircle2 className="size-3.5" aria-hidden="true" />
               {alertesData?.compteurs.arrivees ?? 0} arrivé{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "e"}{(alertesData?.compteurs.arrivees ?? 0) === 1 ? "" : "s"}
             </Badge>
+              </>
+            )}
           </div>
 
-          {!alertesData || alertesData.alertes.length === 0 ? (
+          {!data?.compteurs.ecoleFermee && (!alertesData || alertesData.alertes.length === 0) ? (
             <Card>
               <CardContent className="p-6 text-center text-sm text-muted-foreground">
                 Aucune alerte aujourd&apos;hui. Une alerte « enfant non arrivé » est déclenchée
@@ -992,7 +1138,7 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               </CardHeader>
               <CardContent>
                 <ul className="divide-y divide-stone-100">
-                  {alertesData.alertes.map((a) => (
+                  {alertesData?.alertes.map((a) => (
                     <li key={a.id} className="flex items-center gap-3 py-3">
                       <PhotoAvatar photoUrl={a.photoUrl} name={`${a.firstName} ${a.lastName}`} />
                       <div className="min-w-0 flex-1">
@@ -1249,15 +1395,37 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
               ) : (
                 <ul className="max-h-96 space-y-3 overflow-y-auto">
                   {messages.map((m) => (
-                    <li key={m.id} className="rounded-xl border p-3">
+                    <li key={m.id} className={cn("rounded-xl border p-3", m.senderRole === "PARENT" && !m.heard ? "border-amber-300 bg-amber-50/60" : "border-stone-200")}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-semibold">{m.title ?? "Message vocal"}</p>
-                        <Badge className="border-stone-200 bg-stone-100 text-stone-700">{m.targetLabel}</Badge>
+                        <p className="text-sm font-semibold">
+                          {m.senderRole === "PARENT"
+                            ? `Vocal du parent — ${m.senderName ?? "parent"}`
+                            : (m.title ?? "Message vocal")}
+                          {m.senderRole === "PARENT" ? (
+                            m.heard ? (
+                              <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Écouté</Badge>
+                            ) : (
+                              <Badge className="ml-2 border-amber-200 bg-amber-100 text-amber-900">À écouter</Badge>
+                            )
+                          ) : null}
+                        </p>
+                        <Badge className="border-stone-200 bg-stone-100 text-stone-700">
+                          {m.senderRole === "PARENT" ? "Parent → école" : m.targetLabel}
+                        </Badge>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {formatDateDakar(m.createdAt)} à {formatHeureDakar(m.createdAt)} · {m.durationSec} s · écouté {m.listenedCount} fois
+                        {formatDateDakar(m.createdAt)} à {formatHeureDakar(m.createdAt)} · {m.durationSec} s
+                        {m.senderRole === "PARENT" ? " · l'écoute est signalée au parent (« Vu par la direction »)" : ` · écouté ${m.listenedCount} fois`}
                       </p>
-                      <audio controls preload="none" src={m.fileUrl} className="mt-2 w-full" />
+                      <audio
+                        controls
+                        preload="none"
+                        src={m.fileUrl}
+                        className="mt-2 w-full"
+                        onPlay={() => {
+                          if (m.senderRole === "PARENT" && !m.heard) void marquerVocalEcoute(m.id);
+                        }}
+                      />
                       {m.reponses.length > 0 ? (
                         <ul className="mt-2 space-y-2 border-t pt-2">
                           {m.reponses.map((r) => (
@@ -1487,9 +1655,12 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                               horaires: { ...horairesData.horaires, contactPhone: e.target.value },
                             })
                           }
-                          placeholder="77 000 00 00"
+                          placeholder="+221 77 135 13 54"
                           className="h-11"
                         />
+                        <p className="text-xs text-muted-foreground">
+                          Indicatif + espaces, affiché partout : {formatPhoneSn(horairesData.horaires.contactPhone) || "exemple : +221 77 135 13 54"}
+                        </p>
                       </div>
                     </div>
                     <Button
@@ -1610,6 +1781,30 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
                   aux parents la veille (immédiate pour une fermeture exceptionnelle).
                 </p>
 
+                {fetesAConfirmer.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                    <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="font-semibold">
+                      Confirmez les dates de {fetesAConfirmer.join(" et de ")}
+                    </span>
+                    {fetesAConfirmer.map((f) => (
+                      <Button
+                        key={f}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8"
+                        onClick={() => {
+                          setFermType("RELIGIEUX");
+                          setFermLabel(f);
+                        }}
+                      >
+                        Saisir {f}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+
                 <div className="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" className="h-9 gap-1" onClick={() => void prechargerFeries()}>
                     <CalendarClock className="size-3.5" aria-hidden="true" />
@@ -1700,6 +1895,8 @@ export default function SchoolDashboardClient({ userName }: { userName: string }
             </Card>
           </TabsContent>
         ) : null}
+          </Tabs>
+        </TabsContent>
       </Tabs>
 
       {!integrity?.intact && integrity ? (

@@ -9,6 +9,7 @@ import {
   Ban,
   BookOpen,
   Camera,
+  ChevronDown,
   DoorOpen,
   GraduationCap,
   KeyRound,
@@ -21,6 +22,7 @@ import {
   Search,
   Trash2,
   UserPlus,
+  UserX,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -102,6 +104,13 @@ type EleveDto = {
 };
 
 type ClasseDto = { id: string; name: string; niveau: string | null; sortieMode: string; effectif: number };
+
+/** Libellé de classe affichable — jamais « C1 » / « C2 » (CI1, CI2, CP A…). */
+function libelleClasse(name: string | null | undefined): string {
+  const n = (name ?? "").trim();
+  const m = n.match(/^C([1-9])$/i);
+  return m?.[1] ? `CI${m[1]}` : n;
+}
 
 const RELATIONS = [
   { value: "PERE", label: "Père" },
@@ -186,6 +195,8 @@ export default function ElevesClient() {
   const [loading, setLoading] = useState(true);
   const [classeFilter, setClasseFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  // « Absents uniquement » : n'affiche que les élèves sans entrée aujourd'hui
+  const [absentsSeuls, setAbsentsSeuls] = useState(false);
 
   // Dialog « nouvel élève »
   const [createOpen, setCreateOpen] = useState(false);
@@ -233,6 +244,9 @@ export default function ElevesClient() {
   // Réinitialisation des identifiants d'un parent existant
   const [resetTuteur, setResetTuteur] = useState<TuteurDto | null>(null);
   const [resetSaving, setResetSaving] = useState(false);
+
+  // Classes repliées / dépliées (compteurs par classe) + filtre « absents uniquement »
+  const [classesOuvertes, setClassesOuvertes] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let alive = true;
@@ -521,13 +535,10 @@ export default function ElevesClient() {
     void reload();
   }
 
-  /** Réinitialise ou crée les identifiants du parent : mot de passe lisible, sessions invalidées. */
+  /** Réinitialise ou crée les identifiants du parent : mot de passe lisible, sessions invalidées.
+   *  AUCUNE adresse email demandée : l'identifiant est généré automatiquement. */
   async function resetCredentialsTuteur(confirmReuse = false) {
     if (!orgId || !resetTuteur || resetSaving) return;
-    if (resetEmail.trim() && !resetEmail.trim().includes("@")) {
-      toast.error("Adresse email invalide (ou laissez le champ vide).");
-      return;
-    }
     setResetSaving(true);
     const action = resetTuteur.hasAccount ? "reset" : "create";
     try {
@@ -538,7 +549,6 @@ export default function ElevesClient() {
           orgId,
           tuteurId: resetTuteur.id,
           action,
-          email: resetEmail.trim() || undefined,
           confirmReuse: confirmReuse || undefined,
         }),
       });
@@ -578,7 +588,6 @@ export default function ElevesClient() {
           "Compte existant rattaché — le mot de passe actuel est conservé. Utilisez Réinitialiser pour en générer un nouveau à partager."
         );
       }
-      setResetEmail("");
       setResetTuteur(null);
       void reload();
     } finally {
@@ -653,6 +662,10 @@ export default function ElevesClient() {
 
   const filtered = eleves.filter((e) => {
     if (classeFilter !== "ALL" && e.classeId !== classeFilter) return false;
+    if (absentsSeuls) {
+      // Absents = sans entrée scannée aujourd'hui (déclaré ou non — l'excusé reste absent).
+      if (e.jour.statut === "PRESENT" || e.jour.statut === "SORTI") return false;
+    }
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     return `${e.firstName} ${e.lastName} ${e.matricule ?? ""}`.toLowerCase().includes(q);
@@ -663,6 +676,15 @@ export default function ElevesClient() {
     const list = grouped.get(e.classeName) ?? [];
     list.push(e);
     grouped.set(e.classeName, list);
+  }
+
+  // Compteurs par classe (présents / absents) — ex : « CI A : 28 présents, 2 absents ».
+  const compteursClasse = new Map<string, { presents: number; absents: number }>();
+  for (const e of eleves) {
+    const c = compteursClasse.get(e.classeName) ?? { presents: 0, absents: 0 };
+    if (e.jour.statut === "PRESENT" || e.jour.statut === "SORTI") c.presents += 1;
+    else c.absents += 1;
+    compteursClasse.set(e.classeName, c);
   }
 
   return (
@@ -705,7 +727,7 @@ export default function ElevesClient() {
         </div>
       </div>
 
-      {/* Filtres */}
+      {/* Filtres : recherche + classe + « absents uniquement » */}
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row">
           <div className="relative flex-1">
@@ -726,11 +748,21 @@ export default function ElevesClient() {
               <SelectItem value="ALL">Toutes les classes</SelectItem>
               {classes.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c.effectif})
+                  {libelleClasse(c.name)} ({c.effectif})
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <Button
+            type="button"
+            variant={absentsSeuls ? "default" : "outline"}
+            className={cn("h-11", absentsSeuls ? "bg-red-600 text-white hover:bg-red-700" : "text-red-700 hover:bg-red-50")}
+            onClick={() => setAbsentsSeuls((v) => !v)}
+            aria-pressed={absentsSeuls}
+          >
+            <UserX className="size-4" aria-hidden="true" />
+            Absents uniquement
+          </Button>
         </CardContent>
       </Card>
 
@@ -747,13 +779,36 @@ export default function ElevesClient() {
           </CardContent>
         </Card>
       ) : (
-        [...grouped.entries()].map(([classeName, list]) => (
+        [...grouped.entries()].map(([classeName, list]) => {
+          const ouvert = classesOuvertes[classeName] ?? true;
+          const c = compteursClasse.get(classeName);
+          return (
           <Card key={classeName}>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">
-                {classeName} <span className="text-xs font-medium text-muted-foreground">({list.length} élèves)</span>
+                <button
+                  type="button"
+                  className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+                  onClick={() => setClassesOuvertes((prev) => ({ ...prev, [classeName]: !ouvert }))}
+                  aria-expanded={ouvert}
+                >
+                  <span className="flex items-center gap-2">
+                    <ChevronDown className={cn("size-4 shrink-0 text-stone-400 transition-transform", !ouvert && "-rotate-90")} aria-hidden="true" />
+                    {libelleClasse(classeName)}
+                    <span className="text-xs font-medium text-muted-foreground">({list.length} élèves)</span>
+                  </span>
+                  {c ? (
+                    <span className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Badge className="border-emerald-200 bg-emerald-100 text-emerald-800">{c.presents} présent{c.presents === 1 ? "" : "s"}</Badge>
+                      <Badge className={cn(c.absents > 0 ? "border-red-200 bg-red-100 text-red-800" : "border-stone-200 bg-stone-100 text-stone-600")}>
+                        {c.absents} absent{c.absents === 1 ? "" : "s"}
+                      </Badge>
+                    </span>
+                  ) : null}
+                </button>
               </CardTitle>
             </CardHeader>
+            {ouvert ? (
             <CardContent className="space-y-3">
               {list.map((e) => (
                 <div key={e.id} className="rounded-xl border p-3">
@@ -895,7 +950,7 @@ export default function ElevesClient() {
                                 className="size-8 text-emerald-700"
                                 aria-label={`Gérer les identifiants de ${t.name}`}
                                 title="Réinitialiser les identifiants du parent (à repartager par WhatsApp ou email)"
-                                onClick={() => { setResetEmail(""); setResetTuteur(t); }}
+                                onClick={() => setResetTuteur(t)}
                               >
                                 <KeyRound className="size-4" aria-hidden="true" />
                               </Button>
@@ -906,7 +961,7 @@ export default function ElevesClient() {
                                 className="size-8 text-amber-700"
                                 aria-label={`Créer le compte PWA de ${t.name}`}
                                 title="Créer le compte PWA du parent et générer ses identifiants (à partager par WhatsApp ou email)"
-                                onClick={() => { setResetEmail(""); setResetTuteur(t); }}
+                                onClick={() => setResetTuteur(t)}
                               >
                                 <UserPlus className="size-4" aria-hidden="true" />
                               </Button>
@@ -928,8 +983,14 @@ export default function ElevesClient() {
                 </div>
               ))}
             </CardContent>
+            ) : (
+              <CardContent className="py-3 text-center text-xs text-muted-foreground">
+                Classe repliée — cliquez sur le titre pour afficher les {list.length} élèves.
+              </CardContent>
+            )}
           </Card>
-        ))
+          );
+        })
       )}
 
       {/* Dialog : nouvel élève */}
@@ -1175,21 +1236,9 @@ export default function ElevesClient() {
             <div className="space-y-1.5">
               <Label htmlFor="tuteur-phone">Téléphone (WhatsApp)</Label>
               <Input id="tuteur-phone" type="tel" inputMode="tel" value={tuteurForm.phone} onChange={(e) => setTuteurForm((f) => ({ ...f, phone: e.target.value }))} className="h-11" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tuteur-email">Email du parent (optionnel — sert d&apos;identifiant de connexion)</Label>
-              <Input
-                id="tuteur-email"
-                type="email"
-                inputMode="email"
-                autoComplete="off"
-                placeholder="Ex : maman.fatou@gmail.com — sinon un identifiant est généré"
-                value={tuteurForm.email}
-                onChange={(e) => setTuteurForm((f) => ({ ...f, email: e.target.value }))}
-                className="h-11"
-              />
               <p className="text-xs text-muted-foreground">
-                Le parent se connectera avec cet email <span className="font-medium">ou son numéro de téléphone</span> et le mot de passe partagé.
+                Aucune adresse email requise : les identifiants sont générés automatiquement, le parent se connecte avec
+                son numéro et le mot de passe partagé.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -1355,25 +1404,9 @@ export default function ElevesClient() {
             <DialogDescription>
               {resetTuteur?.hasAccount
                 ? "Un nouveau mot de passe lisible sera généré (l'identifiant de connexion est conservé) et les sessions en cours seront déconnectées. Les nouveaux identifiants s'afficheront prêts à être partagés par WhatsApp ou email."
-                : "Ce tuteur n'a pas encore de compte PWA : un compte sera créé (identifiant email + mot de passe lisible), prêt à être partagé par WhatsApp ou email. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
+                : "Ce tuteur n'a pas encore de compte PWA : les identifiants (numéro + mot de passe lisible) seront générés automatiquement — aucune adresse email n'est requise. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor="reset-email">Email du parent (optionnel — devient son identifiant)</Label>
-            <Input
-              id="reset-email"
-              type="email"
-              inputMode="email"
-              autoComplete="off"
-              placeholder="Ex : maman.fatou@gmail.com — sinon l'identifiant actuel est conservé"
-              value={resetEmail}
-              onChange={(e) => setResetEmail(e.target.value)}
-              className="h-11"
-            />
-            <p className="text-xs text-muted-foreground">
-              Le parent se connectera avec cet email <span className="font-medium">ou son numéro de téléphone</span> ({resetTuteur?.phone ?? ""}) et le mot de passe généré.
-            </p>
-          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetTuteur(null)}>
               Annuler
@@ -1384,7 +1417,7 @@ export default function ElevesClient() {
               className="bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {resetSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <KeyRound className="size-4" aria-hidden="true" />}
-              {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Créer le compte et générer les identifiants"}
+              {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Générer les identifiants"}
             </Button>
           </DialogFooter>
         </DialogContent>

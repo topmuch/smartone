@@ -17,7 +17,8 @@ import { notFound } from "next/navigation";
 import { Clock, MapPin, Phone, ShieldAlert, ShieldCheck, Siren } from "lucide-react";
 import { db } from "@/lib/db";
 import { alerteScanUrgence } from "@/core/cameleon";
-import { getPublicEleveData, accordF } from "@/core/school";
+import { getPublicEleveData, accordF, libelleClasse } from "@/core/school";
+import { formatPhone } from "@/lib/utils";
 import CarteActions from "./carte-actions";
 
 export const dynamic = "force-dynamic";
@@ -106,7 +107,7 @@ export default async function CartePubliquePage({
               className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/15 text-sm font-bold text-white transition-colors hover:bg-white/25"
             >
               <Phone className="size-4" aria-hidden="true" />
-              Appeler l&apos;école — {data.org.phone}
+              Appeler l&apos;école — {formatPhone(data.org.phone)}
             </a>
           ) : null}
         </div>
@@ -135,7 +136,13 @@ export default async function CartePubliquePage({
                 Aidez-nous à contacter les parents de cet enfant
               </p>
               {data.eleve.photoUrl ? (
-                <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="mx-auto mt-4 size-28 rounded-2xl object-cover ring-2 ring-red-200" />
+                <div className="relative mx-auto mt-4 w-fit">
+                  <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="size-28 rounded-2xl object-cover ring-2 ring-red-200" />
+                  {/* Filigrane école : la photo ne peut pas être réutilisée ailleurs */}
+                  <span className="absolute inset-x-0 bottom-0 rounded-b-2xl bg-black/50 px-2 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide text-white">
+                    {data.org.name}
+                  </span>
+                </div>
               ) : null}
               <p className="mt-3 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
               <p className="mt-1 text-sm text-stone-600">
@@ -166,12 +173,18 @@ export default async function CartePubliquePage({
           <section className="mt-4 space-y-4" aria-label="Fiche école">
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
               {data.eleve.photoUrl ? (
-                <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="mx-auto size-24 rounded-2xl object-cover ring-2 ring-stone-200" />
+                <div className="relative mx-auto w-fit">
+                  <img src={data.eleve.photoUrl} alt={`Photo de ${data.eleve.firstName}`} className="size-24 rounded-2xl object-cover ring-2 ring-stone-200" />
+                  {/* Filigrane école : empêche la réutilisation de la photo */}
+                  <span className="absolute inset-x-0 bottom-0 rounded-b-2xl bg-black/50 px-2 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide text-white">
+                    {data.org.name}
+                  </span>
+                </div>
               ) : null}
               <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">Élève</p>
               <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
               <p className="mt-1 text-sm text-stone-600">
-                {data.eleve.classeName}
+                {libelleClasse(data.eleve.classeName)}
                 {data.eleve.anneeLabel ? ` · Année ${data.eleve.anneeLabel}` : ""}
               </p>
             </div>
@@ -213,7 +226,7 @@ export default async function CartePubliquePage({
             <div className="rounded-2xl border bg-white p-5 text-center shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-widest text-stone-400">Élève de cette école</p>
               <p className="mt-1 text-3xl font-bold text-stone-900">{data.eleve.firstName}</p>
-              <p className="mt-1 text-sm text-stone-600">{data.eleve.classeName}</p>
+              <p className="mt-1 text-sm text-stone-600">{libelleClasse(data.eleve.classeName)}</p>
               <p className="mt-2 rounded-lg bg-stone-50 py-2 text-sm font-semibold text-stone-700">
                 Dernier état connu : {data.jourLabel}
               </p>

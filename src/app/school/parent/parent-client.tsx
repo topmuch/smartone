@@ -12,10 +12,12 @@ import {
   AlertTriangle,
   Bus,
   CalendarX2,
+  Camera,
   Car,
   CheckCircle2,
   Clock,
   Eye,
+  Link2,
   Loader2,
   MapPin,
   Mic,
@@ -39,6 +41,17 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -57,6 +70,7 @@ import { cn, initials } from "@/lib/utils";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
 import {
   AudioRecorder,
+  compressImage,
   fetchSchoolOrgs,
   formatDateDakar,
   formatHeureDakar,
@@ -74,20 +88,22 @@ type EnfantDto = {
   classeName: string;
   organisationId: string;
   organisationName: string;
+  organisationLogo?: string | null;
   sortieAutonome: boolean;
   sortieAutonomeEligible: boolean;
   sortieAutonomeSeuil: number;
   urgenceActive: boolean;
   urgenceSource: string | null;
   today: {
-    statut: "ABSENT" | "PRESENT" | "SORTI";
+    statut: "ABSENT" | "PRESENT" | "SORTI" | "FERME";
+    fermetureLabel?: string | null;
     entreeAt: string | null;
     sortieAt: string | null;
     declareAbsence: boolean;
     motifAbsence: string | null;
     declaration: { createdAt: string; vueAt: string | null; commentaire: string | null; audioUrl: string | null; declaredByName: string | null } | null;
   };
-  jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null }[];
+  jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null; ferme?: boolean; fermetureLabel?: string | null }[];
 };
 
 type MessageVocal = {
@@ -100,6 +116,8 @@ type MessageVocal = {
   senderRole?: string;
   isMine?: boolean;
   listenedByMe: boolean;
+  /** MES envois : la direction a lu/écouté ? → « Vu par la direction ». */
+  vuParDirection?: boolean;
   createdAt: string;
   reponses: { id: string; senderName: string; isMine: boolean; durationSec: number; fileUrl: string; createdAt: string }[];
 };
@@ -128,6 +146,7 @@ type DeclarationDto = {
   motif: string | null;
   commentaire: string | null;
   audioUrl: string | null;
+  justificatifUrl?: string | null;
   statut: string;
   vueAt: string | null;
   createdAt: string;
@@ -142,7 +161,7 @@ type BandeauFermeture = {
   quand: "AUJOURDHUI" | "DEMAIN" | "A_VENIR";
 };
 
-type EtapeFrise = { key: string; label: string; heure: string | null; iso: string | null };
+type EtapeFrise = { key: string; label: string; heure: string | null; iso: string | null; horsHoraires?: boolean };
 
 type OuEstDto = {
   eleve: { firstName: string; sexe: string; classeName: string };
@@ -170,9 +189,16 @@ function dakarToday(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Dakar", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-/** État unique et cohérent de la carte enfant (une seule ligne d'état). */
+/** État unique et cohérent de la carte enfant (une seule ligne d'état).
+ *  École fermée (vacances, férié) : état GRIS — jamais « absent ». */
 function etatCarteEnfant(enfant: EnfantDto): { label: string; className: string } {
   const t = enfant.today;
+  if (t.statut === "FERME") {
+    return {
+      label: `École fermée — ${t.fermetureLabel ?? "vacances"} : pas de classe aujourd'hui, aucune absence comptée`,
+      className: "border-stone-200 bg-stone-50 text-stone-700",
+    };
+  }
   if (t.statut === "SORTI") {
     return {
       label: `Rentrée : sorti${enfant.sexe === "F" ? "e" : ""} de l'école à ${formatHeureDakar(t.sortieAt ?? t.entreeAt ?? "")}`,
@@ -185,7 +211,7 @@ function etatCarteEnfant(enfant: EnfantDto): { label: string; className: string 
   if (t.declareAbsence) {
     const heure = t.declaration ? formatHeureDakar(t.declaration.createdAt) : "";
     return {
-      label: `Absence déclarée${heure ? ` à ${heure}` : ""}${t.motifAbsence ? ` — ${t.motifAbsence}` : ""}`,
+      label: `Absent${enfant.sexe === "F" ? "e" : ""} excusé${heure ? ` — déclarée à ${heure}` : ""}${t.motifAbsence ? ` — ${t.motifAbsence}` : ""}`,
       className: "border-amber-200 bg-amber-50 text-amber-900",
     };
   }
@@ -237,6 +263,23 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   const [declRecordSec, setDeclRecordSec] = useState(0);
   const declRecorderRef = useRef<AudioRecorder | null>(null);
   const declTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Justificatif PHOTO (ordonnance, certificat) — galerie ou appareil photo
+  const [declPhoto, setDeclPhoto] = useState<string | null>(null);
+  const declPhotoRef = useRef<HTMLInputElement | null>(null);
+  // Écran de confirmation après envoi : « L'école a bien reçu… »
+  const [confirmationDecl, setConfirmationDecl] = useState<{
+    prenom: string;
+    sexe: string;
+    du: string;
+    au: string;
+    motifLabel: string;
+    avecVocal: boolean;
+    avecPhoto: boolean;
+  } | null>(null);
+
+  // Auto-rattachement : code de récupération de la carte de l'enfant
+  const [codeRattachement, setCodeRattachement] = useState("");
+  const [rattachementBusy, setRattachementBusy] = useState(false);
 
   // Où est l'enfant
   const [ouEst, setOuEst] = useState<OuEstDto | null>(null);
@@ -245,6 +288,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   // Urgence caméléon
   const [tuteursUrgence, setTuteursUrgence] = useState<TuteurUrgence[]>([]);
   const [urgenceBusy, setUrgenceBusy] = useState(false);
+  const [urgenceOffOpen, setUrgenceOffOpen] = useState(false);
 
   // Cantine / Bus
   const [cantine, setCantine] = useState<{ abonnements: { id: string; type: string; mois: string | null }[]; passages: { at: string; label: string }[] } | null>(null);
@@ -286,6 +330,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   }, [router]);
 
   const enfantSelectionne = useMemo(() => enfants.find((e) => e.eleveId === selectedEleveId) ?? enfants[0], [enfants, selectedEleveId]);
+  const orgActuelle = orgs.find((o) => o.organisation.id === orgId) ?? orgs[0];
 
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
@@ -494,10 +539,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
         toast.error(json?.error ?? "Déclaration impossible");
         return;
       }
+      const declarationIds = json?.declarations?.map((d) => d.id) ?? [];
       // Vocal joint si enregistré
-      if (declAudio && json?.declarations?.length) {
+      if (declAudio && declarationIds.length) {
         const form = new FormData();
-        form.append("declarationIds", JSON.stringify(json.declarations.map((d) => d.id)));
+        form.append("declarationIds", JSON.stringify(declarationIds));
         form.append("audio", new Blob([declAudio.blob], { type: "audio/webm" }), "declaration.webm");
         form.append("durationSec", String(declAudio.sec));
         const resV = await fetch("/api/school/absences/voix", { method: "POST", body: form });
@@ -506,13 +552,72 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           toast.warning(`Déclaration envoyée, mais le vocal a été refusé : ${jv?.error ?? "erreur"}`);
         }
       }
-      toast.success(`Déclaration envoyée à l'école pour ${enfantSelectionne.firstName} — aucune alerte « non arrivé » pour ${declTypeDate === "periode" ? `la période du ${du} au ${au}` : du === dakarToday() ? "aujourd'hui" : du === dakarDemain() ? "demain" : du}.`);
+      // Justificatif PHOTO joint si choisi (ordonnance, certificat…)
+      if (declPhoto && declarationIds.length) {
+        try {
+          const bytes = await (await fetch(declPhoto)).blob();
+          const formP = new FormData();
+          formP.append("declarationIds", JSON.stringify(declarationIds));
+          formP.append("photo", new Blob([bytes], { type: "image/jpeg" }), "justificatif.jpg");
+          const resP = await fetch("/api/school/absences/photo", { method: "POST", body: formP });
+          if (!resP.ok) {
+            const jp = (await resP.json().catch(() => null)) as { error?: string } | null;
+            toast.warning(`Déclaration envoyée, mais la photo a été refusée : ${jp?.error ?? "erreur"}`);
+          }
+        } catch {
+          toast.warning("Déclaration envoyée, mais la photo n'a pas pu être transmise.");
+        }
+      }
+      // Écran de confirmation avec récapitulatif (motif, cantine, bus).
+      setConfirmationDecl({
+        prenom: enfantSelectionne.firstName,
+        sexe: enfantSelectionne.sexe,
+        du,
+        au,
+        motifLabel: MOTIF_LABELS[declMotif] ?? declMotif,
+        avecVocal: Boolean(declAudio),
+        avecPhoto: Boolean(declPhoto),
+      });
       setDeclCommentaire("");
       setDeclAudio(null);
+      setDeclPhoto(null);
       void loadDeclarations();
       void loadJournal();
     } finally {
       setDeclSending(false);
+    }
+  }
+
+  /** Auto-rattachement : le parent relie son compte à la carte de son enfant. */
+  async function rattacherViaCode() {
+    if (!codeRattachement.trim() || rattachementBusy) return;
+    setRattachementBusy(true);
+    try {
+      const res = await fetch("/api/parent/rattacher", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: codeRattachement.trim() }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        dejaRattache?: boolean;
+        eleve?: { firstName: string; classeName: string; organisationName: string };
+      } | null;
+      if (!res.ok) {
+        toast.error(json?.error ?? "Rattachement impossible");
+        return;
+      }
+      toast.success(
+        json?.dejaRattache
+          ? `Vous suivez déjà ${json.eleve?.firstName ?? "cet enfant"}.`
+          : `Bravo : ${json?.eleve?.firstName ?? "votre enfant"} (${json?.eleve?.classeName ?? ""}) est maintenant rattaché à votre compte.`
+      );
+      setCodeRattachement("");
+      void loadJournal();
+    } catch {
+      toast.error("Rattachement impossible");
+    } finally {
+      setRattachementBusy(false);
     }
   }
 
@@ -799,12 +904,21 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <School className="h-6 w-6 text-emerald-700" aria-hidden="true" />
-            Espace parent
-          </h1>
-          <p className="mt-1 text-sm capitalize text-muted-foreground">{todayLabel}</p>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {orgActuelle?.organisation.logo ? (
+            <img
+              src={orgActuelle.organisation.logo}
+              alt={`Logo ${orgActuelle.organisation.name}`}
+              className="size-12 shrink-0 rounded-xl border object-cover ring-1 ring-stone-200"
+            />
+          ) : null}
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+              <School className="h-6 w-6 shrink-0 text-emerald-700" aria-hidden="true" />
+              Espace parent
+            </h1>
+            <p className="mt-1 text-sm capitalize text-muted-foreground">{todayLabel}</p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {orgs.length > 1 ? (
@@ -988,8 +1102,43 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
             </div>
           ) : enfants.length === 0 ? (
             <Card>
-              <CardContent className="p-6 text-center text-sm text-muted-foreground">
-                Aucun enfant lié à votre compte. Contactez la direction de l&apos;école pour rattacher votre téléphone au dossier de votre enfant.
+              <CardContent className="space-y-4 p-6 text-center text-sm text-muted-foreground">
+                <p>
+                  Aucun enfant n&apos;est encore rattaché à votre compte pour cette école. Deux options pour
+                  rattacher votre téléphone au dossier de votre enfant :
+                </p>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left">
+                  <p className="text-sm font-bold text-emerald-900">Option 1 — Code de récupération (immédiat)</p>
+                  <p className="mt-1 text-xs text-emerald-900/80">
+                    Saisissez le code <span className="font-mono font-semibold">ELV-XXXXXX</span> imprimé sur la carte QR de
+                    votre enfant (ou collez le lien du QR /e/…). Vous êtes rattaché instantanément, sans passer par la
+                    direction.
+                  </p>
+                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      value={codeRattachement}
+                      onChange={(e) => setCodeRattachement(e.target.value)}
+                      placeholder="Ex : ELV-4K7M2P"
+                      className="h-11 font-mono"
+                      aria-label="Code de récupération de la carte"
+                    />
+                    <Button
+                      className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                      disabled={rattachementBusy || !codeRattachement.trim()}
+                      onClick={() => void rattacherViaCode()}
+                    >
+                      {rattachementBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Link2 className="size-4" aria-hidden="true" />}
+                      Rattacher mon enfant
+                    </Button>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-left">
+                  <p className="text-sm font-bold text-stone-800">Option 2 — Contacter la direction</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    La direction ajoute votre numéro au dossier de votre enfant ; vos enfants apparaîtront
+                    automatiquement ici à la prochaine connexion.
+                  </p>
+                </div>
               </CardContent>
             </Card>
           ) : (
@@ -1065,11 +1214,14 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       ) : (
                         <ul className="mt-2 max-h-60 divide-y divide-stone-100 overflow-y-auto">
                           {enfant.jours.map((j) => (
-                            <li key={j.date} className="flex items-center justify-between gap-2 py-2 text-sm">
+                            <li key={j.date} className={cn("flex items-center justify-between gap-2 py-2 text-sm", j.ferme && "text-stone-400")}>
                               <span className="capitalize text-stone-600">{formatDateDakar(j.date)}</span>
                               <span className="text-right text-xs font-medium text-stone-800">
-                                {j.declareAbsence && !j.entreeAt ? (
-                                  <span className="text-amber-800">Absence déclarée{j.motif ? ` — ${j.motif}` : ""}</span>
+                                {j.ferme ? (
+                                  // Jour de fermeture (vacances, férié) : GRIS, jamais rouge « absent ».
+                                  <span className="text-stone-400">{j.fermetureLabel ?? "École fermée"} — pas de classe</span>
+                                ) : j.declareAbsence && !j.entreeAt ? (
+                                  <span className="text-amber-800">Absent excusé{j.motif ? ` — ${j.motif}` : ""}</span>
                                 ) : (
                                   <>
                                     {j.entreeAt ? `Entrée ${formatHeureDakar(j.entreeAt)}` : "Pas d'entrée"}
@@ -1098,7 +1250,46 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
               <CardTitle className="text-base">Déclarer en avance — sans attendre une alerte</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {enfants.length > 0 ? (
+              {confirmationDecl ? (
+                /* ÉCRAN DE CONFIRMATION après envoi — récapitulatif complet */
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-center">
+                  <CheckCircle2 className="mx-auto size-10 text-emerald-600" aria-hidden="true" />
+                  <p className="mt-2 text-base font-bold text-emerald-900">
+                    L&apos;école a bien reçu. {confirmationDecl.prenom} est excusé{confirmationDecl.sexe === "F" ? "e" : ""} du {formatDateDakar(confirmationDecl.du)}
+                    {confirmationDecl.au !== confirmationDecl.du ? ` au ${formatDateDakar(confirmationDecl.au)}` : ""}.
+                  </p>
+                  <ul className="mx-auto mt-3 max-w-sm space-y-1.5 text-left text-sm text-emerald-900/90">
+                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                      <span>Motif</span>
+                      <span className="font-semibold">{confirmationDecl.motifLabel}</span>
+                    </li>
+                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                      <span>Cantine</span>
+                      <span className="font-semibold">Pas de repas servi — rien de facturé</span>
+                    </li>
+                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                      <span>Bus</span>
+                      <span className="font-semibold">Trajets suspendus pendant la période</span>
+                    </li>
+                    <li className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                      <span>Pièces jointes</span>
+                      <span className="font-semibold">
+                        {confirmationDecl.avecVocal ? "vocal" : ""}
+                        {confirmationDecl.avecVocal && confirmationDecl.avecPhoto ? " + " : ""}
+                        {confirmationDecl.avecPhoto ? "photo" : ""}
+                        {!confirmationDecl.avecVocal && !confirmationDecl.avecPhoto ? "aucune" : ""}
+                      </span>
+                    </li>
+                  </ul>
+                  <p className="mt-3 text-xs text-emerald-900/80">
+                    Aucune alerte « non arrivé » ne sera déclenchée. La direction voit la déclaration en temps réel et vous
+                    confirmera sa lecture (horodatage serveur).
+                  </p>
+                  <Button className="mt-3 h-11 bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => setConfirmationDecl(null)}>
+                    Terminer
+                  </Button>
+                </div>
+              ) : enfants.length > 0 ? (
                 <>
                   <div className="space-y-1.5">
                     <Label>Enfant concerné</Label>
@@ -1210,6 +1401,47 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                     <p className="text-xs text-muted-foreground">L&apos;école reçoit votre déclaration et le vocal ensemble.</p>
                   </div>
 
+                  {/* Justificatif photo : galerie ou appareil photo (ordonnance, certificat…) */}
+                  <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-3">
+                    <p className="flex items-center gap-1.5 text-sm font-semibold">
+                      <Camera className="size-4 text-emerald-700" aria-hidden="true" />
+                      Justificatif photo (facultatif)
+                    </p>
+                    <p className="text-xs text-muted-foreground">Ordonnance, certificat médical, convocation… depuis la galerie ou l&apos;appareil photo.</p>
+                    {declPhoto ? (
+                      <div className="flex items-center gap-3">
+                        <img src={declPhoto} alt="Justificatif choisi" className="size-16 rounded-lg border object-cover" />
+                        <Button type="button" variant="outline" className="h-10" onClick={() => setDeclPhoto(null)}>
+                          <Trash2 className="size-4 text-red-600" aria-hidden="true" />
+                          Retirer
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button type="button" variant="outline" className="h-11 w-full" onClick={() => declPhotoRef.current?.click()}>
+                        <Camera className="size-4 text-emerald-700" aria-hidden="true" />
+                        Joindre une photo
+                      </Button>
+                    )}
+                    <input
+                      ref={declPhotoRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      aria-label="Joindre un justificatif photo"
+                      onChange={async (event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        try {
+                          setDeclPhoto(await compressImage(file));
+                        } catch {
+                          toast.error("Impossible de lire cette image.");
+                        }
+                      }}
+                    />
+                  </div>
+
                   <Button onClick={() => void envoyerDeclaration()} disabled={declSending} className="h-12 w-full bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700">
                     {declSending ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : null}
                     Envoyer la déclaration à l&apos;école
@@ -1252,6 +1484,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                           )}
                         </p>
                         {d.commentaire ? <p className="mt-0.5 text-xs italic text-muted-foreground">« {d.commentaire} »</p> : null}
+                        {d.justificatifUrl ? <img src={d.justificatifUrl} alt="Justificatif envoyé" className="mt-1.5 size-20 rounded-lg border object-cover" /> : null}
                         {d.audioUrl ? <audio controls preload="none" src={d.audioUrl} className="mt-1.5 h-9 w-full" aria-label="Votre message vocal" /> : null}
                         {annulable ? (
                           <Button type="button" variant="outline" size="sm" className="mt-2 h-9 text-red-700 hover:bg-red-50" onClick={() => void annulerDeclaration(d)}>
@@ -1299,7 +1532,11 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         </span>
                         <div className="min-w-0 flex-1 pt-0.5">
                           <p className={cn("text-sm", etape.heure ? "font-semibold text-stone-800" : "text-muted-foreground")}>{etape.label}</p>
-                          <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>{etape.heure ?? "en attente"}</p>
+                          <p className={cn("text-xs", etape.heure ? "font-bold text-emerald-700" : "text-stone-400")}>
+                            {etape.heure ?? "en attente"}
+                            {/* Scan réalisé hors jour d'école / hors horaires : explicite */}
+                            {etape.heure && etape.horsHoraires ? <span className="ml-1 font-semibold text-orange-700">(hors horaires d&apos;école)</span> : null}
+                          </p>
                         </div>
                       </li>
                     ))}
@@ -1342,10 +1579,34 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                         Mode urgence ACTIVÉ {ouEst.urgence.source === "AUTO" ? "automatiquement (pas de scan de sortie après l'heure limite)" : "manuellement"}.
                       </p>
                       <p className="mt-1 text-xs text-red-800">La carte affiche maintenant un contact direct. Dès qu&apos;un scan arrive, le mode se coupe.</p>
-                      <Button variant="destructive" className="mt-2 h-11 w-full" disabled={urgenceBusy} onClick={() => void toggleUrgence("rentré")}>
-                        {urgenceBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="size-4" aria-hidden="true" />}
-                        Mon enfant est rentré — couper l&apos;urgence
-                      </Button>
+                      {/* Désactivation IMMÉDIATE avec confirmation — le parent n'attend
+                          jamais l'expiration automatique si l'enfant est retrouvé. */}
+                      <AlertDialog open={urgenceOffOpen} onOpenChange={setUrgenceOffOpen}>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="destructive" className="mt-2 h-11 w-full" disabled={urgenceBusy}>
+                            {urgenceBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}
+                            Désactiver le mode urgence
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Désactiver le mode urgence de {ouEst.eleve.firstName} ?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              La carte redevient immédiatement normale (contacts habituels). À activer uniquement si
+                              votre enfant est retrouvé ou rentré à la maison.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Annuler</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="bg-red-600 text-white hover:bg-red-700"
+                              onClick={() => void toggleUrgence("rentré")}
+                            >
+                              Désactiver maintenant
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
                     </div>
                   ) : (
                     <Button variant="outline" className="h-11 w-full border-red-200 text-red-700 hover:bg-red-50" disabled={urgenceBusy} onClick={() => void toggleUrgence("active")}>
@@ -1425,7 +1686,16 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-sm font-semibold">
                           {m.isMine ? "Votre message vocal" : (m.title ?? "Message de la direction")}
-                          {!m.listenedByMe && !m.isMine ? <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge> : null}
+                          {m.isMine ? (
+                            /* Accusé de réception : Envoyé → Vu par la direction */
+                            m.vuParDirection ? (
+                              <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Vu par la direction</Badge>
+                            ) : (
+                              <Badge className="ml-2 border-sky-200 bg-sky-100 text-sky-800">Envoyé</Badge>
+                            )
+                          ) : !m.listenedByMe ? (
+                            <Badge className="ml-2 border-emerald-200 bg-emerald-100 text-emerald-800">Nouveau</Badge>
+                          ) : null}
                         </p>
                         <span className="text-xs text-muted-foreground">
                           {formatDateDakar(m.createdAt)} · {m.durationSec} s

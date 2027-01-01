@@ -7,8 +7,9 @@
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
-import { dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, type JourEleve } from "@/core/school";
-import { bandeauFermeture } from "@/core/cameleon";
+import { libelleClasse, dakarDateStr, dayBounds, jourStateForEleves, statutDuJour, scheduleStateFor, type JourEleve } from "@/core/school";
+import { bandeauFermeture, fermetureLe } from "@/core/cameleon";
+import { parseOrgConfig } from "@/core/org";
 import { MOTIFS_DECLARATION_LABELS } from "@/core/school";
 import { requireModule, organisationOrgKey } from "@/core/modules";
 
@@ -162,33 +163,102 @@ export async function GET(request: Request) {
   const absenceByEleveDate = new Map(absences.filter((a) => a.statut === "ACTIVE").map((a) => [`${a.eleveId}|${a.date}`, a.motif]));
   const declarationFull = new Map(absences.filter((a) => a.statut === "ACTIVE").map((a) => [`${a.eleveId}|${a.date}`, a]));
 
+  // Jours de fermeture du calendrier (vacances, fériés, fermetures) qui
+  // chevauchent la période demandée : AUCUN élève n'est « absent » ces jours —
+  // ils apparaissent gris « Vacances / École fermée » dans Semaine et Mois.
+  const fermeturesPeriode = new Map<string, { type: string; label: string }>();
+  const fermetureByOrg = new Map<string, { type: string; label: string } | null>();
+  for (const org of idsByOrg.keys()) {
+    const f = await fermetureLe(org, today);
+    // Jour non ouvert selon l'emploi du temps de l'école (week-end…) : même
+    // règle qu'une fermeture — aucun absent, gris partout.
+    const orgRow = await db.organisation.findUnique({ where: { id: org }, select: { config: true } });
+    const cfg = parseOrgConfig(orgRow?.config ?? "{}");
+    const jourOuvertAujourdHui = scheduleStateFor({ orgConfig: cfg }).jourOuvert;
+    fermetureByOrg.set(org, f ? { type: f.type, label: f.label } : !jourOuvertAujourdHui ? { type: "WEEKEND", label: "Week-end" } : null);
+  }
+  const orgIds = [...idsByOrg.keys()];
+  const orgCfgCache = new Map<string, string>();
+  for (const org of orgIds) {
+    if (!orgCfgCache.has(org)) {
+      const row = await db.organisation.findUnique({ where: { id: org }, select: { config: true } });
+      orgCfgCache.set(org, row?.config ?? "{}");
+    }
+  }
+  if (orgIds.length > 0) {
+    const rows = await db.jourFermeture.findMany({
+      where: { organisationId: { in: orgIds }, startDate: { lte: au }, endDate: { gte: du } },
+      select: { organisationId: true, type: true, label: true, startDate: true, endDate: true },
+    });
+    for (const r of rows) {
+      const s = new Date(`${r.startDate}T00:00:00.000Z`).getTime();
+      const e2 = new Date(`${r.endDate}T00:00:00.000Z`).getTime();
+      for (let t = s; t <= e2; t += 86_400_000) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (d < du || d > au) continue;
+        fermeturesPeriode.set(`${r.organisationId}|${d}`, { type: r.type, label: r.label });
+      }
+    }
+    // Week-ends / jours non ouverts sur la période (gris, jamais rouges « absent »).
+    const periodStart = new Date(`${du}T00:00:00.000Z`).getTime();
+    const periodEnd = new Date(`${au}T00:00:00.000Z`).getTime();
+    for (let t = periodStart; t <= periodEnd && t - periodStart <= 380 * 86_400_000; t += 86_400_000) {
+      const d = new Date(t).toISOString().slice(0, 10);
+      for (const org of orgIds) {
+        if (fermeturesPeriode.has(`${org}|${d}`)) continue;
+        const cfg = parseOrgConfig(orgCfgCache.get(org) ?? "{}");
+        if (!scheduleStateFor({ orgConfig: cfg, now: new Date(t) }).jourOuvert) {
+          fermeturesPeriode.set(`${org}|${d}`, { type: "WEEKEND", label: "Week-end" });
+        }
+      }
+    }
+  }
+
   const enfantsDto = enfants.map((e) => {
     const jToday = jourAujourdhui.get(e.id) ?? { entreeAt: null, sortieAt: null, declareAbsence: false, motifAbsence: null };
-    const jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null }[] = [];
+    const jours: { date: string; entreeAt: string | null; sortieAt: string | null; declareAbsence: boolean; motif: string | null; ferme: boolean; fermetureLabel: string | null }[] = [];
     for (const [key, line] of hist) {
       const parts = key.split("|");
       const eleveId = parts[0];
       const date = parts[1];
       if (eleveId !== e.id || !date) continue;
-      const hasAbsence = absenceByEleveDate.has(`${e.id}|${date}`);
+      const ferme = fermeturesPeriode.get(`${e.organisationId}|${date}`) ?? null;
+      const hasAbsence = !ferme && absenceByEleveDate.has(`${e.id}|${date}`);
       jours.push({
         date,
         entreeAt: line.entreeAt?.toISOString() ?? null,
         sortieAt: line.sortieAt?.toISOString() ?? null,
         declareAbsence: hasAbsence,
         motif: hasAbsence ? (absenceByEleveDate.get(`${e.id}|${date}`) ?? null) : null,
+        ferme: Boolean(ferme),
+        fermetureLabel: ferme?.label ?? null,
       });
     }
     // Jours d'absence déclarée sans aucun scan
     for (const a of absences) {
       if (a.eleveId !== e.id) continue;
       if (!jours.some((j) => j.date === a.date)) {
-        jours.push({ date: a.date, entreeAt: null, sortieAt: null, declareAbsence: true, motif: a.motif });
+        jours.push({ date: a.date, entreeAt: null, sortieAt: null, declareAbsence: true, motif: a.motif, ferme: false, fermetureLabel: null });
+      }
+    }
+    // Jours de fermeture du calendrier sur la période : gris, jamais rouge
+    // « absent » (même sans aucun scan — ex : vacances de Noël).
+    for (const [key, f] of fermeturesPeriode) {
+      const [org, date] = key.split("|");
+      if (org !== e.organisationId || !date) continue;
+      const row = jours.find((j) => j.date === date);
+      if (row) {
+        row.ferme = true;
+        row.fermetureLabel = f.label;
+        row.declareAbsence = false;
+      } else {
+        jours.push({ date, entreeAt: null, sortieAt: null, declareAbsence: false, motif: null, ferme: true, fermetureLabel: f.label });
       }
     }
     jours.sort((a, b) => (a.date < b.date ? 1 : -1));
 
     const declToday = declarationFull.get(`${e.id}|${today}`);
+    const fermetureAujourdhui = fermetureByOrg.get(e.organisationId) ?? null;
     // Sortie autonome : visible côté parent UNIQUEMENT si l'élève a l'âge /
     // le niveau requis par le seuil défini par l'école (défaut : 15 ans).
     const seuil = sortieAutonomeMinAge(orgConfigs.get(e.organisationId) ?? "{}");
@@ -205,7 +275,7 @@ export async function GET(request: Request) {
       lastName: e.lastName,
       sexe: e.sexe,
       photoUrl: e.photoUrl,
-      classeName: e.classe.name,
+      classeName: libelleClasse(e.classe.name),
       organisationId: e.organisationId,
       organisationName: e.organisation.name,
       sortieAutonome: e.sortieAutonome,
@@ -214,11 +284,15 @@ export async function GET(request: Request) {
       urgenceActive: e.urgenceActive,
       urgenceSource: e.urgenceSource,
       today: {
-        statut: statutDuJour(jToday),
+        // École fermée ce jour (vacances, férié, fermeture) : statut FERME —
+        // jamais « absent » ni « pas encore arrivé » un jour de fermeture.
+        statut: fermetureAujourdhui ? "FERME" : statutDuJour(jToday),
+        fermetureType: fermetureAujourdhui?.type ?? null,
+        fermetureLabel: fermetureAujourdhui?.label ?? null,
         entreeAt: jToday.entreeAt?.toISOString() ?? null,
         sortieAt: jToday.sortieAt?.toISOString() ?? null,
-        declareAbsence: jToday.declareAbsence,
-        motifAbsence: jToday.motifAbsence,
+        declareAbsence: fermetureAujourdhui ? false : jToday.declareAbsence,
+        motifAbsence: fermetureAujourdhui ? null : jToday.motifAbsence,
         // Un seul état cohérent pour la carte : déclaration avec heure + accusé.
         declaration: declToday
           ? {
