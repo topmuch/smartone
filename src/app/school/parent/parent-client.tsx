@@ -988,6 +988,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           )}
           <LogoutIconButton
             label="Se déconnecter de l'espace parent"
+            redirectTo="/selection-espace"
             className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
           />
         </div>

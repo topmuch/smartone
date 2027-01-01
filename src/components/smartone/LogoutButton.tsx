@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Déconnexion réelle : POST /api/auth/logout détruit la session côté serveur
- *  (table Session + cookie `smartone_session`), puis retour à l'écran de connexion. */
-export function useLogout() {
+ *  (table Session + cookie `smartone_session`), puis retour à l'écran de connexion
+ *  (ou à la page de sélection d'espace pour les portails école / admin). */
+export function useLogout({ redirectTo = "/login" }: { redirectTo?: string } = {}) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
@@ -18,7 +19,7 @@ export function useLogout() {
     try {
       const res = await fetch("/api/auth/logout", { method: "POST" });
       if (!res.ok) throw new Error("logout failed");
-      router.replace("/login");
+      router.replace(redirectTo);
       router.refresh();
     } catch {
       toast.error("Déconnexion impossible. Réessayez.");
@@ -31,8 +32,14 @@ export function useLogout() {
 }
 
 /** Bouton texte « Se déconnecter » — pieds de sidebar des shells pro et console. */
-export function LogoutButton({ className }: { className?: string }) {
-  const { logout, loading } = useLogout();
+export function LogoutButton({
+  className,
+  redirectTo,
+}: {
+  className?: string;
+  redirectTo?: string;
+}) {
+  const { logout, loading } = useLogout({ redirectTo });
 
   return (
     <Button
@@ -58,11 +65,13 @@ export function LogoutButton({ className }: { className?: string }) {
 export function LogoutIconButton({
   className,
   label = "Se déconnecter",
+  redirectTo,
 }: {
   className?: string;
   label?: string;
+  redirectTo?: string;
 }) {
-  const { logout, loading } = useLogout();
+  const { logout, loading } = useLogout({ redirectTo });
 
   return (
     <Button

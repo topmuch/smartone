@@ -114,7 +114,7 @@ export default function LandingPage() {
             <a href="#quartiers" className="transition-colors hover:text-amber-300">Dakar</a>
           </nav>
           <Link
-            href="/login"
+            href="/selection-espace"
             className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-[#3a2c0a] shadow-lg shadow-amber-500/20 transition-all hover:bg-amber-400"
           >
             Se connecter
@@ -403,7 +403,7 @@ export default function LandingPage() {
               Connectez-vous avec vos identifiants. Code de résidence fourni par votre syndic.
             </p>
             <Link
-              href="/login"
+              href="/selection-espace"
               className="mt-8 inline-flex items-center gap-2 rounded-xl bg-amber-500 px-8 py-4 text-lg font-bold text-[#3a2c0a] shadow-xl shadow-amber-500/25 transition-all hover:scale-[1.02] hover:bg-amber-400"
             >
               Ouvrir SmartOne
@@ -419,7 +419,7 @@ export default function LandingPage() {
           <SmartOneLogo dark />
           <p className="text-xs">SAS SmartOne · Dakar, Sénégal · Résidences connectées</p>
           <div className="flex gap-4 text-sm">
-            <Link href="/login" className="transition-colors hover:text-amber-300">Connexion</Link>
+            <Link href="/selection-espace" className="transition-colors hover:text-amber-300">Connexion</Link>
             <a href="#fonctionnalites" className="transition-colors hover:text-amber-300">Produit</a>
           </div>
         </div>

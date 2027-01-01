@@ -111,7 +111,7 @@ export function ProShell({
               {conf.badge}
             </span>
             <ThemeToggle className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
-            <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            <LogoutIconButton redirectTo={product === "school" ? "/selection-espace" : "/login"} className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
           </div>
         </div>
         <nav aria-label={`Navigation ${conf.label}`} className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -194,7 +194,7 @@ export function ProShell({
             Retour au site
           </Link>
           <p className="truncate px-3 pt-2 text-xs text-sidebar-foreground/50">Connecté : {userName}</p>
-          <LogoutButton className="mt-1" />
+          <LogoutButton redirectTo={product === "school" ? "/selection-espace" : "/login"} className="mt-1" />
         </div>
       </aside>
 

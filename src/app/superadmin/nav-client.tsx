@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   Blocks,
   Building2,
-  ConciergeBell,
   CreditCard,
   GraduationCap,
   Handshake,
@@ -15,7 +14,6 @@ import {
   ScrollText,
   Settings,
   Store,
-  UserCog,
   Users,
   Megaphone,
   ReceiptText,
@@ -36,10 +34,8 @@ const NAV_ITEMS = [
   { href: "/superadmin/partenaires", label: "Partenaires", icon: Handshake, exact: false },
   { href: "/superadmin/facturation", label: "Facturation clients", icon: ReceiptText, exact: false },
   { href: "/superadmin/subscriptions", label: "Abonnements cité", icon: CreditCard, exact: false },
-  { href: "/superadmin/managers", label: "Gestionnaires", icon: UserCog, exact: false },
   { href: "/superadmin/users", label: "Utilisateurs", icon: Users, exact: false },
   { href: "/superadmin/communication", label: "Communication", icon: Megaphone, exact: false },
-  { href: "/superadmin/concierge", label: "Conciergerie", icon: ConciergeBell, exact: false },
   { href: "/superadmin/settings", label: "Paramètres", icon: Settings, exact: false },
 ] as const;
 
@@ -68,7 +64,10 @@ export function SuperAdminShell({
             <span className="rounded-full bg-sidebar-accent px-3 py-1 text-xs font-semibold text-sidebar-accent-foreground">
               Administration
             </span>
-            <LogoutIconButton className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
+            <LogoutIconButton
+              redirectTo="/selection-espace"
+              className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            />
           </div>
         </div>
         <nav aria-label="Navigation administration" className="flex gap-1 overflow-x-auto px-3 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -132,7 +131,11 @@ export function SuperAdminShell({
         </nav>
         <div className="space-y-2 border-t border-sidebar-border px-3 py-4">
           <p className="truncate px-3 text-xs text-sidebar-foreground/50">Connecté : {adminName}</p>
-          <LogoutButton />
+          {/* Déconnexion bien visible : bordure rouge, action destructive. */}
+          <LogoutButton
+            redirectTo="/selection-espace"
+            className="border border-red-200/60 font-semibold text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 dark:border-red-900/60 dark:text-red-400 dark:hover:border-red-800 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+          />
         </div>
       </aside>
 

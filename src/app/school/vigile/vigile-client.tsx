@@ -696,6 +696,7 @@ export default function VigileClient({ moduleStates }: { moduleStates?: Record<s
           ) : null}
           <LogoutIconButton
             label="Se déconnecter du poste de vigile"
+            redirectTo="/selection-espace"
             className="border border-stone-200 text-stone-500 hover:bg-red-50 hover:text-red-600"
           />
         </div>
