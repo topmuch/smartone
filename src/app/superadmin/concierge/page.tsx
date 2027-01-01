@@ -1,11 +1,9 @@
-import { getAuthorizedUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { ConciergeBackofficeClient } from "./concierge-backoffice-client";
 
 export const metadata = { title: "Conciergerie — Administration" };
 
-export default async function SuperadminConciergePage() {
-  const user = await getAuthorizedUser(["SUPERADMIN"]);
-  if (!user) redirect("/login?next=/superadmin/concierge");
-  return <ConciergeBackofficeClient />;
+/** La conciergerie est désormais un onglet de la rubrique « Modules » —
+ *  cette ancienne URL redirige vers cet onglet. */
+export default function SuperAdminConciergePage() {
+  redirect("/superadmin/modules?tab=conciergerie");
 }

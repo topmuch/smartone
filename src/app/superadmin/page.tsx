@@ -1,12 +1,20 @@
 import { getAuthorizedUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ResidencesClient, type ResidenceRow } from "./residences-client";
+import { ResidencesTabsClient, type ResidencesTab } from "./residences-tabs-client";
+import type { ManagerRow } from "./managers/managers-client";
 
 export const metadata = { title: "Résidences — Administration" };
 
-export default async function SuperAdminPage() {
+export default async function SuperAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const user = await getAuthorizedUser(["SUPERADMIN"]);
   if (!user) return null;
+
+  const sp = await searchParams;
+  const initialTab: ResidencesTab = sp.tab === "gestionnaires" ? "gestionnaires" : "residences";
 
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -63,7 +71,7 @@ export default async function SuperAdminPage() {
     scansByResidence.set(rid, (scansByResidence.get(rid) ?? 0) + 1);
   }
 
-  const rows: ResidenceRow[] = residences.map((r) => ({
+  const rows = residences.map((r) => ({
     id: r.id,
     name: r.name,
     neighborhood: r.neighborhood,
@@ -84,8 +92,40 @@ export default async function SuperAdminPage() {
     managers: managers.filter((m) => m.residenceId === r.id).map((m) => m.name),
   }));
 
+  // ── Onglet Gestionnaires (syndics) : mêmes données que l'ancienne page ──
+  const [managerRows, managerResidences] = await Promise.all([
+    db.user.findMany({
+      where: { role: "MANAGER" },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        email: true,
+        isVerified: true,
+        createdAt: true,
+        residence: { select: { id: true, name: true, neighborhood: true } },
+      },
+    }),
+    db.residence.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, neighborhood: true },
+    }),
+  ]);
+
+  const managerList: ManagerRow[] = managerRows.map((m) => ({
+    id: m.id,
+    name: m.name,
+    phone: m.phone,
+    email: m.email,
+    isVerified: m.isVerified,
+    createdAt: m.createdAt.toISOString(),
+    residenceId: m.residence?.id ?? null,
+    residenceName: m.residence ? `${m.residence.name} (${m.residence.neighborhood})` : null,
+  }));
+
   return (
-    <ResidencesClient
+    <ResidencesTabsClient
       globalStats={{
         residences: residences.length,
         logements: totalLogements,
@@ -93,6 +133,9 @@ export default async function SuperAdminPage() {
         scansToday,
       }}
       residences={rows}
+      managers={managerList}
+      managerResidences={managerResidences.map((r) => ({ id: r.id, name: `${r.name} (${r.neighborhood})` }))}
+      initialTab={initialTab}
     />
   );
 }
