@@ -1134,6 +1134,7 @@ model Organisation {
   buses           Bus[]
   joursFermeture  JourFermeture[]
   annoncesEcole   AnnonceEcole[]
+  sortiesScolaires SortieScolaire[]
   abonnementOrg   AbonnementOrg?
   facturesOrg     FactureOrg[]
   // Corbeille : école supprimée → deletedAt renseigné, comptes bloqués,
@@ -1513,6 +1514,58 @@ model AnnonceEcole {
 
   @@index([organisationId, createdAt])
   @@map("annonces_ecole")
+}
+
+// ─────────────────────────────────────────────────────────────
+// SORTIES SCOLAIRES — créées par l'ENSEIGNANT pour SA classe.
+// Pendant la sortie (départ confirmé → retour), la fiche QR publique
+// bascule : enseignant en contact principal. Les parents sont notifiés
+// au départ, à chaque prolongation et au retour (in-app + WhatsApp).
+// Heures : minutes depuis minuit (heure de Dakar) ; statuts stockés
+// PLANIFIEE | EN_COURS | TERMINEE | ANNULEE — l'état « Départ à
+// confirmer » et la fin automatique à l'heure de retour prévue sont
+// CALCULÉS (jamais écrits) pour rester exacts à la seconde.
+// ─────────────────────────────────────────────────────────────
+model SortieScolaire {
+  id                String             @id @default(cuid())
+  organisationId    String
+  organisation      Organisation       @relation(fields: [organisationId], references: [id])
+  classeId          String // Unite (CLASSE) — nom conservé pour l'historique
+  classeNom         String
+  // Enseignant responsable : identité conservée même si le compte disparaît.
+  enseignantUserId  String?
+  enseignantNom     String
+  enseignantPhone   String // appel — prérempli depuis la fiche, modifiable
+  enseignantWhatsapp String              @default("") // WhatsApp — prérempli, modifiable
+  lieu              String
+  date              String // YYYY-MM-DD (heure de Dakar)
+  departMin         Int // minutes depuis minuit
+  retourPrevuMin    Int // minutes depuis minuit
+  prolongationMin   Int                @default(0) // « Prolonger de 30 minutes », répétable
+  statut            String             @default("PLANIFIEE") // PLANIFIEE | EN_COURS | TERMINEE | ANNULEE
+  departReelAt      DateTime? // « Départ effectué » — horodatage réel
+  retourReelAt      DateTime? // « Retour effectué » — horodatage réel
+  rappelDepartAt    DateTime? // rappel « confirmez le départ » déjà envoyé (15 min après l'heure prévue)
+  createdAt         DateTime           @default(now())
+  participants       SortieParticipant[]
+
+  @@index([organisationId, date])
+  @@map("sorties_scolaires")
+}
+
+model SortieParticipant {
+  id           String         @id @default(cuid())
+  sortieId     String
+  sortie       SortieScolaire @relation(fields: [sortieId], references: [id], onDelete: Cascade)
+  eleveId      String
+  elevePrenom  String // identité conservée pour l'historique
+  eleveNom     String
+  eleveSexe    String         @default("") // F | M — accords des messages aux parents
+  eleveClasse  String
+
+  @@unique([sortieId, eleveId])
+  @@index([eleveId])
+  @@map("sorties_participants")
 }
 
 // ═════════════════════════════════════════════════════════════

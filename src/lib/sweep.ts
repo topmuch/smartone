@@ -8,6 +8,7 @@ import { sendWhatsApp, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { isPushConfigured } from "@/lib/push";
 import { generateCommandeCode } from "@/lib/qr";
 import { sweepSchoolAlerts } from "@/core/school";
+import { sweepSortiesRappel } from "@/core/sorties";
 import { sweepCameleon } from "@/core/cameleon";
 import { sweepBusinessAlerts } from "@/core/business";
 import { purgeEcoleDefinitive } from "@/core/school-accounts";
@@ -22,6 +23,7 @@ const SWEEP_INTERVAL_MS = 55_000;
  * expiration des petites annonces, dépassements d'horaire du personnel,
  * commandes récurrentes marketplace, véhicule inconnu stationné > 2h, fin des séjours locatifs,
  * alertes Smart School (élève non arrivé à l'heure configurée),
+ * rappel de confirmation des sorties scolaires (15 min après le départ prévu),
  * alertes Smart Business (boutique toujours fermée, absence de pointage).
  */
 export async function runSweep(): Promise<void> {
@@ -46,6 +48,7 @@ export async function runSweep(): Promise<void> {
     sejourLifecycle(now),
     sweepBusinessAlerts(now),
     sweepSchoolAlerts(now), // Smart School : alerte « élève non arrivé » (best-effort, try/catch interne)
+    sweepSortiesRappel(now), // Smart School : rappel « confirmez le départ » 15 min après l'heure prévue
     sweepCameleon(now), // Smart School : caméléon + veilles de fermeture (best-effort, try/catch interne)
     sweepTrash(now), // Corbeille : purge définitive après 30 jours (écoles + comptes)
   ]);

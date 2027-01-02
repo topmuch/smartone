@@ -18,6 +18,7 @@ import { alerteScanUrgence } from "@/core/cameleon";
 import { getPublicEleveData, libelleClasse } from "@/core/school";
 import { formatPhone } from "@/lib/utils";
 import CarteActions from "./carte-actions";
+import CarteActionsSortie from "./carte-actions-sortie";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,10 @@ export default async function CartePubliquePage({
   const parent = data.parentContact;
   const contactPhone = parent?.phone ?? data.org.phone;
   const contactEstEcole = !parent;
+
+  // SORTIE SCOLAIRE EN COURS (départ confirmé, retour non confirmé) :
+  // l'enseignant responsable devient le contact principal de la fiche.
+  const sortie = data.sortie;
 
   // État du jour : couleur du bandeau selon la situation.
   const ETAT_CLASSES: Record<string, string> = {
@@ -159,24 +164,59 @@ export default async function CartePubliquePage({
 
             {/* Bandeau d'urgence PERMANENT — tous les jours, week-end et
                 vacances compris. Rouge plein, écriture blanche. Contact :
-                parents, ou école si aucun numéro de parent n'existe. */}
+                ENSEIGNANT en sortie scolaire, sinon parents, sinon école. */}
             <p
               className="rounded-[12px] bg-[#DC2626] p-4 text-center text-sm font-extrabold uppercase leading-relaxed tracking-wide text-white"
               role="alert"
             >
-              {contactEstEcole
+              {sortie
+                ? "Si cet enfant est perdu ou a eu un accident, contactez son enseignant en urgence"
+                : contactEstEcole
                 ? "Si cet enfant est perdu ou a eu un accident, contactez l'école en urgence"
                 : "Si cet enfant est perdu ou a eu un accident, contactez ses parents en urgence"}
             </p>
 
-            {/* TROIS actions, toutes vers le parent principal (appel,
-                WhatsApp, position GPS) — repli sur l'école sans numéro
-                de parent. */}
-            <CarteActions
-              elevePrenom={data.eleve.firstName}
-              phone={contactPhone}
-              contactEstEcole={contactEstEcole}
-            />
+            {sortie ? (
+              <>
+                {/* SORTIE SCOLAIRE : état vert sous l'identité — lieu et
+                    retour prévu. */}
+                <p className="rounded-xl bg-[#DCFCE7] p-3 text-center text-sm font-bold text-[#14532D]">
+                  Élève en sortie scolaire, {sortie.lieu}, retour prévu à {sortie.retourPrevuLabel}
+                </p>
+
+                {/* Actions : enseignant en principal, parents en second
+                    (plus petit) si l'enseignant ne répond pas. */}
+                <CarteActionsSortie
+                  elevePrenom={data.eleve.firstName}
+                  lieu={sortie.lieu}
+                  enseignant={{
+                    nom: sortie.enseignantNom,
+                    phone: sortie.enseignantPhone,
+                    whatsapp: sortie.enseignantWhatsapp,
+                  }}
+                  parents={parent ? { phone: parent.phone } : null}
+                  ecolePhone={data.org.phone}
+                />
+              </>
+            ) : (
+              <>
+                {/* TROIS actions, toutes vers le parent principal (appel,
+                    WhatsApp, position GPS) — repli sur l'école sans numéro
+                    de parent. */}
+                <CarteActions
+                  elevePrenom={data.eleve.firstName}
+                  phone={contactPhone}
+                  contactEstEcole={contactEstEcole}
+                />
+
+                {/* État du jour : textes neutres, sous les boutons. */}
+                {etat ? (
+                  <p className={`rounded-xl p-3 text-center text-sm font-semibold ${ETAT_CLASSES[etat.type] ?? ETAT_CLASSES.WEEKEND}`}>
+                    {etat.texte}
+                  </p>
+                ) : null}
+              </>
+            )}
 
             {/* État du jour : textes neutres, sous les boutons. */}
             {etat ? (

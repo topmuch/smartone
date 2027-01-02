@@ -70,6 +70,7 @@ import {
 } from "@/components/ui/select";
 import { cn, formatPhone, initials } from "@/lib/utils";
 import { LogoutIconButton } from "@/components/smartone/LogoutButton";
+import NotificationsBellParent from "./notifications-bell";
 import {
   AudioRecorder,
   compressImage,
@@ -1066,6 +1067,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <NotificationsBellParent />
           {orgs.length > 1 ? (
             <Select value={orgId} onValueChange={(v) => { setOrgId(v); storeOrgId(v); }}>
               <SelectTrigger className="h-11 w-[210px]" aria-label="Choisir l'école">

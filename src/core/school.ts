@@ -9,6 +9,7 @@ import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { db } from "@/lib/db";
 import { notifyUsers } from "@/lib/notify";
+import { sortieActivePourEleve } from "@/core/sorties";
 import { membreUserIdsOfOrg, parseOrgConfig } from "@/core/org";
 import { DAKAR_TZ, dakarHourMinute, dakarDateStr, formatHHhMM, dakarDayOfWeek, parseHHMM, minutesToHHMM, dayBounds } from "@/core/time-dakar";
 import { estJourFerme, etatCameleonEleve, fermetureLe } from "@/core/cameleon";
@@ -304,6 +305,16 @@ export type PublicEleveData = {
    *  et position GPS de la fiche publique. Null → repli sur le numéro de
    *  l'école (« Appeler l'école », jamais de fiche sans moyen de contact). */
   parentContact: { name: string; phone: string } | null;
+  /** Sortie scolaire EN COURS (départ confirmé, retour non confirmé ni
+   *  atteint) : la fiche bascule — enseignant en contact principal. */
+  sortie: {
+    id: string;
+    lieu: string;
+    retourPrevuLabel: string;
+    enseignantNom: string;
+    enseignantPhone: string;
+    enseignantWhatsapp: string;
+  } | null;
   /** Heures effectives utilisées pour la bascule (affichées en mode école). */
   horaires: { ouverture: string; fermeture: string; bascule: string; source: ScheduleState["source"] } | null;
   /** État du jour : texte neutre, sans accord de genre — la carte est aussi
@@ -369,6 +380,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
       tuteurs: [],
       urgenceContact: null,
       parentContact: null,
+      sortie: null,
       horaires: null,
       etatJour: null,
     };
@@ -416,6 +428,11 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
     ? { name: parentPrincipal.name, phone: parentPrincipal.phone }
     : null;
 
+  // Sortie scolaire en cours (départ confirmé) : bascule de la fiche —
+  // l'enseignant devient le contact principal, les parents restent
+  // joignables en second. Hors sortie ou élève non participant : null.
+  const sortie = (await sortieActivePourEleve(eleve.organisationId, eleve.id, now)) ?? null;
+
   // État du jour — textes neutres (sans accord de genre), affichés sous les
   // boutons d'action de la fiche publique. Un jour de classe : les scans
   // réels priment sur la déclaration ; week-end et fermetures : horaire
@@ -453,6 +470,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
     tuteurs,
     urgenceContact,
     parentContact,
+    sortie,
     horaires: {
       ouverture: minutesToHHMM(schedule.ouvertureMin),
       fermeture: minutesToHHMM(schedule.fermetureMin),

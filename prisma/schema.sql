@@ -1115,6 +1115,41 @@ CREATE TABLE IF NOT EXISTS "annonces_ecole" (
 );
 
 -- CreateTable
+CREATE TABLE IF NOT EXISTS "sorties_scolaires" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "organisationId" TEXT NOT NULL,
+    "classeId" TEXT NOT NULL,
+    "classeNom" TEXT NOT NULL,
+    "enseignantUserId" TEXT,
+    "enseignantNom" TEXT NOT NULL,
+    "enseignantPhone" TEXT NOT NULL,
+    "enseignantWhatsapp" TEXT NOT NULL DEFAULT '',
+    "lieu" TEXT NOT NULL,
+    "date" TEXT NOT NULL,
+    "departMin" INTEGER NOT NULL,
+    "retourPrevuMin" INTEGER NOT NULL,
+    "prolongationMin" INTEGER NOT NULL DEFAULT 0,
+    "statut" TEXT NOT NULL DEFAULT 'PLANIFIEE',
+    "departReelAt" DATETIME,
+    "retourReelAt" DATETIME,
+    "rappelDepartAt" DATETIME,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "sorties_scolaires_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "organisations" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "sorties_participants" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "sortieId" TEXT NOT NULL,
+    "eleveId" TEXT NOT NULL,
+    "elevePrenom" TEXT NOT NULL,
+    "eleveNom" TEXT NOT NULL,
+    "eleveSexe" TEXT NOT NULL DEFAULT '',
+    "eleveClasse" TEXT NOT NULL,
+    CONSTRAINT "sorties_participants_sortieId_fkey" FOREIGN KEY ("sortieId") REFERENCES "sorties_scolaires" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE IF NOT EXISTS "employes" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "organisationId" TEXT NOT NULL,
@@ -1653,6 +1688,15 @@ CREATE INDEX IF NOT EXISTS "jours_fermeture_organisationId_startDate_idx" ON "jo
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "annonces_ecole_organisationId_createdAt_idx" ON "annonces_ecole"("organisationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "sorties_scolaires_organisationId_date_idx" ON "sorties_scolaires"("organisationId", "date");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "sorties_participants_eleveId_idx" ON "sorties_participants"("eleveId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "sorties_participants_sortieId_eleveId_key" ON "sorties_participants"("sortieId", "eleveId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX IF NOT EXISTS "employes_organisationId_userId_key" ON "employes"("organisationId", "userId");

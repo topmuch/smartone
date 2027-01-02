@@ -227,6 +227,9 @@ export async function purgeEcoleDefinitive(orgId: string): Promise<PurgeEcoleRes
     db.invites.deleteMany({ where: { organisationId: orgId } }),
     db.factureOrg.deleteMany({ where: { organisationId: orgId } }),
     db.abonnementOrg.deleteMany({ where: { organisationId: orgId } }),
+    // Sorties scolaires : participants puis sorties (même règle « tout supprimer »)
+    db.sortieParticipant.deleteMany({ where: { sortie: { organisationId: orgId } } }),
+    db.sortieScolaire.deleteMany({ where: { organisationId: orgId } }),
     // JOURNAL DES SCANS — preuves comprises (règle « tout supprimer »)
     db.scans.deleteMany({ where: { organisationId: orgId } }),
     // Journal d'administration et de connexion de l'école

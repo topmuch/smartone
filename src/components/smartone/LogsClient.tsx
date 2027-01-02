@@ -41,6 +41,11 @@ const ACTION_LABELS: Record<string, string> = {
   TRASH_SCHOOL: "Suppression de l'école (corbeille)",
   RESTORE_SCHOOL: "Restauration de l'école",
   PURGE_SCHOOL: "Suppression définitive de l'école",
+  SORTIE_CREATION: "Sortie scolaire créée",
+  SORTIE_DEPART: "Sortie scolaire — départ confirmé",
+  SORTIE_PROLONGATION: "Sortie scolaire prolongée",
+  SORTIE_RETOUR: "Sortie scolaire — retour confirmé",
+  SORTIE_ANNULATION: "Sortie scolaire annulée",
 };
 
 export function LogsClient({ endpoint, isAdmin = false }: { endpoint: string; isAdmin?: boolean }) {

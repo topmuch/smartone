@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  Bus,
   Clock,
   GraduationCap,
   Home,
@@ -29,6 +30,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean;
 const SCHOOL_NAV: NavItem[] = [
   { href: "/school", label: "Tableau de bord", icon: LayoutDashboard, exact: true, roles: ["DIRECTEUR"] },
   { href: "/school/annonces", label: "Annonces", icon: Megaphone, roles: ["DIRECTEUR"] },
+  { href: "/school/sorties", label: "Sorties scolaires", icon: Bus, roles: ["DIRECTEUR", "ENSEIGNANT"] },
   { href: "/school/eleves", label: "Élèves & classes", icon: Users, roles: ["DIRECTEUR"] },
   { href: "/school/comptes", label: "Comptes", icon: UserCog, roles: ["DIRECTEUR"] },
   { href: "/school/cantine-bus", label: "Cantine & Bus", icon: Utensils, anyOf: ["cantine", "bus"], roles: ["DIRECTEUR"] },

@@ -4,6 +4,7 @@
 // Aucune donnée des autres classes : le filtrage se fait côté serveur.
 // ─────────────────────────────────────────────────────────────
 import { db } from "@/lib/db";
+import { runSweep } from "@/lib/sweep";
 import { jsonError, jsonOk, requireApiUser } from "@/lib/api";
 import { requireMembre } from "@/core/org";
 import { dakarDateStr, jourStateForEleves, statutJourDetaille, statutJourLabel } from "@/core/school";
@@ -13,7 +14,9 @@ export async function GET(request: Request) {
   const { user, error } = await requireApiUser([]);
   if (error) return error;
   const orgId = new URL(request.url).searchParams.get("orgId");
+  // Planificateur (rappel « confirmez le départ » des sorties…) — throttlé 1/min.
   if (!orgId) return jsonError("orgId requis", 400);
+  void runSweep().catch(() => undefined);
   const { error: err } = await requireMembre(orgId, user.id, ["ENSEIGNANT"], user.role);
   if (err) return err;
 
