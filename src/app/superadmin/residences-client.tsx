@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
+import { CredentialsCard } from "@/components/smartone/CredentialsCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -121,6 +122,21 @@ export function ResidencesClient({
   const [editId, setEditId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ name: "", neighborhood: "", address: "" });
 
+  // Génération des identifiants résidence : nommer un syndic (compte créé au
+  // besoin) génère immédiatement ses identifiants de connexion email + mot de
+  // passe — directement depuis l'onglet Résidences, dès la création.
+  const [syndicFor, setSyndicFor] = useState<{ id: string; name: string } | null>(null);
+  const [syndicName, setSyndicName] = useState("");
+  const [syndicPhone, setSyndicPhone] = useState("");
+  const [syndicBusy, setSyndicBusy] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    name: string;
+    phone: string;
+    email: string | null;
+    credentials: { login: string; password: string } | null;
+    residenceName: string;
+  } | null>(null);
+
   function resetForm() {
     setForm({ name: "", neighborhood: "", address: "" });
   }
@@ -145,11 +161,64 @@ export function ResidencesClient({
       return;
     }
     const joinCode = (res.data?.joinCode as string) ?? "";
+    const newId = (res.data?.id as string) ?? "";
     toast.success(`Résidence créée. Communiquez ce code aux résidents : ${joinCode}`, {
       duration: 10000,
     });
     resetForm();
     setCreateOpen(false);
+    router.refresh();
+    // Dès la création : ouvrir directement la génération des identifiants
+    // (nommer le syndic) pour cette nouvelle résidence.
+    if (newId) {
+      setSyndicName("");
+      setSyndicPhone("");
+      setSyndicFor({ id: newId, name });
+    }
+  }
+
+  /** Nomme un syndic pour la résidence choisie et génère ses identifiants
+   *  (email plateforme + mot de passe lisible) — aucun champ email. */
+  async function generateSyndicCredentials() {
+    if (!syndicFor) return;
+    const nom = syndicName.trim();
+    const tel = syndicPhone.trim();
+    if (!nom || tel.replace(/\D/g, "").length < 9) {
+      toast.error("Veuillez saisir un nom et un téléphone valide.");
+      return;
+    }
+    setSyndicBusy(true);
+    const res = await callApi("/api/superadmin/managers", "POST", {
+      name: nom,
+      phone: tel,
+      residenceId: syndicFor.id,
+    });
+    setSyndicBusy(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const created = res.data?.created === true;
+    const manager = (res.data?.manager ?? null) as { name: string; phone: string; email: string | null } | null;
+    const creds = (res.data?.credentials ?? null) as { login: string; password: string } | null;
+    const residenceName = syndicFor.name;
+    setSyndicFor(null);
+    setSyndicName("");
+    setSyndicPhone("");
+    if (manager) {
+      setCredentials({
+        name: manager.name,
+        phone: manager.phone,
+        email: manager.email,
+        credentials: creds,
+        residenceName,
+      });
+    }
+    toast.success(
+      created
+        ? `Compte syndic créé — identifiants générés pour la résidence ${residenceName}.`
+        : `Compte existant promu syndic de ${residenceName} — son mot de passe actuel est conservé.`
+    );
     router.refresh();
   }
 
@@ -352,6 +421,19 @@ export function ResidencesClient({
                   <Button
                     variant="outline"
                     size="sm"
+                    onClick={() => {
+                      setSyndicName("");
+                      setSyndicPhone("");
+                      setSyndicFor({ id: r.id, name: r.name });
+                    }}
+                    className="text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                    Générer les identifiants
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
                     disabled={busyId === r.id}
                     onClick={() => toggleSuspend(r.id, r.status === "SUSPENDED")}
                     className={
@@ -515,6 +597,83 @@ export function ResidencesClient({
               Enregistrer
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Génération des identifiants résidence : nommer le syndic + identifiants générés */}
+      <Dialog open={syndicFor !== null} onOpenChange={(open) => !open && setSyndicFor(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Identifiants résidence — {syndicFor?.name}</DialogTitle>
+            <DialogDescription>
+              Nommez le syndic de la résidence : son compte est créé et ses identifiants de connexion
+              (email + mot de passe) sont générés immédiatement, prêts à être partagés par WhatsApp ou email.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="syndic-name">Nom complet du syndic</Label>
+              <Input
+                id="syndic-name"
+                placeholder="Ex : Awa Ndiaye"
+                value={syndicName}
+                onChange={(e) => setSyndicName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="syndic-phone">Téléphone (WhatsApp)</Label>
+              <Input
+                id="syndic-phone"
+                inputMode="tel"
+                placeholder="Ex : 78 456 12 34"
+                value={syndicPhone}
+                onChange={(e) => setSyndicPhone(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Aucun champ email : l&apos;identifiant de connexion (email plateforme) est généré automatiquement.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSyndicFor(null)}>
+              Annuler
+            </Button>
+            <Button
+              onClick={generateSyndicCredentials}
+              disabled={syndicBusy}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {syndicBusy ? "Génération…" : "Créer le compte et générer les identifiants"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Identifiants générés — affichés une fois, partageables */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-emerald-700" /> Identifiants du syndic
+            </DialogTitle>
+            <DialogDescription>
+              {credentials?.credentials
+                ? `Transmettez ces identifiants à ${credentials.name} (syndic de ${credentials.residenceName}) par WhatsApp ou email — ils ne seront plus affichés.`
+                : `${credentials?.name} a déjà un mot de passe : son compte existant a simplement été promu syndic de ${credentials?.residenceName}.`}
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard
+              entry={{
+                name: credentials.name,
+                roleLabel: "Syndic",
+                phone: credentials.phone,
+                email: credentials.email,
+                credentials: credentials.credentials,
+              }}
+              space={`Smart Cité — résidence ${credentials.residenceName}`}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>
