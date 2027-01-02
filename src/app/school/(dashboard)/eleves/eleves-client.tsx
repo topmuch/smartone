@@ -119,9 +119,9 @@ const RELATIONS = [
   { value: "AUTRE", label: "Autre" },
 ];
 
-type TuteurForm = { name: string; phone: string; email: string; relation: string; photoUrl: string | null; isPrimary: boolean };
+type TuteurForm = { name: string; phone: string; relation: string; photoUrl: string | null; isPrimary: boolean };
 
-const emptyTuteur = (isPrimary = false): TuteurForm => ({ name: "", phone: "", email: "", relation: "PERE", photoUrl: null, isPrimary });
+const emptyTuteur = (isPrimary = false): TuteurForm => ({ name: "", phone: "", relation: "PERE", photoUrl: null, isPrimary });
 
 function PhotoOrInitials({ photoUrl, name, className }: { photoUrl: string | null; name: string; className?: string }) {
   if (photoUrl) {
@@ -234,7 +234,6 @@ export default function ElevesClient() {
   const [tuteurEleve, setTuteurEleve] = useState<EleveDto | null>(null);
   const [tuteurForm, setTuteurForm] = useState<TuteurForm>(emptyTuteur());
   const [tuteurSaving, setTuteurSaving] = useState(false);
-  const [resetEmail, setResetEmail] = useState("");
   const [credentials, setCredentials] = useState<{
     name: string;
     phone: string;
@@ -470,10 +469,6 @@ export default function ElevesClient() {
       toast.error("La photo du tuteur est obligatoire.");
       return;
     }
-    if (tuteurForm.email.trim() && !tuteurForm.email.trim().includes("@")) {
-      toast.error("Adresse email invalide (ou laissez le champ vide).");
-      return;
-    }
     setTuteurSaving(true);
     try {
       const res = await fetch("/api/school/tuteurs", {
@@ -484,7 +479,6 @@ export default function ElevesClient() {
           eleveId: tuteurEleve.id,
           name: tuteurForm.name.trim(),
           phone: tuteurForm.phone.trim(),
-          email: tuteurForm.email.trim() || undefined,
           relation: tuteurForm.relation,
           photoUrl: tuteurForm.photoUrl,
           isPrimary: tuteurForm.isPrimary,
@@ -1237,8 +1231,8 @@ export default function ElevesClient() {
               <Label htmlFor="tuteur-phone">Téléphone (WhatsApp)</Label>
               <Input id="tuteur-phone" type="tel" inputMode="tel" value={tuteurForm.phone} onChange={(e) => setTuteurForm((f) => ({ ...f, phone: e.target.value }))} className="h-11" />
               <p className="text-xs text-muted-foreground">
-                Aucune adresse email requise : les identifiants sont générés automatiquement, le parent se connecte avec
-                son numéro et le mot de passe partagé.
+                Aucun champ email : l&apos;identifiant de connexion (email plateforme) et le mot de passe sont générés
+                automatiquement. Le parent se connecte avec cet email et son mot de passe.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -1404,7 +1398,7 @@ export default function ElevesClient() {
             <DialogDescription>
               {resetTuteur?.hasAccount
                 ? "Un nouveau mot de passe lisible sera généré (l'identifiant de connexion est conservé) et les sessions en cours seront déconnectées. Les nouveaux identifiants s'afficheront prêts à être partagés par WhatsApp ou email."
-                : "Ce tuteur n'a pas encore de compte PWA : les identifiants (numéro + mot de passe lisible) seront générés automatiquement — aucune adresse email n'est requise. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
+                : "Ce tuteur n'a pas encore de compte PWA : cliquez sur le bouton ci-dessous — l'identifiant de connexion (email) et le mot de passe lisible sont générés automatiquement, aucun champ email à remplir. Le parent pourra alors suivre la présence de son enfant depuis son téléphone."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1417,7 +1411,7 @@ export default function ElevesClient() {
               className="bg-emerald-600 text-white hover:bg-emerald-700"
             >
               {resetSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <KeyRound className="size-4" aria-hidden="true" />}
-              {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Générer les identifiants"}
+              {resetTuteur?.hasAccount ? "Générer de nouveaux identifiants" : "Créer le compte et générer les identifiants"}
             </Button>
           </DialogFooter>
         </DialogContent>

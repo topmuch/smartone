@@ -52,7 +52,7 @@ const VARIANTS: Record<LoginVariant, VariantConf> = {
     chip: "Plateforme SmartOne",
     icon: Building2,
     headline: "Une plateforme. Trois mondes connectés.",
-    sub: "Résidences, écoles et commerces : un seul compte, connexion avec votre email ou votre numéro de téléphone et votre mot de passe — l'application vous dirige automatiquement vers votre espace.",
+    sub: "Résidences, écoles et commerces : un seul compte, connexion avec votre email et votre mot de passe — l'application vous dirige automatiquement vers votre espace.",
     features: [
       {
         icon: Building2,
@@ -392,14 +392,14 @@ export function TwoPanelLogin({ variant }: { variant: LoginVariant }) {
 
           <div className="mt-7 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">Email ou téléphone (identifiant)</Label>
+              <Label htmlFor="email">Email (identifiant)</Label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="email"
                   type="text"
                   autoComplete="username"
-                  placeholder="vous@exemple.com ou 77 123 45 67"
+                  placeholder="vous@exemple.com"
                   className="h-12 pl-9 text-base"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

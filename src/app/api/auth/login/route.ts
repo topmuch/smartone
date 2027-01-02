@@ -7,10 +7,10 @@ import { normalizeEmail, verifyPassword } from "@/lib/passwords";
 import type { User } from "@prisma/client";
 
 /**
- * Connexion par identifiant + mot de passe. Les comptes école / commerce
- * (rôle MEMBRE) se connectent UNIQUEMENT par email + mot de passe (aucun
- * numéro, aucun Twilio) ; les comptes cité (résidents sans email créés par le
- * syndic) conservent le login par numéro.
+ * Connexion par email + mot de passe UNIQUEMENT — la connexion par numéro de
+ * téléphone est supprimée sur tout le système. Tous les comptes disposent d'un
+ * identifiant email (généré nom@smart-one.pro par la plateforme si aucun
+ * email personnel n'a été fourni).
  * Anti-force brute : 5 échecs maximum par identifiant et par fenêtre de 15
  * minutes — chaque tentative est journalisée (LoginLog).
  * Comptes refusés : bloqués, en corbeille (deletedAt), école suspendue ou
@@ -76,33 +76,18 @@ async function logLogin(input: {
 }
 
 /**
- * Résout l'identifiant de connexion : email (contient « @ ») ou numéro de
- * téléphone (comptes cité uniquement). Retourne le compte correspondant ou
- * null, et la clé anti-force brute à retenir pour cet identifiant.
+ * Résout l'identifiant de connexion : adresse email UNIQUEMENT. Un numéro de
+ * téléphone (ou toute valeur sans « @ ») est refusé — la connexion par
+ * téléphone n'existe plus sur tout le système.
  */
-async function resolveIdentifier(raw: string): Promise<{ user: User | null; attemptKey: string; invalid: boolean; byPhone: boolean }> {
+async function resolveIdentifier(raw: string): Promise<{ user: User | null; attemptKey: string; invalid: boolean }> {
   const value = raw.trim();
-  if (!value) return { user: null, attemptKey: "", invalid: true, byPhone: false };
+  if (!value) return { user: null, attemptKey: "", invalid: true };
 
-  if (value.includes("@")) {
-    const email = normalizeEmail(value);
-    if (!email) return { user: null, attemptKey: value.toLowerCase(), invalid: true, byPhone: false };
-    const user = await db.user.findUnique({ where: { email } });
-    return { user, attemptKey: email, invalid: false, byPhone: false };
-  }
-
-  const digits = value.replace(/\D/g, "");
-  if (digits.length < 8) return { user: null, attemptKey: value, invalid: true, byPhone: true };
-  const candidates = new Set<string>();
-  if (digits.startsWith("221")) candidates.add(`+${digits}`);
-  if (digits.length === 9) candidates.add(`+221${digits}`);
-  candidates.add(`+${digits.replace(/^0+/, "")}`);
-  let user: User | null = null;
-  for (const phone of candidates) {
-    user = await db.user.findUnique({ where: { phone } });
-    if (user) break;
-  }
-  return { user, attemptKey: `tel:${digits}`, invalid: false, byPhone: true };
+  const email = normalizeEmail(value);
+  if (!email) return { user: null, attemptKey: value.toLowerCase(), invalid: true };
+  const user = await db.user.findUnique({ where: { email } });
+  return { user, attemptKey: email, invalid: false };
 }
 
 export async function POST(request: Request) {
@@ -120,7 +105,7 @@ export async function POST(request: Request) {
     return jsonError("Identifiant ou mot de passe manquant.");
   }
 
-  const { user, attemptKey, invalid, byPhone } = await resolveIdentifier(rawIdentifier);
+  const { user, attemptKey, invalid } = await resolveIdentifier(rawIdentifier);
   if (invalid) {
     return jsonError("Identifiant invalide : entrez votre adresse email et votre mot de passe.");
   }
@@ -134,13 +119,6 @@ export async function POST(request: Request) {
     registerFailure(attemptKey);
     await logLogin({ user, email: rawIdentifier, success: false, reason: "UNKNOWN", userAgent });
     return jsonError("Email ou mot de passe incorrect.", 401);
-  }
-
-  // Les comptes école / commerce (MEMBRE) se connectent par email uniquement.
-  if (byPhone && user.role === "MEMBRE") {
-    registerFailure(attemptKey);
-    await logLogin({ user, email: rawIdentifier, success: false, reason: "EMAIL_REQUIRED", userAgent });
-    return jsonError("Connectez-vous avec votre adresse email et votre mot de passe (identifiants reçus par WhatsApp ou email).", 403);
   }
 
   // Compte bloqué par la plateforme (litige, fraude…) : connexion refusée.

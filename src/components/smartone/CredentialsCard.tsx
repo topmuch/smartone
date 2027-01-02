@@ -6,9 +6,8 @@
 // Le mot de passe n'est jamais re-affiché ensuite (seul le hash est stocké).
 // ─────────────────────────────────────────────────────────────
 import { useState } from "react";
-import { Check, Copy, Eye, EyeOff, KeyRound, Mail, MessageCircle, Phone, User } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, KeyRound, Mail, MessageCircle, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatPhone } from "@/lib/utils";
 
 export type CredentialsEntry = {
   name: string;
@@ -91,11 +90,11 @@ export function CredentialsCard({
   const message = [
     `Bonjour ${entry.name}, voici vos identifiants SmartOne (${space}) :`,
     ``,
-    `Identifiant : ${entry.credentials?.login ?? entry.email}${entry.phone ? ` (ou votre numéro ${formatPhone(entry.phone)})` : ""}`,
+    `Identifiant (email) : ${entry.credentials?.login ?? entry.email}`,
     ...(entry.credentials ? [`Mot de passe : ${entry.credentials.password}`] : []),
     ``,
     `Connexion : ${loginUrl}`,
-    ...(entry.phone ? [`Vous pouvez vous connecter avec cet identifiant OU directement avec votre numéro de téléphone ${formatPhone(entry.phone)}.`] : []),
+    `Connectez-vous avec cet identifiant email et votre mot de passe.`,
     `Changez votre mot de passe depuis votre profil après la première connexion.`,
   ].join("\n");
   const wa = whatsappUrl(entry.phone, message);
@@ -117,15 +116,6 @@ export function CredentialsCard({
         <p className="text-sm text-muted-foreground">
           Compte existant — identifiant&nbsp;: <span className="font-mono">{entry.email}</span>.
           Le mot de passe déjà défini est conservé.
-        </p>
-      )}
-
-      {entry.phone && (
-        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Phone className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-          <span>
-            Connexion possible avec cet identifiant <span className="font-medium">ou directement avec le numéro du compte&nbsp;: {formatPhone(entry.phone)}</span> — aucune adresse email personnelle n&apos;est requise.
-          </span>
         </p>
       )}
 

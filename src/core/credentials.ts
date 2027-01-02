@@ -197,17 +197,15 @@ export function credentialsMessage(opts: {
   space: string;
   /** Lien de connexion affiché dans le message. */
   url?: string;
-  /** Numéro du compte : la connexion accepte aussi le téléphone. */
-  phone?: string | null;
 }): string {
   return [
     `Bonjour ${opts.name}, voici vos identifiants SmartOne (${opts.space}) :`,
     ``,
-    `Identifiant : ${opts.login}${opts.phone ? ` (ou votre numéro ${opts.phone})` : ""}`,
+    `Identifiant (email) : ${opts.login}`,
     `Mot de passe : ${opts.password}`,
     ``,
     `Connexion : https://smart-one.pro/login`,
-    opts.phone ? `Vous pouvez vous connecter avec cet identifiant OU directement avec votre numéro de téléphone ${opts.phone}.` : "",
+    `Connectez-vous avec cet identifiant email et votre mot de passe.`,
     `Changez votre mot de passe depuis votre profil après la première connexion.`,
-  ].filter((line) => line !== "").join("\n");
+  ].join("\n");
 }

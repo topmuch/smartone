@@ -918,7 +918,7 @@ export function HousingsClient({
                 <Label htmlFor="owner-email">Email de connexion (optionnel)</Label>
                 <Input id="owner-email" type="email" placeholder="Ex : aminata.diop@gmail.com" value={addOwnerEmail} onChange={(e) => setAddOwnerEmail(e.target.value)} />
                 <p className="text-xs text-muted-foreground">
-                  Sans email, le propriétaire se connecte avec son numéro de téléphone.
+                  Optionnel : sans email, un identifiant de connexion est généré automatiquement (nom@smart-one.pro).
                 </p>
               </div>
             </div>
