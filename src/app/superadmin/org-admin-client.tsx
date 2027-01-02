@@ -6,14 +6,27 @@
 // (directeur/vigile pour une école, patron pour un commerce) ; chaque
 // responsable se connecte ensuite avec son numéro (code par SMS) et gère
 // le reste depuis la PWA (élèves, employés, cantine, paie…).
+// Boutique : identifiants régénérables et partageables (WhatsApp / email /
+// copie) à TOUT moment — même bien après la création du compte — et
+// suppression définitive du commerce (confirmation par le nom exact).
 // ─────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useState } from "react";
-import { BadgeCheck, GraduationCap, Loader2, Phone, Plus, Store } from "lucide-react";
+import { BadgeCheck, GraduationCap, KeyRound, Loader2, Phone, Plus, Store, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatPhone } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +39,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CredentialsCard, type CredentialsEntry } from "@/components/smartone/CredentialsCard";
 
 type Responsable = { name: string; phone: string; role: string; roleLabel: string };
 type OrgRow = {
@@ -35,7 +49,7 @@ type OrgRow = {
   neighborhood: string | null;
   status: string;
   createdAt: string;
-  responsables: Responsable[];
+  responsables: (Responsable & { userId: string; email: string | null })[];
   nbEleves: number;
   nbUnites: number;
   nbEmployes: number;
@@ -71,7 +85,15 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<{ name: string; responsables: Responsable[] } | null>(null);
+  // Identifiants fraîchement créés (après création d'un commerce).
+  const [created, setCreated] = useState<{ name: string; entries: CredentialsEntry[] } | null>(null);
+  // Identifiants régénérés d'un responsable existant.
+  const [credentials, setCredentials] = useState<CredentialsEntry | null>(null);
+  const [busyCreds, setBusyCreds] = useState<string | null>(null);
+  // Suppression définitive d'un commerce : confirmation par le nom exact.
+  const [purgeOrg, setPurgeOrg] = useState<OrgRow | null>(null);
+  const [purgeConfirm, setPurgeConfirm] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   // Champs du formulaire
   const [name, setName] = useState("");
@@ -147,14 +169,90 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
     body.responsables = responsables;
 
     setCreating(true);
-    const { ok, error } = await callApi("/api/core/organisations", "POST", body);
+    const { ok, error, data } = await callApi("/api/core/organisations", "POST", body);
     setCreating(false);
     if (!ok) return toast.error(error ?? "Création impossible");
     toast.success(isSchool ? "École créée" : "Commerce créé");
-    setCreated({ name: name.trim(), responsables: responsables.map((r) => ({ ...r, roleLabel: ROLE_LABELS[r.role] ?? r.role })) });
+
+    // Identifiants créés : affichés UNE fois, partageables immédiatement
+    // par WhatsApp ou email — même bien après, le bouton « Identifiants »
+    // permet d'en régénérer.
+    const membres = (data?.membres as { name: string; phone: string; role: string; existing: boolean; credentials: { login: string; password: string } | null }[] | undefined) ?? [];
+    if (!isSchool && membres.length > 0) {
+      setCreated({
+        name: name.trim(),
+        entries: membres.map((m) => ({
+          name: m.name,
+          roleLabel: ROLE_LABELS[m.role] ?? m.role,
+          phone: m.phone,
+          credentials: m.credentials,
+        })),
+      });
+    }
     setOpen(false);
     resetForm();
     reload();
+  }
+
+  /** Régénère les identifiants d'un responsable existant et affiche la carte
+   *  de partage (WhatsApp / email / copie). Compte à email personnel :
+   *  réinitialisation du mot de passe seul, identifiant conservé. */
+  async function regenererIdentifiants(org: OrgRow, resp: NonNullable<OrgRow["responsables"][number]>) {
+    const key = `${org.id}:${resp.userId}`;
+    setBusyCreds(key);
+    try {
+      let { ok, error, data } = await callApi("/api/superadmin/organisations/responsables", "POST", {
+        orgId: org.id,
+        userId: resp.userId,
+        action: "regenerate",
+      });
+      if (!ok && error && /email personnel/i.test(error)) {
+        // Email personnel : l'identifiant reste, seul le mot de passe change.
+        ({ ok, error, data } = await callApi("/api/superadmin/organisations/responsables", "POST", {
+          orgId: org.id,
+          userId: resp.userId,
+          action: "reset",
+        }));
+      }
+      if (!ok) {
+        toast.error(error ?? "Génération impossible");
+        return;
+      }
+      const creds = (data?.credentials as { login: string; password: string } | undefined) ?? null;
+      if (!creds) {
+        toast.error("Identifiants indisponibles");
+        return;
+      }
+      setCredentials({
+        name: resp.name,
+        roleLabel: resp.roleLabel,
+        phone: resp.phone,
+        credentials: creds,
+      });
+      toast.success("Nouveaux identifiants générés — à partager maintenant");
+    } finally {
+      setBusyCreds(null);
+    }
+  }
+
+  /** Suppression définitive du commerce : confirmée par le nom exact. */
+  async function confirmPurge() {
+    if (!purgeOrg) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/superadmin/organisations?id=${encodeURIComponent(purgeOrg.id)}`, { method: "DELETE" });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(json.error ?? "Suppression impossible");
+        return;
+      }
+      toast.success(`${purgeOrg.name} supprimé définitivement`);
+      setPurgeOrg(null);
+      setPurgeConfirm("");
+      reload();
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -163,7 +261,7 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
         <p className="text-sm text-muted-foreground">
           {isSchool
             ? "Créez l'école et les identifiants du directeur (et du vigile). Le directeur se connecte puis gère le reste : élèves, tuteurs, cantine, bus…"
-            : "Créez le commerce et les identifiants du patron. Le patron se connecte puis crée ses employés, la paie, les alertes…"}
+            : "Créez le commerce et les identifiants du patron. Régénérez et partagez les identifiants (WhatsApp / email) à tout moment, même après la création."}
         </p>
         <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) resetForm(); }}>
           <DialogTrigger asChild>
@@ -177,7 +275,7 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
               <DialogDescription>
                 {isSchool
                   ? "Le directeur et le vigile se connecteront avec leur numéro de téléphone (code reçu par SMS)."
-                  : "Le patron se connectera avec son numéro de téléphone (code reçu par SMS)."}
+                  : "Le patron se connectera avec son identifiant et son mot de passe (partagés par WhatsApp ou email)."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -212,7 +310,7 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
                     <Input id="dir-name" value={dirName} onChange={(e) => setDirName(e.target.value)} placeholder={isSchool ? "M. Diallo" : "Mme Fatou"} />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="dir-phone">Téléphone (connexion par SMS)</Label>
+                    <Label htmlFor="dir-phone">Téléphone (WhatsApp des identifiants)</Label>
                     <Input id="dir-phone" value={dirPhone} onChange={(e) => setDirPhone(e.target.value)} placeholder="+221 77 123 45 67" inputMode="tel" />
                   </div>
                 </div>
@@ -258,32 +356,79 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
         </Dialog>
       </div>
 
-      {/* Résultat : identifiants créés */}
+      {/* Identifiants créés — affichés UNE fois, partage WhatsApp / email */}
       <Dialog open={created !== null} onOpenChange={(v) => !v && setCreated(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <BadgeCheck className="h-5 w-5 text-emerald-600" /> {created?.name}
             </DialogTitle>
             <DialogDescription>
-              Identifiants créés. Chaque responsable se connecte sur smart-one.pro avec son numéro : il reçoit un code par SMS, puis il gère le reste depuis son espace.
+              Identifiants créés. Le mot de passe ne sera <span className="font-semibold">jamais réaffiché</span> :
+              partagez-le maintenant par WhatsApp ou email — il sera aussi possible d&apos;en régénérer plus tard
+              depuis la fiche du commerce (bouton « Identifiants »).
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            {created?.responsables.map((r) => (
-              <div key={r.phone} className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <p className="font-medium">{r.name}</p>
-                  <p className="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Phone className="h-3 w-3" /> {formatPhone(r.phone)}
-                  </p>
-                </div>
-                <Badge variant="secondary">{r.roleLabel}</Badge>
-              </div>
-            ))}
-          </div>
+          {created && (
+            <div className="space-y-2">
+              {created.entries.map((entry, i) => (
+                <CredentialsCard key={`${entry.name}-${i}`} entry={entry} space={`Smart Business — ${created.name}`} url="https://smart-one.pro/login/commerce" />
+              ))}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
+
+      {/* Identifiants régénérés d'un responsable existant */}
+      <Dialog open={credentials !== null} onOpenChange={(v) => !v && setCredentials(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-emerald-600" aria-hidden="true" /> Nouveaux identifiants
+            </DialogTitle>
+            <DialogDescription>
+              Le mot de passe ne sera <span className="font-semibold">jamais réaffiché</span> : partagez-le
+              maintenant par WhatsApp ou email.
+            </DialogDescription>
+          </DialogHeader>
+          {credentials && (
+            <CredentialsCard entry={credentials} space="Smart Business" url="https://smart-one.pro/login/commerce" />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Suppression définitive — taper le nom exact du commerce */}
+      <AlertDialog open={purgeOrg !== null} onOpenChange={(v) => { if (!v) { setPurgeOrg(null); setPurgeConfirm(""); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Trash2 className="size-5 text-red-600" aria-hidden="true" />
+              Supprimer définitivement {purgeOrg?.name} ?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Cette action est immédiate et définitive : boutiques, produits, employés, paie, invitations,
+              factures, abonnements et le journal des scans (preuves comprises) sont supprimés sur-le-champ.
+              Les comptes créés uniquement pour ce commerce sont également supprimés. Tapez le nom exact du
+              commerce pour confirmer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input value={purgeConfirm} onChange={(e) => setPurgeConfirm(e.target.value)} placeholder={purgeOrg?.name} className="h-11" aria-label="Nom exact du commerce" />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              disabled={purgeConfirm.trim() !== purgeOrg?.name || deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmPurge();
+              }}
+            >
+              {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" aria-hidden="true" />}
+              Supprimer définitivement
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Liste */}
       {orgs === null ? (
@@ -322,14 +467,39 @@ export function OrgAdminClient({ orgType }: { orgType: "SCHOOL" | "BUSINESS" }) 
                 </div>
                 <div className="space-y-1.5">
                   {o.responsables.map((r) => (
-                    <div key={`${r.phone}-${r.role}`} className="flex items-center justify-between text-sm">
+                    <div key={`${r.userId}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span className="truncate">{r.name}</span>
                       <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
                         {formatPhone(r.phone)} <Badge variant="secondary" className="text-xs">{r.roleLabel}</Badge>
+                        {!isSchool ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-50"
+                            disabled={busyCreds === `${o.id}:${r.userId}`}
+                            onClick={() => void regenererIdentifiants(o, r)}
+                          >
+                            {busyCreds === `${o.id}:${r.userId}` ? <Loader2 className="size-3 animate-spin" /> : <KeyRound className="size-3" aria-hidden="true" />}
+                            Identifiants
+                          </Button>
+                        ) : null}
                       </span>
                     </div>
                   ))}
                 </div>
+                {!isSchool ? (
+                  <div className="flex justify-end border-t pt-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => { setPurgeOrg(o); setPurgeConfirm(""); }}
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                      Supprimer
+                    </Button>
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
           ))}

@@ -1,8 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // PUBLIC — Carte scolaire /e/<carteCode> (SANS authentification).
-// Identité de l'élève, bandeau d'urgence PERMANENT et appel de l'école :
-// seul le numéro de l'école est public — l'école joint la famille,
-// jamais l'inverse (aucun numéro personnel de parent sur la fiche).
+// Identité de l'élève, bandeau d'urgence PERMANENT puis TROIS actions
+// vers le PARENT PRINCIPAL (appel, WhatsApp, position GPS) — l'école
+// sert de repli uniquement si aucun numéro de parent n'est renseigné :
+// jamais de fiche sans moyen de contact.
 // Chaque scan en mode caméléon alerte parents + école (heure serveur),
 // anti-abus : scans en rafale regroupés (le premier alerte toujours).
 // État du jour : textes neutres, sans accord de genre — la carte est
@@ -11,7 +12,7 @@
 // ─────────────────────────────────────────────────────────────
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { MapPin, Phone, ShieldAlert, ShieldCheck } from "lucide-react";
+import { MapPin, ShieldAlert, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { alerteScanUrgence } from "@/core/cameleon";
 import { getPublicEleveData, libelleClasse } from "@/core/school";
@@ -69,6 +70,12 @@ export default async function CartePubliquePage({
   // (config) reste prioritaire si elle a été personnalisée.
   const primary = data.org.themePrimary || "#14532D";
 
+  // Contact de la fiche : PARENT PRINCIPAL ; sinon repli sur l'école
+  // (jamais de fiche sans moyen de contact).
+  const parent = data.parentContact;
+  const contactPhone = parent?.phone ?? data.org.phone;
+  const contactEstEcole = !parent;
+
   // État du jour : couleur du bandeau selon la situation.
   const ETAT_CLASSES: Record<string, string> = {
     AUCUN_POINTAGE: "bg-[#FEF3C7] text-[#D97706]",
@@ -125,12 +132,12 @@ export default async function CartePubliquePage({
             </div>
           </section>
         ) : (
-          /* ── FICHE ÉLÈVE : identité, urgence permanent, appel école,
-              état du jour neutre, signalement secondaire, WhatsApp. ── */
+          /* ── FICHE ÉLÈVE : identité, bandeau d'urgence permanent,
+              3 actions vers les parents, état du jour neutre. ── */
           <section className="mt-4 space-y-3" aria-label="Fiche élève">
-            {/* Identité : photo entièrement dégagée (le nom de l'école est
-                sous la photo, jamais incrusté dessus), prénom en 800,
-                classe en badge vert clair. */}
+            {/* Identité : photo entièrement dégagée — le nom de l'école
+                n'apparaît que dans l'en-tête vert, jamais sous la photo.
+                Sous la photo : prénom et classe uniquement. */}
             <div className="rounded-2xl border border-[#E7DFD3] bg-white p-5 text-center shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
               {data.eleve.photoUrl ? (
                 <img
@@ -139,13 +146,9 @@ export default async function CartePubliquePage({
                   className="mx-auto size-28 rounded-2xl object-cover ring-2 ring-[#E7DFD3]"
                 />
               ) : null}
-              <p className="mt-2 text-xs font-semibold uppercase tracking-widest text-[#78716C]">
-                {data.org.name}
-              </p>
-              <p className="mt-1 text-3xl font-extrabold text-[#1C1917]">{data.eleve.firstName}</p>
+              <p className="mt-2 text-3xl font-extrabold text-[#1C1917]">{data.eleve.firstName}</p>
               <p className="mt-1.5 inline-flex rounded-full bg-[#DCFCE7] px-3 py-1 text-sm font-semibold text-[#14532D]">
                 {libelleClasse(data.eleve.classeName)}
-                {data.eleve.anneeLabel ? ` · Année ${data.eleve.anneeLabel}` : ""}
               </p>
               {data.eleve.allergies ? (
                 <p className="mt-3 rounded-xl border-2 border-[#D97706] bg-[#FEF3C7] p-2 text-sm font-bold text-[#D97706]">
@@ -155,41 +158,32 @@ export default async function CartePubliquePage({
             </div>
 
             {/* Bandeau d'urgence PERMANENT — tous les jours, week-end et
-                vacances compris. */}
+                vacances compris. Rouge plein, écriture blanche. Contact :
+                parents, ou école si aucun numéro de parent n'existe. */}
             <p
-              className="rounded-xl bg-[#FEE2E2] p-3 text-center text-sm font-extrabold uppercase tracking-wide text-[#DC2626]"
+              className="rounded-[12px] bg-[#DC2626] p-4 text-center text-sm font-extrabold uppercase leading-relaxed tracking-wide text-white"
               role="alert"
             >
-              Si cet enfant est perdu, contactez l&apos;école en urgence
+              {contactEstEcole
+                ? "Si cet enfant est perdu ou a eu un accident, contactez l'école en urgence"
+                : "Si cet enfant est perdu ou a eu un accident, contactez ses parents en urgence"}
             </p>
 
-            {/* Action principale : Appeler l'école — vert plein, 52px. */}
-            {data.org.phone ? (
-              <a
-                href={`tel:${data.org.phone}`}
-                className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] text-base font-semibold text-white transition-colors hover:bg-[#0F3D22]"
-              >
-                <Phone className="size-5" aria-hidden="true" />
-                Appeler l&apos;école — {formatPhone(data.org.phone)}
-              </a>
-            ) : null}
+            {/* TROIS actions, toutes vers le parent principal (appel,
+                WhatsApp, position GPS) — repli sur l'école sans numéro
+                de parent. */}
+            <CarteActions
+              elevePrenom={data.eleve.firstName}
+              phone={contactPhone}
+              contactEstEcole={contactEstEcole}
+            />
 
-            {/* État du jour : textes neutres, sous les boutons d'action. */}
+            {/* État du jour : textes neutres, sous les boutons. */}
             {etat ? (
               <p className={`rounded-xl p-3 text-center text-sm font-semibold ${ETAT_CLASSES[etat.type] ?? ETAT_CLASSES.WEEKEND}`}>
                 {etat.texte}
               </p>
             ) : null}
-            {data.horaires && (etat?.type === "AUCUN_POINTAGE" || etat?.type === "A_LECOLE" || etat?.type === "SORTIE" || etat?.type === "ABSENCE_DECLAREE") ? (
-              <p className="text-center text-xs text-[#78716C]">
-                Horaires de l&apos;école : {data.horaires.ouverture} – {data.horaires.fermeture}
-                {data.horaires.source === "CLASSE" ? " (horaires de la classe)" : ""}.
-              </p>
-            ) : null}
-
-            {/* Signaler un problème — bouton SECONDAIRE (blanc, bordure et
-                texte orange) : jamais plus visible que l'appel. */}
-            <CarteActions schoolName={data.org.name} schoolPhone={data.org.phone} code={code} />
           </section>
         )}
 

@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Blocks, ConciergeBell } from "lucide-react";
+import { Blocks, ConciergeBell, Handshake } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ModulesClient from "./modules-client";
 import { ConciergeBackofficeClient } from "../concierge/concierge-backoffice-client";
+import PartenairesClient from "../partenaires/partenaires-client";
 
-export type ModulesTab = "modules" | "conciergerie";
+export type ModulesTab = "modules" | "conciergerie" | "partenaires";
 
 /**
  * Onglets de la rubrique « Modules » : la configuration des modules par
- * organisation et le back-office conciergerie (ex-onglet « Conciergerie »)
- * sont regroupés au même endroit.
+ * organisation, le back-office conciergerie (ex-onglet « Conciergerie »)
+ * et les partenaires & commissions (ex-onglet « Partenaires ») sont
+ * regroupés au même endroit.
  */
 export function ModulesTabsClient({
   adminName,
@@ -25,7 +27,7 @@ export function ModulesTabsClient({
   const [tab, setTab] = useState<ModulesTab>(initialTab);
 
   function onTabChange(value: string) {
-    const next = value === "conciergerie" ? "conciergerie" : "modules";
+    const next = value === "conciergerie" ? "conciergerie" : value === "partenaires" ? "partenaires" : "modules";
     setTab(next);
     // URL synchronisée (partage, retour arrière) sans recharger la page.
     router.replace(
@@ -51,6 +53,13 @@ export function ModulesTabsClient({
           <ConciergeBell className="h-4 w-4" aria-hidden="true" />
           Conciergerie
         </TabsTrigger>
+        <TabsTrigger
+          value="partenaires"
+          className="gap-2 rounded-lg px-4 py-2 text-sm font-semibold data-[state=active]:bg-background data-[state=active]:shadow-sm"
+        >
+          <Handshake className="h-4 w-4" aria-hidden="true" />
+          Partenaires
+        </TabsTrigger>
       </TabsList>
 
       <TabsContent value="modules" className="mt-0">
@@ -73,6 +82,10 @@ export function ModulesTabsClient({
 
       <TabsContent value="conciergerie" className="mt-0">
         <ConciergeBackofficeClient />
+      </TabsContent>
+
+      <TabsContent value="partenaires" className="mt-0">
+        <PartenairesClient />
       </TabsContent>
     </Tabs>
   );

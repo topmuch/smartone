@@ -27,25 +27,28 @@ import {
 
 export const metadata = { title: "Tableau de bord syndic" };
 
+/** KPI multicolore : fond plein de la couleur du compteur, texte et icône
+ *  blancs — même langage visuel que les autres dashboards SmartOne. */
 function StatCard({
   label,
   value,
   icon: Icon,
-  accent,
+  color,
 }: {
   label: string;
   value: string | number;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
+  /** Fond plein de la carte. */
+  color: string;
 }) {
   return (
-    <Card className="p-5">
+    <Card className="border-none p-5" style={{ backgroundColor: color }}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className="mt-1.5 text-3xl font-bold tracking-tight">{value}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/80">{label}</p>
+          <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{value}</p>
         </div>
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
           <Icon className="h-5 w-5" />
         </span>
       </div>
@@ -114,11 +117,11 @@ export default async function ManagerDashboardPage() {
   ]);
 
   const stats = [
-    { label: "Logements", value: housingsCount, icon: DoorOpen, accent: "bg-emerald-100 text-emerald-700" },
-    { label: "Résidents", value: residentsCount, icon: Users, accent: "bg-stone-100 text-stone-700" },
-    { label: "Entrées aujourd'hui", value: entriesToday, icon: LogIn, accent: "bg-emerald-100 text-emerald-700" },
-    { label: "Invitations actives", value: activeInvitations, icon: MailCheck, accent: "bg-amber-100 text-amber-700" },
-    { label: "Signalements ouverts", value: openReports, icon: ClipboardList, accent: "bg-red-100 text-red-700" },
+    { label: "Logements", value: housingsCount, icon: DoorOpen, color: "#14532D" },
+    { label: "Résidents", value: residentsCount, icon: Users, color: "#1D4ED8" },
+    { label: "Entrées aujourd'hui", value: entriesToday, icon: LogIn, color: "#16A34A" },
+    { label: "Invitations actives", value: activeInvitations, icon: MailCheck, color: "#D97706" },
+    { label: "Signalements ouverts", value: openReports, icon: ClipboardList, color: "#DC2626" },
   ];
 
   return (
@@ -132,7 +135,7 @@ export default async function ManagerDashboardPage() {
 
       <section aria-label="Statistiques clés" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map((s) => (
-          <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} accent={s.accent} />
+          <StatCard key={s.label} label={s.label} value={s.value} icon={s.icon} color={s.color} />
         ))}
       </section>
 

@@ -1,11 +1,9 @@
-import { getAuthorizedUser } from "@/lib/auth";
-import PartenairesClient from "./partenaires-client";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Partenaires & marketplace — Administration" };
+export const metadata = { title: "Partenaires — Administration" };
 
-/** Validation des partenaires + commissions marketplace. */
-export default async function PartenairesPage() {
-  const user = await getAuthorizedUser(["SUPERADMIN"]);
-  if (!user) return null;
-  return <PartenairesClient />;
+/** Les partenaires sont désormais un onglet de la rubrique « Modules » —
+ *  cette ancienne URL redirige vers cet onglet. */
+export default function SuperAdminPartenairesPage() {
+  redirect("/superadmin/modules?tab=partenaires");
 }

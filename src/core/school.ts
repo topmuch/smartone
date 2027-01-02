@@ -300,6 +300,10 @@ export type PublicEleveData = {
   tuteurs: { name: string; phone: string; relation: string }[];
   /** Mode caméléon : contact direct (parent autorisé) sinon null → contact école. */
   urgenceContact: { name: string; phone: string; relation: string } | null;
+  /** Parent principal (tuteur principal doté d'un numéro) : appel, WhatsApp
+   *  et position GPS de la fiche publique. Null → repli sur le numéro de
+   *  l'école (« Appeler l'école », jamais de fiche sans moyen de contact). */
+  parentContact: { name: string; phone: string } | null;
   /** Heures effectives utilisées pour la bascule (affichées en mode école). */
   horaires: { ouverture: string; fermeture: string; bascule: string; source: ScheduleState["source"] } | null;
   /** État du jour : texte neutre, sans accord de genre — la carte est aussi
@@ -364,6 +368,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
       ferme: null,
       tuteurs: [],
       urgenceContact: null,
+      parentContact: null,
       horaires: null,
       etatJour: null,
     };
@@ -402,6 +407,15 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
 
   const tuteurs = mode === "SECOURS" ? eleve.tuteurs.filter((t) => t.peutRecuperer).map((t) => ({ name: t.name, phone: t.phone, relation: relationLabel(t.relation) })) : [];
 
+  // Parent principal de la fiche publique (tous les modes) : le tuteur
+  // principal en premier, sinon le premier tuteur doté d'un numéro.
+  const parentPrincipal = [...eleve.tuteurs]
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+    .find((t) => t.phone.replace(/\D/g, "").length >= 8);
+  const parentContact = parentPrincipal
+    ? { name: parentPrincipal.name, phone: parentPrincipal.phone }
+    : null;
+
   // État du jour — textes neutres (sans accord de genre), affichés sous les
   // boutons d'action de la fiche publique. Un jour de classe : les scans
   // réels priment sur la déclaration ; week-end et fermetures : horaire
@@ -438,6 +452,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
     ferme,
     tuteurs,
     urgenceContact,
+    parentContact,
     horaires: {
       ouverture: minutesToHHMM(schedule.ouvertureMin),
       fermeture: minutesToHHMM(schedule.fermetureMin),

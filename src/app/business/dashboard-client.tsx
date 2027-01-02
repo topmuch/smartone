@@ -194,15 +194,17 @@ const ALERTE_STYLES: Record<AlerteKind, { card: string; icon: React.ReactNode; t
   },
 };
 
-function Compteur({ label, value, icon: Icon, accent }: { label: string; value: number | string; icon: React.ComponentType<{ className?: string }>; accent: string }) {
+/** KPI multicolore : fond plein de la couleur du compteur, texte et icône
+ *  blancs — même langage visuel que les autres dashboards SmartOne. */
+function Compteur({ label, value, icon: Icon, color }: { label: string; value: number | string; icon: React.ComponentType<{ className?: string }>; color: string }) {
   return (
-    <Card className="p-5">
+    <Card className="border-none p-5" style={{ backgroundColor: color }}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className="mt-1.5 text-3xl font-bold tracking-tight">{value}</p>
+          <p className="truncate text-xs font-semibold uppercase tracking-wide text-white/80">{label}</p>
+          <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{value}</p>
         </div>
-        <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", accent)}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
           <Icon className="h-5 w-5" aria-hidden="true" />
         </span>
       </div>
@@ -453,10 +455,10 @@ export default function DashboardClient() {
         {/* Grille des boutiques — les compteurs et alertes du jour n'apparaissent QUE ici */}
         <TabsContent value="boutiques" className="mt-3 space-y-3">
           <section aria-label="Compteurs du jour" className="grid grid-cols-2 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Compteur label="Boutiques ouvertes" value={`${data?.compteurs.boutiquesOuvertes ?? 0}/${data?.compteurs.boutiquesTotal ?? 0}`} icon={DoorOpen} accent="bg-emerald-100 text-emerald-700" />
-            <Compteur label="Employés présents" value={`${data?.compteurs.employesPresents ?? 0}/${data?.compteurs.employesTotal ?? 0}`} icon={Users} accent="bg-emerald-100 text-emerald-700" />
-            <Compteur label="Retards du jour" value={data?.compteurs.retards ?? 0} icon={Clock} accent="bg-amber-100 text-amber-700" />
-            <Compteur label="Absences non autorisées" value={data?.compteurs.absences ?? 0} icon={UserRound} accent="bg-red-100 text-red-700" />
+            <Compteur label="Boutiques ouvertes" value={`${data?.compteurs.boutiquesOuvertes ?? 0}/${data?.compteurs.boutiquesTotal ?? 0}`} icon={DoorOpen} color="#14532D" />
+            <Compteur label="Employés présents" value={`${data?.compteurs.employesPresents ?? 0}/${data?.compteurs.employesTotal ?? 0}`} icon={Users} color="#1D4ED8" />
+            <Compteur label="Retards du jour" value={data?.compteurs.retards ?? 0} icon={Clock} color="#D97706" />
+            <Compteur label="Absences non autorisées" value={data?.compteurs.absences ?? 0} icon={UserRound} color="#DC2626" />
           </section>
 
           {/* Dernières alertes — vert = ouverture normale, gris = fermeture, jaune/rouge = problème */}

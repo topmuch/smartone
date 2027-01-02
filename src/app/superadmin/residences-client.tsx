@@ -77,25 +77,28 @@ async function callApi(
   return { ok: true, data: json };
 }
 
+/** KPI multicolore : fond plein de la couleur du compteur, texte et icône
+ *  blancs — même langage visuel que les autres dashboards SmartOne. */
 function StatCard({
   label,
   value,
   icon: Icon,
-  accent,
+  color,
 }: {
   label: string;
   value: number;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
+  /** Fond plein de la carte. */
+  color: string;
 }) {
   return (
-    <Card className="p-5">
+    <Card className="border-none p-5" style={{ backgroundColor: color }}>
       <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-          <p className="mt-1.5 text-3xl font-bold tracking-tight">{value}</p>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-white/80">{label}</p>
+          <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{value}</p>
         </div>
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${accent}`}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
           <Icon className="h-5 w-5" />
         </span>
       </div>
@@ -224,10 +227,10 @@ export function ResidencesClient({
   }
 
   const cards = [
-    { label: "Résidences", value: globalStats.residences, icon: Building2, accent: "bg-emerald-100 text-emerald-700" },
-    { label: "Logements", value: globalStats.logements, icon: DoorOpen, accent: "bg-stone-100 text-stone-700" },
-    { label: "Utilisateurs", value: globalStats.users, icon: Users, accent: "bg-amber-100 text-amber-700" },
-    { label: "Scans aujourd'hui", value: globalStats.scansToday, icon: ScanLine, accent: "bg-emerald-100 text-emerald-700" },
+    { label: "Résidences", value: globalStats.residences, icon: Building2, color: "#14532D" },
+    { label: "Logements", value: globalStats.logements, icon: DoorOpen, color: "#1D4ED8" },
+    { label: "Utilisateurs", value: globalStats.users, icon: Users, color: "#D97706" },
+    { label: "Scans aujourd'hui", value: globalStats.scansToday, icon: ScanLine, color: "#16A34A" },
   ];
 
   return (
@@ -296,7 +299,7 @@ export function ResidencesClient({
 
       <section aria-label="Statistiques globales" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((c) => (
-          <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} accent={c.accent} />
+          <StatCard key={c.label} label={c.label} value={c.value} icon={c.icon} color={c.color} />
         ))}
       </section>
 
@@ -415,8 +418,10 @@ export function ResidencesClient({
                       <AlertDialogHeader>
                         <AlertDialogTitle>Supprimer la résidence {r.name} ?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          Cette action est définitive. Elle est bloquée si des logements ou des
-                          gardiens / syndics sont encore rattachés à la résidence.
+                          Suppression définitive et immédiate : logements, résidents, invitations,
+                          réservations, factures, commandes, conciergerie, journal des scans
+                          (preuves comprises), événements, boutiques… tout est supprimé sur-le-champ,
+                          sans étape préalable. Cette action est irréversible.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

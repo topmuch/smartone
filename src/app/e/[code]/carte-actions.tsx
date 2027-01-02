@@ -1,195 +1,129 @@
 "use client";
 
 // ─────────────────────────────────────────────────────────────
-// Carte scolaire — actions client (SANS authentification, aucun compte) :
-// - « Signaler un problème » en 1 clic (texte, vocal, position VOLONTAIRE) :
-//   bouton SECONDAIRE — fond blanc, bordure et texte orange, jamais plus
-//   visible que l'appel de l'école.
-// - WhatsApp de l'école en bas : seul le numéro de l'école figure sur la
-//   fiche (aucun numéro personnel de parent n'est public) ; le bouton
-//   Téléphone du bas est omis car identique à « Appeler l'école » en haut.
-// La géolocalisation n'est JAMAIS déclenchée silencieusement : l'utilisateur
-// doit appuyer et donner son accord.
+// Carte scolaire — 3 actions client (SANS authentification, aucun
+// compte), toutes vers le PARENT PRINCIPAL de l'élève :
+// - « Appeler les parents » : bouton principal, vert plein, 56 px —
+//   le numéro n'est PAS affiché sur le bouton, libellé seul ;
+// - « Contactez par WhatsApp » : WhatsApp vers le parent, message
+//   pré-rempli « Bonjour, j'ai scanné la carte scolaire de [prénom]. »
+//   (libellé exact sur le bouton : pas de numéro, pas de nom d'école) ;
+// - « Partager ma position GPS » : autorisation de localisation
+//   demandée, puis WhatsApp vers le parent avec la position.
+// Repli école si aucun numéro de parent : « Appeler l'école ».
+// La géolocalisation n'est JAMAIS déclenchée silencieusement : le
+// bouton GPS demande l'autorisation du navigateur à chaque envoi.
 // ─────────────────────────────────────────────────────────────
-import { useRef, useState } from "react";
-import { Loader2, MessageCircle, Mic, Send, Siren, Square } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { useState } from "react";
+import { Loader2, MapPin, MessageCircle, Phone } from "lucide-react";
 
 type Props = {
-  schoolName: string;
-  /** Numéro public de l'école (WhatsApp + appel). */
-  schoolPhone: string | null;
-  code: string;
+  /** Prénom de l'élève (message WhatsApp pré-rempli). */
+  elevePrenom: string;
+  /** Numéro de contact : parent principal, sinon école. */
+  phone: string | null;
+  /** true = repli sur le numéro de l'école (aucun parent joignable). */
+  contactEstEcole: boolean;
 };
 
-const MESSAGE_WHATSAPP =
-  "Bonjour, je vous contacte au sujet d'une carte scolaire SmartOne que j'ai trouvée ou scannée.";
+/** Google Maps avec les coordonnées — lisible dans WhatsApp. */
+function mapsUrl(lat: number, lng: number): string {
+  return `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
 
-export default function CarteActions({ schoolName, schoolPhone, code }: Props) {
-  const [signalerOpen, setSignalerOpen] = useState(false);
-  const [signalerMsg, setSignalerMsg] = useState("");
-  const [signalerSending, setSignalerSending] = useState(false);
-  const [signalerSent, setSignalerSent] = useState(false);
-  const [geoError, setGeoError] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [recordSec, setRecordSec] = useState(0);
-  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  // refs d'enregistrement
-  const [recorder, setRecorder] = useState<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+export default function CarteActions({ elevePrenom, phone, contactEstEcole }: Props) {
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoMessage, setGeoMessage] = useState<string | null>(null);
 
-  // ── Enregistrement vocal du signalement ──
-  async function startRecord() {
+  const waDigits = (phone ?? "").replace(/\D/g, "");
+  const waBase = waDigits ? `https://wa.me/${waDigits}` : null;
+
+  /** WhatsApp simple : message pré-rempli du scan de la carte. */
+  const whatsappScan = waBase
+    ? `${waBase}?text=${encodeURIComponent(`Bonjour, j'ai scanné la carte scolaire de ${elevePrenom}.`)}`
+    : null;
+
+  /** « Partager ma position GPS » : autorisation → position → WhatsApp
+   *  avec le lien Google Maps. Refus ou indisponible : message simple,
+   *  les autres boutons restent actifs. */
+  async function partagerPosition() {
+    setGeoBusy(true);
+    setGeoMessage(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
-      chunksRef.current = [];
-      mr.ondataavailable = (e) => e.data.size > 0 && chunksRef.current.push(e.data);
-      mr.onstop = () => {
-        setAudioBlob(new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" }));
-        stream.getTracks().forEach((t) => t.stop());
-      };
-      mr.start();
-      setRecorder(mr);
-      setRecording(true);
-      setRecordSec(0);
-      const timer = setInterval(() => {
-        setRecordSec((s) => {
-          if (s >= 60) {
-            clearInterval(timer);
-            if (mr.state === "recording") mr.stop();
-            return 60;
-          }
-          return s + 1;
+      const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+        if (!("geolocation" in navigator)) {
+          reject(new Error("unsupported"));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10_000,
+          maximumAge: 0,
         });
-      }, 1000);
-    } catch {
-      setGeoError("Microphone indisponible — le signalement texte reste disponible.");
-    }
-  }
-
-  function stopRecord() {
-    if (recorder?.state === "recording") recorder.stop();
-    setRecording(false);
-    setRecorder(null);
-  }
-
-  async function envoyerSignalement(partagerPos: boolean) {
-    setSignalerSending(true);
-    try {
-      const form = new FormData();
-      form.append("code", code);
-      if (signalerMsg.trim()) form.append("message", signalerMsg.trim());
-      if (audioBlob) form.append("audio", new Blob([audioBlob], { type: "audio/webm" }), "signalement.webm");
-      if (partagerPos) {
-        await new Promise<void>((resolve) => {
-          if (!("geolocation" in navigator)) return resolve();
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              form.append("lat", String(pos.coords.latitude));
-              form.append("lng", String(pos.coords.longitude));
-              resolve();
-            },
-            () => resolve(),
-            { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }
-          );
-        });
+      });
+      const lien = mapsUrl(position.coords.latitude, position.coords.longitude);
+      const message = `J'ai trouvé votre enfant ${elevePrenom}, voici ma position : ${lien}`;
+      if (waBase) {
+        window.open(`${waBase}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
       }
-      const res = await fetch("/api/school/carte/signaler", { method: "POST", body: form });
-      const json = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (!res.ok) {
-        setGeoError(json?.error ?? "Envoi impossible — appelez l'école.");
-        return;
-      }
-      setSignalerSent(true);
-      setSignalerMsg("");
-      setAudioBlob(null);
     } catch {
-      setGeoError("Réseau indisponible — appelez l'école.");
+      // Refus, timeout ou géolocalisation indisponible.
+      setGeoMessage("Position non partagée. Appelez les parents ou contactez-les par WhatsApp.");
     } finally {
-      setSignalerSending(false);
+      setGeoBusy(false);
     }
   }
+
+  if (!phone) return null;
 
   return (
     <div className="space-y-3">
-      {/* Signaler un problème — SECONDAIRE : blanc, bordure et texte orange. */}
-      {signalerSent ? (
-        <p className="rounded-xl border border-[#E7DFD3] bg-white p-4 text-center text-sm font-bold text-[#14532D]">
-          Signalement envoyé à l&apos;école et aux parents. Merci de rester avec l&apos;enfant si possible.
-        </p>
-      ) : !signalerOpen ? (
+      {/* Action principale : Appeler les parents — vert plein, 56 px,
+          pleine largeur. Le numéro n'apparaît pas sur le bouton. */}
+      <a
+        href={`tel:${phone}`}
+        className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#14532D] text-base font-semibold text-white transition-colors hover:bg-[#0F3D22]"
+      >
+        <Phone className="size-5" aria-hidden="true" />
+        {contactEstEcole ? "Appeler l'école" : "Appeler les parents"}
+      </a>
+
+      {/* Actions secondaires (52 px) : WhatsApp + position GPS.
+          Petit écran (360 px) : l'une sous l'autre, pleine largeur —
+          jamais de texte coupé. */}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        {whatsappScan ? (
+          <a
+            href={whatsappScan}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-[#14532D] bg-white text-base font-semibold text-[#14532D] transition-colors hover:bg-[#DCFCE7]"
+          >
+            <MessageCircle className="size-5" aria-hidden="true" />
+            Contactez par WhatsApp
+          </a>
+        ) : null}
         <button
           type="button"
-          onClick={() => setSignalerOpen(true)}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#D97706] bg-white text-base font-semibold text-[#D97706] transition-colors hover:bg-[#FEF3C7]"
+          onClick={() => void partagerPosition()}
+          disabled={geoBusy || !waBase}
+          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl border-2 border-[#14532D] bg-white text-base font-semibold text-[#14532D] transition-colors hover:bg-[#DCFCE7] disabled:opacity-60"
         >
-          <Siren className="size-4" aria-hidden="true" />
-          Signaler un problème
-        </button>
-      ) : (
-        <div className="rounded-2xl border border-[#E7DFD3] bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-          <p className="text-sm font-bold text-[#D97706]">Signaler un problème — sans appeler</p>
-          <Textarea
-            value={signalerMsg}
-            onChange={(e) => setSignalerMsg(e.target.value)}
-            placeholder="Décrivez brièvement la situation (facultatif)…"
-            rows={2}
-            className="mt-2 border-[#D97706]/30 bg-white"
-          />
-          {recording ? (
-            <Button type="button" variant="destructive" className="h-11 w-full" onClick={stopRecord}>
-              <Square className="size-4" aria-hidden="true" />
-              Arrêter le vocal ({recordSec} s)
-            </Button>
+          {geoBusy ? (
+            <Loader2 className="size-5 animate-spin" aria-hidden="true" />
           ) : (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 w-full border-[#D97706]/30 bg-white"
-              onClick={() => void startRecord()}
-              disabled={Boolean(audioBlob)}
-            >
-              <Mic className="size-4 text-[#D97706]" aria-hidden="true" />
-              {audioBlob ? "Vocal joint" : "Ajouter un message vocal"}
-            </Button>
+            <MapPin className="size-5" aria-hidden="true" />
           )}
-          {audioBlob ? (
-            <audio controls src={URL.createObjectURL(audioBlob)} className="h-9 w-full" aria-label="Votre vocal" />
-          ) : null}
-          <Button
-            type="button"
-            className="h-12 w-full bg-[#D97706] text-base font-semibold text-white hover:bg-[#B45309]"
-            disabled={signalerSending}
-            onClick={() => void envoyerSignalement(true)}
-          >
-            {signalerSending ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Send className="size-4" aria-hidden="true" />
-            )}
-            Envoyer à l&apos;école et aux parents
-          </Button>
-          <p className="mt-2 text-xs text-[#78716C]">
-            Votre position est partagée avec l&apos;alerte uniquement si votre navigateur l&apos;autorise — jamais sans votre accord.
-          </p>
-          {geoError ? <p className="mt-2 text-xs font-medium text-[#DC2626]">{geoError}</p> : null}
-        </div>
-      )}
+          Partager ma position GPS
+        </button>
+      </div>
 
-      {/* WhatsApp de l'école — en bas. Le bouton Téléphone du bas est omis :
-          le numéro est identique à « Appeler l'école » en haut de la fiche. */}
-      {schoolPhone ? (
-        <a
-          href={`https://wa.me/${schoolPhone.replace(/\D/g, "")}?text=${encodeURIComponent(MESSAGE_WHATSAPP)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border-2 border-[#14532D] bg-white text-base font-semibold text-[#14532D] transition-colors hover:bg-[#DCFCE7]"
-        >
-          <MessageCircle className="size-5" aria-hidden="true" />
-          WhatsApp {schoolName}
-        </a>
+      {/* Position refusée ou indisponible : message simple, les deux
+          autres boutons restent actifs. */}
+      {geoMessage ? (
+        <p className="rounded-xl bg-[#FEF3C7] p-3 text-center text-sm font-semibold text-[#D97706]" role="status">
+          {geoMessage}
+        </p>
       ) : null}
     </div>
   );

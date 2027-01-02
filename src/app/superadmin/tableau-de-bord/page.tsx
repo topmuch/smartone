@@ -19,17 +19,19 @@ import { CroissanceChart, TypesChart, type MoisStat, type TypeStat } from "./cha
 
 export const metadata = { title: "Tableau de bord global — Administration" };
 
-function kpi(label: string, value: string | number, icon: React.ReactNode, sub?: string) {
+/** KPI multicolore : fond plein de la couleur du compteur, texte et icône
+ *  blancs — même langage visuel que les autres dashboards SmartOne. */
+function kpi(label: string, value: string | number, icon: React.ReactNode, sub?: string, color = "#14532D") {
   return (
-    <Card key={label} className="py-4">
+    <Card key={label} className="border-none py-4" style={{ backgroundColor: color }}>
       <CardContent className="flex items-center gap-3 px-4">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
           {icon}
         </span>
         <div className="min-w-0">
-          <p className="text-2xl font-extrabold leading-none text-stone-900">{value}</p>
-          <p className="mt-1 truncate text-xs font-medium text-muted-foreground">{label}</p>
-          {sub ? <p className="truncate text-[11px] text-stone-500">{sub}</p> : null}
+          <p className="text-[28px] font-extrabold leading-none text-white">{value}</p>
+          <p className="mt-1 truncate text-xs font-semibold uppercase tracking-wide text-white/80">{label}</p>
+          {sub ? <p className="truncate text-[11px] text-white/70">{sub}</p> : null}
         </div>
       </CardContent>
     </Card>
@@ -230,12 +232,12 @@ export default async function TableauDeBordPage() {
 
       {/* ── KPIs produits ── */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {kpi("Résidences Smart Cité", citéActives, <Building2 className="h-5 w-5" aria-hidden="true" />, citéSuspendues ? `${citéSuspendues} suspendue(s)` : "toutes actives")}
-        {kpi("Écoles Smart School", schools.filter((s) => s.status === "ACTIVE").length, <GraduationCap className="h-5 w-5" aria-hidden="true" />, `${schools.filter((s) => s.status === "PENDING").length} à valider`)}
-        {kpi("Boutiques Smart Business", boutiques.filter((b) => b.status === "ACTIVE").length, <Store className="h-5 w-5" aria-hidden="true" />, `${boutiques.filter((b) => b.status === "PENDING").length} à valider`)}
-        {kpi("Utilisateurs totaux", totalUsers, <Users className="h-5 w-5" aria-hidden="true" />, blockedUsers ? `${blockedUsers} bloqué(s)` : undefined)}
-        {kpi("Scans du jour", scansToday + scansLegacyToday, <ScanLine className="h-5 w-5" aria-hidden="true" />, "3 produits confondus")}
-        {kpi("Alertes du jour", alertesJourTotal, <AlertTriangle className="h-5 w-5" aria-hidden="true" />, `${alertesJour} école · ${sosJour} SOS · ${boutiquesAlertesJour} boutique`)}
+        {kpi("Résidences Smart Cité", citéActives, <Building2 className="h-5 w-5" aria-hidden="true" />, citéSuspendues ? `${citéSuspendues} suspendue(s)` : "toutes actives", "#14532D")}
+        {kpi("Écoles Smart School", schools.filter((s) => s.status === "ACTIVE").length, <GraduationCap className="h-5 w-5" aria-hidden="true" />, `${schools.filter((s) => s.status === "PENDING").length} à valider`, "#1D4ED8")}
+        {kpi("Boutiques Smart Business", boutiques.filter((b) => b.status === "ACTIVE").length, <Store className="h-5 w-5" aria-hidden="true" />, `${boutiques.filter((b) => b.status === "PENDING").length} à valider`, "#D97706")}
+        {kpi("Utilisateurs totaux", totalUsers, <Users className="h-5 w-5" aria-hidden="true" />, blockedUsers ? `${blockedUsers} bloqué(s)` : undefined, "#7C3AED")}
+        {kpi("Scans du jour", scansToday + scansLegacyToday, <ScanLine className="h-5 w-5" aria-hidden="true" />, "3 produits confondus", "#16A34A")}
+        {kpi("Alertes du jour", alertesJourTotal, <AlertTriangle className="h-5 w-5" aria-hidden="true" />, `${alertesJour} école · ${sosJour} SOS · ${boutiquesAlertesJour} boutique`, "#DC2626")}
       </div>
 
       {/* ── CA du mois ── */}

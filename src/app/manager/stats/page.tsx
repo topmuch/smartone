@@ -24,58 +24,59 @@ export default async function ManagerStatsPage() {
       </div>
 
       <section aria-label="Indicateurs 7 jours" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-5">
+        {/* KPI multicolores : fond plein, texte et icône blancs. */}
+        <Card className="border-none p-5" style={{ backgroundColor: "#14532D" }}>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
                 Entrées 7 jours
               </p>
-              <p className="mt-1.5 text-3xl font-bold tracking-tight">{stats.totalEntries}</p>
+              <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{stats.totalEntries}</p>
             </div>
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20 text-white">
               <LogIn className="h-5 w-5" />
             </span>
           </div>
         </Card>
-        <Card className="p-5">
+        <Card className="border-none p-5" style={{ backgroundColor: "#1D4ED8" }}>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
                 Moyenne / jour
               </p>
-              <p className="mt-1.5 text-3xl font-bold tracking-tight">{stats.averagePerDay}</p>
+              <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{stats.averagePerDay}</p>
             </div>
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-stone-100 text-stone-700">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20 text-white">
               <TrendingUp className="h-5 w-5" />
             </span>
           </div>
         </Card>
-        <Card className="p-5">
+        <Card className="border-none p-5" style={{ backgroundColor: "#D97706" }}>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
               Top logement
             </p>
             {stats.topLogement ? (
               <>
-                <p className="mt-1.5 truncate text-xl font-bold tracking-tight">
+                <p className="mt-1.5 truncate text-xl font-extrabold tracking-tight text-white">
                   {stats.topLogement.name}
                 </p>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-white/80">
                   {stats.topLogement.count} entrée{stats.topLogement.count > 1 ? "s" : ""}
                 </p>
               </>
             ) : (
-              <p className="mt-1.5 text-xl font-bold text-muted-foreground">—</p>
+              <p className="mt-1.5 text-xl font-extrabold text-white/70">—</p>
             )}
           </div>
         </Card>
-        <Card className="p-5">
+        <Card className="border-none p-5" style={{ backgroundColor: "#16A34A" }}>
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="text-xs font-semibold uppercase tracking-wide text-white/80">
               Total mouvements
             </p>
-            <p className="mt-1.5 text-3xl font-bold tracking-tight">{stats.totalAuthorized}</p>
-            <p className="text-sm text-muted-foreground">
+            <p className="mt-1.5 text-[28px] font-extrabold tracking-tight text-white">{stats.totalAuthorized}</p>
+            <p className="text-sm text-white/80">
               dont {stats.totalExits} sortie{stats.totalExits > 1 ? "s" : ""}
             </p>
           </div>
