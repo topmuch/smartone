@@ -277,6 +277,8 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
   const [selectedEleveId, setSelectedEleveId] = useState("");
   const [loading, setLoading] = useState(true);
   const [bandeau, setBandeau] = useState<BandeauFermeture | null>(null);
+  /** Première charge du journal effectuée — ensuite, plus de squelette. */
+  const journalChargeRef = useRef(false);
 
   // ── Annonces de l'école : affichées automatiquement à la connexion ──
   const [annonces, setAnnonces] = useState<AnnonceDto[]>([]);
@@ -386,7 +388,10 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
 
   const loadJournal = useCallback(async () => {
     if (!orgId) return;
-    setLoading(true);
+    // Le squelette n'apparaît qu'au PREMIER chargement : les rafraîchissements
+    // (polling 10 s) mettent à jour les cartes en place — la photo de l'enfant
+    // ne doit jamais clignoter.
+    if (!journalChargeRef.current) setLoading(true);
     try {
       const res = await fetch(`/api/parent/journal?orgId=${orgId}&periode=${periode}`);
       if (res.ok) {
@@ -394,6 +399,7 @@ export default function ParentClient({ userName, moduleStates }: { userName: str
         setEnfants(json.enfants);
         setBandeau(json.bandeau ?? null);
         setSelectedEleveId((prev) => (json.enfants.some((e) => e.eleveId === prev) ? prev : (json.enfants[0]?.eleveId ?? "")));
+        journalChargeRef.current = true;
       }
     } finally {
       setLoading(false);

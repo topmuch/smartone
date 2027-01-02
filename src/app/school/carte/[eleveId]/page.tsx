@@ -3,10 +3,10 @@ import { getAuthorizedUser } from "@/lib/auth";
 import CarteClient from "./carte-client";
 
 export const metadata = {
-  title: "Smart School — Carte élève",
+  title: "Smart School — Carte scolaire",
 };
 
-/** Carte élève imprimable : session vérifiée côté serveur, rôle directeur côté API. */
+/** Carte scolaire imprimable : session vérifiée côté serveur, rôle directeur côté API. */
 export default async function CarteElevePage({ params }: { params: Promise<{ eleveId: string }> }) {
   const user = await getAuthorizedUser([]);
   if (!user) redirect("/login?next=/school");

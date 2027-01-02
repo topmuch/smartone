@@ -117,7 +117,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
             )}
             <div className="min-w-0">
               <p className="truncate text-sm font-bold">{data.orgName}</p>
-              <p className="text-xs text-white/80">Carte élève — scannez en cas de besoin</p>
+              <p className="text-xs text-white/80">Carte scolaire</p>
             </div>
           </div>
           <div className="flex gap-4 bg-white p-4">
@@ -141,7 +141,7 @@ export default function CarteClient({ eleveId }: { eleveId: string }) {
           <div className="flex flex-col items-center border-t border-dashed border-[#E7DFD3] bg-white p-4">
             <QrImage value={origin ? `${origin}/e/${eleve.carteCode}` : `/e/${eleve.carteCode}`} size={150} />
             <p className="mt-2 text-center text-xs text-[#78716C]">
-              QR caméléon : fiche école pendant les cours, contacts de secours hors école
+              QR scolaire : identité de l'élève et contact de l'école en cas de besoin
             </p>
           </div>
         </div>

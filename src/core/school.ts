@@ -215,16 +215,19 @@ export function scheduleStateFor({ orgConfig, classeDetails, now = new Date() }:
     };
   }
 
-  // 3) Ancienne config globale (debutClasseHour/finClasseHour) puis défaut 8h-17h
+  // 3) Ancienne config globale (debutClasseHour/finClasseHour) puis défaut 8h-17h.
+  // Sans emploi du temps configuré, l'école est fermée le week-end — une école
+  // ouvrant le samedi le configure explicitement (Paramètres → Horaires).
   const ouvertureMin = (orgConfig.horaires?.debutClasseHour ?? 8) * 60;
   const fermetureMin = (orgConfig.horaires?.finClasseHour ?? 17) * 60;
+  const jourOuvert = isoDay !== "6" && isoDay !== "7"; // 6=samedi, 7=dimanche
   return {
-    jourOuvert: true,
+    jourOuvert,
     ouvertureMin,
     fermetureMin,
     delaiBasculeMin,
     nowMin,
-    modeEcole: nowMin >= ouvertureMin && nowMin < fermetureMin + delaiBasculeMin,
+    modeEcole: jourOuvert && nowMin >= ouvertureMin && nowMin < fermetureMin + delaiBasculeMin,
     source: "DEFAUT",
   };
 }
@@ -299,6 +302,13 @@ export type PublicEleveData = {
   urgenceContact: { name: string; phone: string; relation: string } | null;
   /** Heures effectives utilisées pour la bascule (affichées en mode école). */
   horaires: { ouverture: string; fermeture: string; bascule: string; source: ScheduleState["source"] } | null;
+  /** État du jour : texte neutre, sans accord de genre — la carte est aussi
+   *  utilisée hors de l'école (week-end, famille, amis). Affiché sous les
+   *  boutons d'action, aucun numéro personnel n'apparaît sur la fiche. */
+  etatJour: {
+    type: "FERMETURE" | "WEEKEND" | "AUCUN_POINTAGE" | "A_LECOLE" | "SORTIE" | "ABSENCE_DECLAREE";
+    texte: string;
+  } | null;
 };
 
 function jourLabelFor(j: PublicJour, duringClass: boolean): string {
@@ -355,6 +365,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
       tuteurs: [],
       urgenceContact: null,
       horaires: null,
+      etatJour: null,
     };
   }
 
@@ -391,6 +402,26 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
 
   const tuteurs = mode === "SECOURS" ? eleve.tuteurs.filter((t) => t.peutRecuperer).map((t) => ({ name: t.name, phone: t.phone, relation: relationLabel(t.relation) })) : [];
 
+  // État du jour — textes neutres (sans accord de genre), affichés sous les
+  // boutons d'action de la fiche publique. Un jour de classe : les scans
+  // réels priment sur la déclaration ; week-end et fermetures : horaire
+  // scolaire suspendu. Jamais de « pas encore arrivé » — la carte est aussi
+  // utilisée hors de l'école (week-end, famille, amis).
+  let etatJour: PublicEleveData["etatJour"];
+  if (ferme) {
+    etatJour = { type: "FERMETURE", texte: `Hors temps scolaire, ${ferme.label}` };
+  } else if (!schedule.jourOuvert) {
+    etatJour = { type: "WEEKEND", texte: "Hors temps scolaire" };
+  } else if (state.entreeAt && (!state.sortieAt || state.sortieAt < state.entreeAt)) {
+    etatJour = { type: "A_LECOLE", texte: `À l'école depuis ${formatHHhMM(state.entreeAt)}` };
+  } else if (state.sortieAt) {
+    etatJour = { type: "SORTIE", texte: `Sortie de l'école à ${formatHHhMM(state.sortieAt)}` };
+  } else if (state.declareAbsence) {
+    etatJour = { type: "ABSENCE_DECLAREE", texte: "Absence déclarée par la famille" };
+  } else {
+    etatJour = { type: "AUCUN_POINTAGE", texte: "Aucun pointage à l'école aujourd'hui" };
+  }
+
   return {
     mode,
     ...base,
@@ -413,6 +444,7 @@ export async function getPublicEleveData(code: string, now: Date = new Date()): 
       bascule: minutesToHHMM(schedule.fermetureMin + schedule.delaiBasculeMin),
       source: schedule.source,
     },
+    etatJour,
   };
 }
 
